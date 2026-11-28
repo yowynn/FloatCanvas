@@ -59,7 +59,7 @@ public sealed class SymbolTraceSource
         return result is null ? null : new(result, new(box.Left, box.Top, box.Width, box.Height));
     }
 
-    private List<PointD[]> TraceIsolines(int cutoff, CancellationToken token)
+    internal List<PointD[]> TraceIsolines(int cutoff, CancellationToken token)
     {
         var values = alpha!;
         // Each lattice edge has one ID, shared by its two cells (horizontal even, vertical odd).

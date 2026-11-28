@@ -27,11 +27,11 @@
 | 文字 | 标准文字 / Standard text、正文注释 / Body note、居中注释 / Centered annotation、白字深边 / Outlined white text、蓝色标签 / Blue label | 前三项是普通文字，分别为红色 36、黑色 24、蓝色居中 28。白字深边为 36，蓝色标签为 28。五项都可继续编辑主色、字体、字号和对齐。 |
 | 序号 | 一级序号 / Level 1、二级序号 / Level 2、三级序号 / Level 3 | 均为实心白字，从 1 开始、步长为 1。一级为 72 px 红底数字（1、2、3），二级为 64 px 蓝底小写字母（a、b、c），三级为 56 px 绿底小写罗马数字（i、ii、iii）。 |
 | 符号 | 标准符号 / Standard symbol、对话注释 / Callout、完成标记 / Completion mark、错误标记 / Error mark、位置标记 / Location marker | 依次为红色空心五角星、蓝边半透明浅蓝对话框、绿色实心对勾、红色实心叉号和深灰实心定位针。点按长边分别为 72、160、48、48、64 px。 |
-| 表情 | 标准表情 / Standard emoji、看这里 / Look here、小提示 / Tip、请注意 / Heads up、庆祝一下 / Celebrate | 依次是 😀、👀、💡、⚠️、🎉，点按大小为 72、48、64、72、88 px，统一使用 Windows 样式。 |
+| 表情 | 标准表情 / Standard emoji、看这里 / Look here、小提示 / Tip、请注意 / Heads up、庆祝贴纸 / Celebration sticker | 依次是 😀、👀、💡、⚠️、🥳，点按大小为 72、48、64、72、400 px，统一使用 Windows 样式。庆祝贴纸带 18 px 不透明纯白外描边，其余四款的线宽为 0。 |
 | 模糊 | 标准模糊 / Standard blur、强效模糊 / Strong blur | 强度分别为 12 和 24。 |
 | 马赛克 | 标准马赛克 / Standard mosaic、粗格马赛克 / Coarse mosaic | 标准和粗格预设分别使用默认格长和较大格长。 |
 | 裁剪 | 自由裁剪 / Free crop、正方形裁剪 / Square crop | 自由比例、锁定 1:1；由实际图片局部坐标约束路径执行。 |
-| 置入内容 | 基础图片 / Basic image、半透明参考图 / Half-opacity reference、淡色描摹底图 / Faint tracing reference | 三项图片预设的不透明度为 100%、50%、25%，适用于导入、粘贴和拖放的贴面及立牌图片。替换资源保留既有图片外观。 |
+| 置入内容 | 基础图片 / Basic image | 唯一的官方配置。新建图片图层的不透明度为 100%，置入后可在图层属性中调整。旧预设 ID `official.image-half` 和 `official.image-faint` 均映射到基础图片。替换图片时保留目标图层的既有外观。 |
 | 截图 | 矩形截图 / Rectangle capture、圆形截图 / Circle capture、含标注截图 / Capture with annotations、红框截图 / Red-border capture、自由套索截图 / Freehand lasso capture、多边形套索截图 / Polygon lasso capture | 首项矩形、仅背景、无边框；圆形；矩形且包含画布；矩形红框宽 4；自由套索；多边形套索。无边框组合仍保存红色边框色；全部官方项显式关闭持久等比，矩形／圆形仅按住 Shift 时临时 1:1。 |
 | 印章 | 标准印章 / Standard stamp | 使用素材库选择的实际印章。 |
 | 键盘演示 | 标准键盘演示 / Standard keyboard demo、按键跟练 / Key practice、实时键盘 / Live keyboard | 三项均为白字配半透明深灰底。标准预设记录快捷键，最多 2 条，松开后 1500 ms 淡出；按键跟练用仿真键帽记录所有按键，最多 3 条，1200 ms 淡出；实时键盘支持编辑布局。 |
@@ -52,7 +52,7 @@
 | 直线箭头 | None 表达关闭端点；箭头尺寸 0 有自动尺寸语义，不是无效尺寸。选一次端点样式即可显示。 |
 | 图形填充 | 透明色直接表达“无填充”，没有独立填充开关；轮廓标准保持透明内填。实心样式用主要颜色填充。切到描边后，主要颜色用于描边，次要颜色用于填充。 |
 | 可见内容与特效 | 有效描边、文字颜色、总体不透明度、字号、尺寸和特效强度均非零；高亮不重复降低 alpha。 |
-| 贴图透明度 | 新图创建及立牌路径使用 Image 工具的 Opacity 参数；替换图片保持原外观。 |
+| 贴图透明度 | 基础图片以 100% 图层不透明度置入，保留原图的透明像素。替换图片时保留目标图层的不透明度。 |
 
 通用 `CanvasPresetParameters.GridColor` 默认值保持原样，避免改动旧个人预设省略该字段时的行为。
 

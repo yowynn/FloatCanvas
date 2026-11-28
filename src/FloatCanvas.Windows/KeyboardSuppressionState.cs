@@ -87,7 +87,7 @@ internal sealed class KeyboardSuppressionState
 
     /// <returns>True only when this event must be suppressed.</returns>
     public bool Process(uint vk, uint scan, uint eventFlags, uint time, bool up, uint message,
-        nint foreground, bool ownsForeground, bool healthy, long now, OverlayPoint? pointerPosition = null, bool? pointerLeftDown = null)
+        nint foreground, bool ownsForeground, bool healthy, long now, OverlayPoint? pointerPosition = null, bool? pointerLeftDown = null, bool systemPanelInput = false)
     {
         if (vk is 0 or >= 255) return false;
         int key = Canonical((int)vk, scan, eventFlags);
@@ -139,6 +139,16 @@ internal sealed class KeyboardSuppressionState
             TrackPassed(key, up);
             return false; // No global reconstruction of an already-suppressed Alt/Ctrl modifier.
         }
+        // The search box in the Windows input panel consumes the original key stream.
+        // Keep the matching release native even if that key dismisses the panel.
+        if (systemPanelInput && !suppressed[key])
+        {
+            UpdateLocal(key, up, !up && !physical[key]);
+            inherited[key] = !up;
+            TrackPassed(key, up);
+            return false;
+        }
+        if (systemPanelInput && !up) return true; // Repeats of a previously private down.
         // Windows shortcuts belong to the OS. Keep editing until an actual foreground
         // change, and pass each new chord's whole stream (including release after Win-up).
         // A stream we already swallowed must still retain its matching release.

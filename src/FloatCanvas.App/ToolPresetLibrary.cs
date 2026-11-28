@@ -354,7 +354,13 @@ internal sealed class ToolPresetLibrary
         Add("emoji-thumb", "EmojiLook", EditorTool.Emoji, p => { p.Emoji = "👀"; p.Style.FontSize = 48; });
         Add("emoji-tip", "EmojiTip", EditorTool.Emoji, p => { p.Emoji = "💡"; p.Style.FontSize = 64; });
         Add("emoji-warning", "EmojiWarning", EditorTool.Emoji, p => p.Emoji = "⚠️");
-        Add("emoji-check", "EmojiCelebrate", EditorTool.Emoji, p => { p.Emoji = "🎉"; p.Style.FontSize = 88; });
+        Add("emoji-check", "EmojiCelebrate", EditorTool.Emoji, p =>
+        {
+            p.Emoji = "🥳";
+            p.Style.FontSize = 400;
+            p.Style.EmojiOutlineWidth = 18;
+            p.Style.PrimaryColor = 0xFFFFFFFF;
+        });
         Add("stamp", "Stamp", EditorTool.Stamp);
         const uint keyboardBackground = 0xDD000000 | (BuiltInColors.Black & 0x00FFFFFF);
         Add("presentation-keys", "PresentationKeys", EditorTool.Presentation, p =>

@@ -219,9 +219,22 @@ internal static class ToolOptionsPanelTests
         var library = Field<EmojiPickerPanel>(panel,"emojiLibrary");
         var emojiFont = Field<EmojiFontPicker>(panel,"emojiFont");
         var inlineGrid=Field<Controls.ListBox>(library,"grid");
-        check("emoji tool exposes one compact field and style selector without text font or color controls", Shown(rows,"Emoji","EmojiFont") && !Shown(rows,"Symbols") &&
-            !Shown(rows,"Foreground") && !Shown(rows,"Background") && !Shown(rows,"FontFamily") &&
+        check("emoji tool exposes art style, outline color and width alongside the emoji picker", Shown(rows,"Emoji","EmojiFont") && !Shown(rows,"Symbols") &&
+            Shown(rows,"Foreground","StrokeWidth") && !Shown(rows,"Background") && !Shown(rows,"FontFamily") &&
             emojiFont.Items.Count==4 && emoji.Value==controller.Emoji);
+        var rimColor=Field<ColorField>(panel,"foreground");
+        rimColor.SetUserValue(0x80804020);
+        Field<Dictionary<string,Controls.TextBox>>(panel,"numbers")["StrokeWidth"].Text="5";
+        check("emoji tool publishes the outline settings to future layers",controller.Style.PrimaryColor==0x80804020 && controller.Style.EmojiOutlineWidth==5);
+        var presetPath = Path.Combine(root,"emoji-rim.json");
+        var saved = new ToolPresetLibrary(presetPath).Save("Outlined emoji",controller.Parameters);
+        var reopened = new ToolPresetLibrary(presetPath).Apply(saved.Id);
+        check("a personal emoji preset retains its outline color and width after reload",
+            reopened.Style.EmojiOutlineWidth==5 && reopened.Style.PrimaryColor==0x80804020);
+        var outlinedIcon=(Controls.Image)ToolParameterIcon.Create(reopened);
+        reopened.Style.EmojiOutlineWidth=0;
+        var normalIcon=(Controls.Image)ToolParameterIcon.Create(reopened);
+        check("the tool and preset icon reflect the outlined emoji", !ReferenceEquals(outlinedIcon.Source,normalIcon.Source));
         var emojiFontLabels=emojiFont.Items.Cast<Controls.ComboBoxItem>().Select(item=>item.Content.ToString()).ToArray();
         check("emoji style labels use the same four product names in both languages",
             emojiFontLabels.SequenceEqual(new[]{"Windows","Google","OpenMoji","Blobmoji"}) ||

@@ -128,6 +128,7 @@ internal static class EmojiTests
             Math.Abs(EmojiGlyphs.FitScale(contained,globalFrame)-1)<1e-6);
         using var renderer = new SceneRenderer();
         var assets = new AssetLibrary();
+        OutsideOutline(renderer,assets,check);
         bool HasAvailableGlyph(string emoji) => EmojiFontSources.ResolveChain(EmojiFontIds.Default)
             .Any(fontId => EmojiGlyphs.CanRender(emoji, fontId));
         foreach (string emoji in Samples)
@@ -219,12 +220,12 @@ internal static class EmojiTests
     {
         var session = new EditorSession();
         var controller = new EditorController(session) { Tool = EditorTool.Emoji, Emoji = "🤔", ScreenOrigin = new(-300, 100) };
-        controller.Style.FontSize = 18;
+        controller.Style.FontSize = 18; controller.Style.EmojiOutlineWidth = 2; controller.Style.PrimaryColor = 0x80DD0011;
         controller.Pointer(new(OverlayPointerKind.Down, new(-250, 160), OverlayMouseButton.Left, OverlayModifiers.None));
         controller.Pointer(new(OverlayPointerKind.Up, new(-250, 160), OverlayMouseButton.Left, OverlayModifiers.None));
         var element = session.Document.Elements.Single(); var metrics = EmojiGlyphs.Measure("🤔", 18);
         check("emoji creation centers an independent layer at the document click", element.Kind == ElementKind.Emoji && element.Text == "🤔" && element.Style.FontSize == 18 &&
-            element.Width == 18 && element.Height == 18 && element.Transform == Affine2D.Translation(41, 51));
+            element.Style.EmojiOutlineWidth == 2 && element.Style.PrimaryColor == 0x80DD0011 && element.Width == 18 && element.Height == 18 && element.Transform == Affine2D.Translation(41, 51));
         check("emoji creation remains one undoable object", session.UndoCount == 1 && session.Undo() && session.Document.Elements.Count == 0 && session.Redo());
         var inspector = new InspectorWindow(() => session); inspector.PrepareForShow();
         var fields = (Dictionary<string, Controls.TextBox>)Field(inspector, "fields");
@@ -236,9 +237,15 @@ internal static class EmojiTests
         var rows=(Dictionary<string,System.Windows.FrameworkElement>)Field(inspector,"fieldContainers");
         check("emoji has its own inspector section name instead of the shared text and numbering title",
             ((Controls.TextBlock)((Controls.Border)Field(inspector,"textSection")).Child).Text==L.Get("Tool.Emoji"));
-        check("emoji properties expose replacement and art style while hiding text font, layout and ink",rows["Emoji"].Visibility==System.Windows.Visibility.Visible &&
+        check("emoji properties expose art style, replacement, line width and outline color",rows["Emoji"].Visibility==System.Windows.Visibility.Visible &&
             rows["EmojiFont"].Visibility==System.Windows.Visibility.Visible &&
-            new[]{"FontSize","FontFamily","Text","TextAlignment","Stroke","StyleVariant"}.All(k=>rows[k].Visibility==System.Windows.Visibility.Collapsed));
+            rows["Stroke"].Visibility == System.Windows.Visibility.Visible && rows["StrokeWidth"].Visibility == System.Windows.Visibility.Visible &&
+            new[]{"FontSize","FontFamily","Text","TextAlignment","Fill","StrokePattern","StyleVariant"}.All(k=>rows[k].Visibility==System.Windows.Visibility.Collapsed));
+        var bodyBounds = ElementGeometry.Bounds(element, includeStroke:false);
+        fields["StrokeWidth"].Text = "6"; Invoke(inspector,"Apply");
+        element = session.Document.Elements.Single();
+        check("layer outline editing preserves emoji body position and dimensions", element.Style.EmojiOutlineWidth == 6 &&
+            ElementGeometry.Bounds(element, includeStroke:false) == bodyBounds);
         var keepAspect=(AspectRatioButton)Field(inspector,"keepAspect");
         check("emoji properties expose a default-locked aspect switch",rows["ConstrainAspect"].Visibility==System.Windows.Visibility.Visible&&
             keepAspect.IsChecked==true);
@@ -270,6 +277,75 @@ internal static class EmojiTests
             element.Kind==ElementKind.Text && element.Text=="🤔" && element.Transform==transform && session.Undo() &&
             session.Document.Elements.Single().Kind==ElementKind.Emoji);
         check("emoji detached edit checks create no native window", new System.Windows.Interop.WindowInteropHelper(inspector).Handle == 0);
+    }
+
+    private static void OutsideOutline(SceneRenderer renderer, AssetLibrary assets, Action<string,bool> check)
+    {
+        foreach (string symbol in new[] { "😀", "🎉", "👩🏽‍🎨" })
+        {
+            var emoji = Element(symbol,96);
+            emoji.Width = 144; emoji.Height = 90; emoji.Transform = Affine2D.Translation(16,16);
+            emoji.Style.PrimaryColor = 0x8000DB37;
+            var scene = new SceneDocument {Viewport = new(0,0,180,125), Elements = [emoji]};
+            SKBitmap Render() => SKBitmap.Decode(renderer.ExportPng(scene,assets,transparent:true));
+            using var original = Render();
+            emoji.Style.EmojiOutlineWidth = 5;
+            using var bordered = Render();
+            var a=Ink(original); var b=Ink(bordered);
+            check(symbol + " expands on all four sides by the authored local width after stretching",
+                new[] {a.Left-b.Left,a.Top-b.Top,b.Right-a.Right,b.Bottom-a.Bottom}.All(delta => delta is >= 4 and <= 7));
+            int untouched=0, outside=0;
+            for (int y=0;y<original.Height;y++)
+            for (int x=0;x<original.Width;x++)
+            {
+                var before=original.GetPixel(x,y); var after=bordered.GetPixel(x,y);
+                if (before.Alpha==255 && before==after) untouched++;
+                if (before.Alpha==0 && after.Alpha==128 && after.Green>200) outside++;
+            }
+            check(symbol + " leaves opaque artwork intact and adds the selected translucent color outside it",
+                untouched==original.Pixels.Count(pixel=>pixel.Alpha==255) && outside>30);
+            if (symbol == "🎉")
+            {
+                emoji.Style.PrimaryColor = 0xFFE03E3E;
+                using var red = Render();
+                int edgePixels = 0, backed = 0;
+                for (int y = 0; y < original.Height; y++)
+                for (int x = 0; x < original.Width; x++)
+                {
+                    var ink = original.GetPixel(x,y);
+                    if (ink.Alpha is < 20 or > 230) continue;
+                    edgePixels++;
+                    var pixel = red.GetPixel(x,y);
+                    // At a glyph edge the original coverage composites over solid red.
+                    int Over(byte source, int ground) => (source * ink.Alpha + ground * (255 - ink.Alpha) + 127) / 255;
+                    if (pixel.Alpha == 255 && Math.Abs(pixel.Red - Over(ink.Red,224)) <= 2 &&
+                        Math.Abs(pixel.Green - Over(ink.Green,62)) <= 2 && Math.Abs(pixel.Blue - Over(ink.Blue,62)) <= 2) backed++;
+                }
+                check($"confetti's semitransparent edge pixels composite over the chosen red backing ({backed}/{edgePixels})",
+                    edgePixels > 0 && backed == edgePixels);
+                if (Environment.GetEnvironmentVariable("FLOATCANVAS_EMOJI_TEST_OUTPUT") is {Length: > 0} output)
+                {
+                    Directory.CreateDirectory(output);
+                    using var png = red.Encode(SKEncodedImageFormat.Png,100);
+                    File.WriteAllBytes(Path.Combine(output,"confetti-backed-outline.png"),png.ToArray());
+                }
+                emoji.Style.PrimaryColor = 0x8000DB37;
+                string path = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N") + ".floatcanvas");
+                try
+                {
+                    var store = new FloatCanvas.Storage.ProjectStore();
+                    store.SaveAsync(path,scene,assets).GetAwaiter().GetResult();
+                    var loaded=store.LoadAsync(path).GetAwaiter().GetResult();
+                    using var restored=SKBitmap.Decode(renderer.ExportPng(loaded.Document,loaded.Assets,transparent:true));
+                    check("an outlined emoji survives project reopen pixel-for-pixel",
+                        loaded.Document.Elements.Single().Style.EmojiOutlineWidth==5 && restored.GetPixelSpan().SequenceEqual(bordered.GetPixelSpan()));
+                }
+                finally { File.Delete(path); }
+            }
+            emoji.Style.PrimaryColor=0;
+            using var clear=Render();
+            check(symbol + " has no visible border with a transparent outline color",clear.GetPixelSpan().SequenceEqual(original.GetPixelSpan()));
+        }
     }
 
     private static (int Left, int Top, int Right, int Bottom) Ink(SKBitmap bitmap)

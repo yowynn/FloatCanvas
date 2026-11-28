@@ -129,7 +129,13 @@ internal sealed partial class TextRenderer : IDisposable
                             var glyphs = shape.Codepoints.Select(g => checked((ushort)g)).ToArray();
                             builder.AddPositionedRun(glyphs, run.Font.Font, shape.Points);
                             float originX = x + run.X, originY = y + ascent;
-                            if (builder.Build() is { } blob) runs.Add(new(blob, originX, originY));
+                            if (builder.Build() is { } blob)
+                            {
+                                var textRun = new TextRun(blob, originX, originY);
+                                runs.Add(textRun);
+                                if (key.OutlineWidth > 0 && run.Font.HasColorGlyphs)
+                                    textRun.ColorOutline = BuildColorRunOutline(run.Font, glyphs, shape.Points, originX, originY);
+                            }
                             if (key.MeasureInk)
                             {
                                 run.Font.Font.GetGlyphWidths(glyphs, out var boxes);
@@ -179,7 +185,7 @@ internal sealed partial class TextRenderer : IDisposable
             }
             return layout;
         }
-        catch { foreach (var run in runs) run.Blob.Dispose(); throw; }
+        catch { foreach (var run in runs) run.Dispose(); throw; }
     }
 
     private ShapedLine ShapeLine(string line, FontEntry primary, byte level = 0xfe)
@@ -339,7 +345,11 @@ internal sealed partial class TextRenderer : IDisposable
     }
     private readonly record struct FontKey(string Family, double Size);
     private readonly record struct LayoutKey(string Text, string Family, double Size, double Width, TextAlignment Alignment, string? Variant = ElementAppearance.Default, bool MeasureInk = false, double OutlineWidth = 0);
-    private sealed record TextRun(SKTextBlob Blob, float X, float Y);
+    private sealed record TextRun(SKTextBlob Blob, float X, float Y) : IDisposable
+    {
+        internal SKPath? ColorOutline { get; set; }
+        public void Dispose() { ColorOutline?.Dispose(); Blob.Dispose(); }
+    }
     private sealed record ShapedLine(byte Level, List<ShapedRun> Runs, float Width);
     private sealed record ShapedRun(FontEntry Font, SKShaper.Result? Shape, float X, bool Rtl, List<TextVisualSpan> Spans);
     private sealed class Layout(List<TextRun> runs, TextMetrics metrics, TextEditingGeometry geometry, long used) : IDisposable
@@ -350,10 +360,14 @@ internal sealed partial class TextRenderer : IDisposable
         public TextEditingGeometry Geometry { get; } = geometry;
         public FitParagraph[]? FitParagraphs { get; set; }
         public long Used { get; set; } = used;
-        public void Dispose() { foreach (var run in Runs) run.Blob.Dispose(); }
+        public void Dispose() { foreach (var run in Runs) run.Dispose(); }
     }
     private sealed class FontEntry(SKTypeface typeface, SKFont font, SKShaper shaper, long used, string? emojiFontId) : IDisposable
     {
+        private bool? hasColor;
+        // OpenType color outlines, bitmap strikes, and embedded SVG glyphs.
+        internal bool HasColorGlyphs => hasColor ??= Typeface.GetTableSize(0x434F4C52) > 0 ||
+            Typeface.GetTableSize(0x43424454) > 0 || Typeface.GetTableSize(0x73626978) > 0 || Typeface.GetTableSize(0x53564720) > 0;
         public string? EmojiFontId { get; } = emojiFontId;
         public SKTypeface Typeface { get; } = typeface;
         public SKFont Font { get; } = font;

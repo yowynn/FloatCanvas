@@ -262,7 +262,8 @@ public sealed partial class SceneRenderer : IDisposable
             else if (element.Kind == ElementKind.Emoji)
             {
                 SetPaint(0xffffffff, SKPaintStyle.Fill);
-                EmojiGlyphs.DrawFitted(canvas, element.Text, element.Width, element.Height, _paint, element.Style.EmojiFontId);
+                EmojiGlyphs.DrawFitted(canvas, element.Text, element.Width, element.Height, _paint, element.Style.EmojiFontId,
+                    element.Style.EmojiOutlineWidth, element.Style.PrimaryColor);
             }
             else if (element.Kind == ElementKind.Number) DrawNumber(canvas, element);
             else if (ElementGeometry.HasFlatHighlighterTip(element))

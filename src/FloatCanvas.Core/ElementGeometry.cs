@@ -39,8 +39,13 @@ public static partial class ElementGeometry
             var extent = FlatHighlighterExtent(element.Style);
             return new(bounds.X - extent.X, bounds.Y - extent.Y, bounds.Width + extent.X * 2, bounds.Height + extent.Y * 2);
         }
-        double stroke = !includeStroke ? 0 : element.Kind == ElementKind.Image ? element.ImageBorderWidth :
-            element.Kind is not (ElementKind.Text or ElementKind.Number or ElementKind.Emoji or ElementKind.Presentation) && !IsLiveEffect(element.Kind) && !IsBoxShape(element.Kind) ? element.Style.StrokeWidth / 2 : 0;
+        double stroke = !includeStroke ? 0 : element.Kind switch
+        {
+            ElementKind.Image => element.ImageBorderWidth,
+            ElementKind.Emoji => (element.Style.PrimaryColor >> 24) != 0 ? element.Style.EmojiOutlineWidth : 0,
+            ElementKind.Text or ElementKind.Number or ElementKind.Presentation => 0,
+            _ => IsLiveEffect(element.Kind) || IsBoxShape(element.Kind) ? 0 : element.Style.StrokeWidth / 2
+        };
         if (IsLine(element.Kind))
         {
             foreach (var point in GetArrowHeads(element).SelectMany(head => head))
@@ -110,8 +115,9 @@ public static partial class ElementGeometry
         {
             if (bounds.Contains(local)) return true;
             PointD[] corners = [new(bounds.Left, bounds.Top), new(bounds.Right, bounds.Top), new(bounds.Right, bounds.Bottom), new(bounds.Left, bounds.Bottom)];
-            if (element.Kind == ElementKind.Image && element.ImageBorderWidth > 0 && (element.Style.Stroke >> 24) != 0 &&
-                StrokePathHit(transform, corners, true, worldPoint, local, element.ImageBorderWidth, tolerance)) return true;
+            double rim = element.Kind switch { ElementKind.Image => element.ImageBorderWidth, ElementKind.Emoji => element.Style.EmojiOutlineWidth, _ => 0 };
+            if (rim > 0 && (element.Style.Stroke >> 24) != 0 &&
+                StrokePathHit(transform, corners, true, worldPoint, local, rim, tolerance)) return true;
             return ProjectedContourHit(transform, corners, worldPoint, tolerance);
         }
         if (element.Kind == ElementKind.Symbol && SymbolGeometry.Shape(element.Symbol, element.CustomSymbol).Contours.Length > 1)

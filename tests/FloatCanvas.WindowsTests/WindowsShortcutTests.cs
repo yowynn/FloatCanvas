@@ -30,6 +30,42 @@ internal static class WindowsShortcutTests
                 state.LastEndReason == KeyboardLeaseEndReason.ForegroundLost,
                 "Actual external typing after Windows still immediately fails open and ends the lease");
         }
+        foreach (bool delegated in new[] {false,true})
+        {
+            var panel = new KeyboardSuppressionState(256,2000);
+            panel.Begin(new byte[256],HotkeyBinding.DefaultToggle,HotkeyBinding.DefaultHide,100,passModifiers:delegated);
+            bool Route(uint vk, bool up, bool search) => panel.Process(vk,0,0,110,up,up ? 0x101u : 0x100u,42,true,true,110,systemPanelInput:search);
+            check(!Route(0x53,false,true) && panel.QueuedCount==0, "a search letter stays on the original system panel input stream");
+            check(!Route(0x53,false,false) && !Route(0x53,true,false) && Route(0x41,false,false),
+                "a key held while the panel closes retains its native release and the next letter returns to the editor");
+            check(Route(0x41,false,true) && Route(0x41,true,true),
+                "a private key held when the panel opens cannot leak a repeat or release into Windows search");
+        }
+        var opening = new EmojiPanelOpening();
+        var touchKeyboard = new SystemTextInputPanel(101,100,1);
+        var emojiPicker = new SystemTextInputPanel(201,200,2);
+        check(EmojiPanelOpening.IsShortcut(0xBE, OverlayModifiers.Windows) &&
+            EmojiPanelOpening.IsShortcut(0xBA, OverlayModifiers.Windows) &&
+            !EmojiPanelOpening.IsShortcut(0xBE, OverlayModifiers.None) &&
+            !EmojiPanelOpening.IsShortcut(0x20, OverlayModifiers.Windows),
+            "only the emoji picker opening chords arm automatic keyboard handoff");
+        foreach (bool delegated in new[] { false, true })
+        {
+            var pending = new KeyboardSuppressionState(256,2000);
+            pending.Begin(new byte[256],HotkeyBinding.DefaultToggle,HotkeyBinding.DefaultHide,100,passModifiers:delegated);
+            opening.Begin(100,[touchKeyboard]);
+            check(opening.FindNew(110, () => [touchKeyboard]) is null, "a previously visible input surface cannot take the editor's keys");
+            var panel = opening.FindNew(120, () => [touchKeyboard,emojiPicker]);
+            check(panel == emojiPicker && !pending.Process(0x53,0,0,120,false,0x100,42,true,true,120,systemPanelInput:panel is not null) &&
+                pending.QueuedCount == 0, "the first letter after keyboard-only activation goes to the new picker without a pointer event");
+            check(!pending.Process(0x53,0,0,130,true,0x101,42,true,true,130) && Key(pending,0x44,now:140),
+                "closing a keyboard-opened picker preserves its held-key release and immediately restores new editor keys");
+            check(opening.FindNew(145, () => [emojiPicker]) is null, "a dismissed picker cannot reacquire keys without another opening gesture");
+        }
+        opening.Begin(100,[]); opening.Cancel();
+        check(opening.FindNew(120, () => [emojiPicker]) is null, "another pointer destination cancels pending keyboard activation");
+        opening.Begin(100,[]);
+        check(opening.FindNew(10000, () => [emojiPicker]) is null, "a failed opening cannot redirect a later unrelated system window");
         var inherited = new byte[256]; inherited[0x5B] = 0x80;
         var withInheritedWin = New(inherited);
         check(!Key(withInheritedWin, 0x20) && !Key(withInheritedWin, 0x20, true) &&

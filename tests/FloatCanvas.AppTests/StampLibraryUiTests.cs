@@ -31,12 +31,15 @@ internal static class StampLibraryUiTests
         Directory.CreateDirectory(root);
         var saved = Task.Run(() => Prepare(Path.Combine(root, Guid.NewGuid().ToString("N")))).GetAwaiter().GetResult();
         var reports = new List<object>(); var rows = new List<(string Name, int Actual, int Expected)>();
-        foreach (var (name, columns) in new[] { ("default", StampLibraryWindow.DefaultTileColumns), ("minimum", StampLibraryWindow.DefaultTileColumns - 1) })
+        foreach (var (name, columns) in new[] { ("default", 5), ("minimum", 5), ("before-six", 5), ("six", 6), ("seven", 7) })
         {
             var window = new StampLibraryWindow(saved.Library, () => new EditorSession(), _ => { })
             { ShowActivated = false, ShowInTaskbar = false, Topmost = false,
                 WindowStartupLocation = Wpf.WindowStartupLocation.Manual, Left = Wpf.SystemParameters.WorkArea.Left + 24, Top = Wpf.SystemParameters.WorkArea.Top + 24 };
-            if (name == "minimum") window.Width = window.MinWidth;
+            double initialScale = Wpf.Media.VisualTreeHelper.GetDpi(window).DpiScaleX;
+            if (name != "default") window.Width = name == "before-six"
+                ? StampLibraryWindow.WidthForColumns(6, initialScale) - 1 / initialScale
+                : StampLibraryWindow.WidthForColumns(columns, initialScale);
             double width = window.Width;
             try
             {
@@ -49,6 +52,23 @@ internal static class StampLibraryUiTests
                 var tiles = Realized(list).ToArray();
                 var first = tiles[0].TranslatePoint(new Wpf.Point(), wrap);
                 var row = tiles.Where(tile => Math.Abs(tile.TranslatePoint(new Wpf.Point(), wrap).Y - first.Y) < 1).ToArray();
+                var shelf = Field<Controls.Primitives.UniformGrid>(window, "slotShelf");
+                var squares = Field<Dictionary<int, Controls.Button>>(window, "slotButtons").Values.ToArray();
+                double pitch = squares[1].TranslatePoint(new(), shelf).X - squares[0].TranslatePoint(new(), shelf).X;
+                check(name + " keeps ten fixed square frames at the same pitch", squares.Length == 10 &&
+                    squares.All(frame => Math.Abs(frame.ActualWidth - 48) < .7 && Math.Abs(frame.ActualHeight - frame.ActualWidth) < .7) &&
+                    Math.Abs(pitch - StampLibraryWindow.SlotPitch) < 1);
+                check(name + " aligns the ten slots with five base card widths", Math.Abs(shelf.ActualWidth - 5 * StampLibraryWindow.TileFootprint) < 1 &&
+                    (name != "minimum" || Math.Abs(wrap.ActualWidth - shelf.ActualWidth) <= 1));
+                check(name + " fills the card row with fixed gaps", row.Length >= 2 &&
+                    Math.Abs(row[1].TranslatePoint(new(), wrap).X - first.X - row[0].ActualWidth - row[0].Margin.Left - row[0].Margin.Right) < 1 &&
+                    Math.Abs(wrap.ActualWidth / columns - row[0].ActualWidth - row[0].Margin.Left - row[0].Margin.Right) < 1);
+                check(name + " fits the full mode text inside every realized card", tiles.All(tile =>
+                {
+                    var mode = (Controls.TextBlock)((Controls.StackPanel)tile.Content).Children[2];
+                    var bottom = mode.TranslatePoint(new(0, mode.ActualHeight),tile).Y;
+                    return bottom <= tile.ActualHeight - tile.Padding.Bottom && mode.ActualHeight >= mode.DesiredSize.Height - mode.Margin.Top - .7;
+                }));
                 nint handle = new Wpf.Interop.WindowInteropHelper(window).Handle;
                 GetWindowRect(handle, out var native); GetClientRect(handle, out var client);
                 var dpi = Wpf.Media.VisualTreeHelper.GetDpi(window);
@@ -281,7 +301,8 @@ internal static class StampLibraryUiTests
             var first = tiles[0].TranslatePoint(new Wpf.Point(), viewport);
             var row = tiles.Where(tile => Math.Abs(tile.TranslatePoint(new Wpf.Point(), viewport).Y - first.Y) < 1).ToArray();
             double rightEdge = row[^1].TranslatePoint(new Wpf.Point(row[^1].ActualWidth + row[^1].Margin.Right, 0), viewport).X;
-            check(locale + " default width derives from five complete tile footprints plus DPI-rounded list and window edges", Math.Abs(window.Width - StampLibraryWindow.WidthForColumns(StampLibraryWindow.DefaultTileColumns, scale)) < 1e-7 &&
+            check(locale + " default width adds one slot pitch to the five-column minimum", Math.Abs(window.MinWidth - StampLibraryWindow.WidthForColumns(5, scale)) < 1e-7 &&
+                Math.Abs(window.Width - window.MinWidth - StampLibraryWindow.SlotPitch) < 1e-7 &&
                 row.Length == StampLibraryWindow.DefaultTileColumns && rightEdge <= viewport.ActualWidth + .1 && viewport.ActualWidth - rightEdge < 2 / scale);
             scroll.ScrollToEnd(); background.UpdateLayout();
             tiles = Realized(list).ToArray();
@@ -289,10 +310,12 @@ internal static class StampLibraryUiTests
             check(locale + " one continuous scroll reaches the final entry without a page command", list.Items.Count == 51 && scroll.ScrollableHeight > 0 &&
                 lastBounds.Bottom <= viewport.ActualHeight + 1 && lastBounds.Bottom > 0);
             scroll.ScrollToHome(); background.UpdateLayout();
+            var shelf = Field<Controls.Primitives.UniformGrid>(window, "slotShelf");
+            double shelfBottom = shelf.TranslatePoint(new Wpf.Point(0, shelf.ActualHeight), background).Y;
             double listTop = list.TranslatePoint(new Wpf.Point(), background).Y;
             Invoke(window, "SelectSlot", 5); background.UpdateLayout();
             check(locale + " slot selection changes only its border and reserves no instruction or footer row", Math.Abs(list.TranslatePoint(new Wpf.Point(), background).Y - listTop) < .1 &&
-                listTop < 120 && Field<Controls.TextBlock>(window, "status").Visibility == Wpf.Visibility.Collapsed &&
+                Math.Abs(listTop - shelfBottom - shelf.Margin.Bottom) < 1 && Field<Controls.TextBlock>(window, "status").Visibility == Wpf.Visibility.Collapsed &&
                 Math.Abs(list.TranslatePoint(new Wpf.Point(0, list.ActualHeight), background).Y - (contentHeight - 16)) < 1);
             Invoke(window, "SelectSlot", 5);
 
@@ -310,13 +333,18 @@ internal static class StampLibraryUiTests
             var firstCharacter = search.GetRectFromCharacterIndex(0);
             check(locale + " compact search text fits fully inside its content box", !firstCharacter.IsEmpty && firstCharacter.Left >= 24 &&
                 firstCharacter.Top >= 0 && firstCharacter.Bottom <= search.ActualHeight && firstCharacter.Height >= 14);
-            var shelf = Field<Controls.Primitives.UniformGrid>(window, "slotShelf");
             var slots = shelf.Children.Cast<Controls.Grid>().ToArray();
             var shelfBounds = Bounds(shelf);
             check(locale + " all ten cells evenly span one row at the minimum supported width",
                 slots.Length == 10 && slots.All(slot => Math.Abs(Bounds(slot).Top - shelfBounds.Top) < 1 &&
-                    Math.Abs(slot.ActualWidth + 2 - shelfBounds.Width / 10) < 2) &&
-                Math.Abs(shelfBounds.Left - Bounds(slots[0]).Left) < 2 && Math.Abs(shelfBounds.Right - Bounds(slots[^1]).Right) < 2);
+                    Math.Abs(slot.ActualWidth + slot.Margin.Left + slot.Margin.Right - shelfBounds.Width / 10) < 2) &&
+                Math.Abs(Bounds(slots[0]).Left - shelfBounds.Left - slots[0].Margin.Left) < 1 && Math.Abs(shelfBounds.Right - Bounds(slots[^1]).Right - slots[^1].Margin.Right) < 1);
+            check(locale + " adjacent digit and clear hit areas are separated", slots.Zip(slots.Skip(1)).All(pair =>
+            {
+                var clear = pair.First.Children.OfType<Controls.Button>().Last();
+                var digit = pair.Second.Children.OfType<Controls.Border>().Single();
+                return !clear.IsVisible || Bounds(digit).Left - Bounds(clear).Right >= 4;
+            }));
             check(locale + " corner badges straddle their slot frame and leave preview pixels clear",
                 slots.All(slot =>
                 {

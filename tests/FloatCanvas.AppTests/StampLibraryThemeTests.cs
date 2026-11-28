@@ -136,7 +136,7 @@ internal static class StampLibraryThemeTests
                     var fill = ((SolidColorBrush)frame.Background).Color;
                     bool ColorAt(int i, Color c) => row[i * 4] == c.B && row[i * 4 + 1] == c.G && row[i * 4 + 2] == c.R;
                     correct &= ColorAt(0, edge) && ColorAt(thickness - 1, edge) && ColorAt(thickness, fill)
-                        && frame.RenderSize == button.RenderSize;
+                        && frame.RenderSize == button.RenderSize && frame.ActualWidth == 48 && frame.ActualHeight == 48;
                 }
                 Observe(name + $" all ten slots paint one 2-DIP outline (third selected={selectThird})", correct);
             }

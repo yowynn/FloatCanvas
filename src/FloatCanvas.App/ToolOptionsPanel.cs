@@ -151,6 +151,7 @@ internal sealed partial class ToolOptionsPanel : UserControl
         Number(parameterGrid, "StrokeWidth", L.Get("Inspector.StrokeWidth"), (p, v) =>
         {
             if (p.Tool == EditorTool.Text) p.Style.TextOutlineWidth = v;
+            else if (p.Tool == EditorTool.Emoji) p.Style.EmojiOutlineWidth = v;
             else p.Style.StrokeWidth = v;
         });
         Picker(parameterGrid, "HighlighterTip", L.Get("Color.Style"),
@@ -331,7 +332,7 @@ internal sealed partial class ToolOptionsPanel : UserControl
             bool stroke = line || shape || tool is EditorTool.Freehand or EditorTool.Highlighter;
             bool presentation = tool == EditorTool.Presentation;
             bool text = tool is EditorTool.Text or EditorTool.Number or EditorTool.Emoji || presentation;
-            bool paint = stroke || tool is EditorTool.Text or EditorTool.Number || presentation;
+            bool paint = stroke || tool is EditorTool.Text or EditorTool.Number or EditorTool.Emoji || presentation;
             bool capture = tool == EditorTool.CaptureRegion;
             bool boxRegion=tool is EditorTool.Crop or EditorTool.Blur or EditorTool.Pixelate;
             paint |= capture;
@@ -342,9 +343,9 @@ internal sealed partial class ToolOptionsPanel : UserControl
             Show("Colors", paint);
             foreground.Visibility = paint ? Visibility.Visible : Visibility.Collapsed;
             background.Visibility = secondary ? Visibility.Visible : Visibility.Collapsed;
-            GroupStyleStrokeRows(shape || tool == EditorTool.Text);
+            GroupStyleStrokeRows(shape || tool is EditorTool.Text or EditorTool.Emoji);
             foreground.SetPaletteContext(ToolPresetLibrary.Family(tool)); background.SetPaletteContext(ToolPresetLibrary.Family(tool));
-            Show("StrokeWidth", shape ? shapeStroke : stroke || tool == EditorTool.Text && p.Style.Variant == ElementAppearance.TextOutline);
+            Show("StrokeWidth", shape ? shapeStroke : stroke || tool == EditorTool.Emoji || tool == EditorTool.Text && p.Style.Variant == ElementAppearance.TextOutline);
             Show("Opacity", false);
             Show("HighlighterTip", tool == EditorTool.Highlighter);
             Show("HighlighterInkContrast", tool == EditorTool.Highlighter);
@@ -406,6 +407,7 @@ internal sealed partial class ToolOptionsPanel : UserControl
             SetPicker("CaptureShape", p.CaptureShape); SetPicker("CaptureSource", p.CaptureSource); SetNumber("CaptureBorderWidth", p.CaptureBorderWidth);
             SetNumber("StrokeWidth", tool switch
             {
+                EditorTool.Emoji => p.Style.EmojiOutlineWidth,
                 EditorTool.Text => p.Style.TextOutlineWidthAt(p.Style.FontSize),
                 EditorTool.Highlighter => Math.Max(16, p.Style.StrokeWidth),
                 _ => p.Style.StrokeWidth
@@ -463,6 +465,8 @@ internal sealed partial class ToolOptionsPanel : UserControl
             ordered.Insert(ordered.FindIndex(group => group[0] == "Colors"), strokeWidth);
             groups = ordered.ToArray();
         }
+        if (controller.Tool == EditorTool.Emoji)
+            groups = [["EmojiFont"], ["Colors"], ["FontSize"], ["Emoji"], ["EmojiLibrary"]];
         if (controller.Tool == EditorTool.Presentation)
             groups = [["PresentationSettings"], ["Colors"], ["Opacity"], ["FontFamily"], ["FontSize"], ["Size"]];
         foreach (var group in groups)

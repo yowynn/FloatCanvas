@@ -42,6 +42,8 @@ public sealed class ElementStyle
     /// <summary>Visible width outside a glyph in local pixels. The default follows the font size.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public double? TextOutlineWidth { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public double EmojiOutlineWidth { get; set; }
     public double TextOutlineWidthAt(double fontSize) => TextOutlineWidth ?? fontSize * .055;
     public ArrowHeadStyle ArrowHeadStyle { get; set; } = ArrowHeadStyle.FilledTriangle;
     /// <summary>Head length in local document pixels; zero preserves automatic max(10, StrokeWidth * 4).</summary>

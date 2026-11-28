@@ -13,7 +13,7 @@ internal static class EmojiArtwork
 {
     private const int Capacity = 192;
     private static readonly object Gate = new();
-    private static readonly Dictionary<string, CacheEntry> Cache = new(StringComparer.Ordinal);
+    private static readonly Dictionary<(string Font, string Emoji, bool Fallback, double Rim, uint Color), CacheEntry> Cache = new();
     private static BitmapSource? placeholder;
     private static long clock;
     private static long generation;
@@ -21,17 +21,18 @@ internal static class EmojiArtwork
 
     static EmojiArtwork() => EmojiFontSources.Changed += Clear;
 
-    internal static BitmapSource Image(string emoji, string? emojiFontId = null, bool allowFallback = true)
+    internal static BitmapSource Image(string emoji, string? emojiFontId = null, bool allowFallback = true, double relativeOutline = 0, uint outlineColor = 0)
     {
-        try { return ImageCore(emoji, emojiFontId, allowFallback); }
+        try { return ImageCore(emoji, emojiFontId, allowFallback, relativeOutline, outlineColor); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or
             ArgumentException or InvalidOperationException or OverflowException) { return Placeholder; }
     }
 
-    private static BitmapSource ImageCore(string emoji, string? emojiFontId, bool allowFallback)
+    private static BitmapSource ImageCore(string emoji, string? emojiFontId, bool allowFallback, double relativeOutline, uint outlineColor)
     {
         string fontId = FloatCanvas.Core.EmojiFontIds.Normalize(emojiFontId);
-        string key = fontId + '\u001f' + (allowFallback ? '1' : '0') + '\u001f' + emoji;
+        if (relativeOutline <= 0 || (outlineColor >> 24) == 0) { relativeOutline = 0; outlineColor = 0; }
+        var key = (fontId,emoji,allowFallback,relativeOutline,outlineColor);
         long startedGeneration;
         lock (Gate)
         {
@@ -48,7 +49,7 @@ internal static class EmojiArtwork
         using var canvas = new SKCanvas(bitmap);
         canvas.Clear(SKColors.Transparent);
         using var paint = new SKPaint { Color = SKColors.White, IsAntialias = true };
-        EmojiGlyphs.DrawPreviewFitted(canvas, emoji, width, height, paint, fontId);
+        EmojiGlyphs.DrawPreviewFitted(canvas, emoji, width, height, paint, fontId, relativeOutline, outlineColor);
         var frame = BitmapSource.Create(bitmap.Width, bitmap.Height, 96, 96, PixelFormats.Pbgra32, null,
             bitmap.GetPixels(), bitmap.ByteCount, bitmap.RowBytes);
         frame.Freeze();
@@ -72,7 +73,7 @@ internal static class EmojiArtwork
                 return frame;
             }
         }
-        return Image(emoji, fontId, allowFallback);
+        return Image(emoji, fontId, allowFallback, relativeOutline, outlineColor);
     }
 
     internal static void Clear()

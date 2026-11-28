@@ -7,6 +7,13 @@ namespace FloatCanvas.App;
 /// <summary>Paints opaque rounded surfaces continuously through the antialiased inner edge.</summary>
 public class RoundedSurfaceBorder : Border
 {
+    protected override void OnDpiChanged(DpiScale oldDpi, DpiScale newDpi)
+    {
+        base.OnDpiChanged(oldDpi, newDpi);
+        // The rounded stroke is measured in physical pixels even if our DIP size stays fixed.
+        InvalidateVisual();
+    }
+
     protected override void OnRender(DrawingContext drawing)
     {
         var corners = CornerRadius;

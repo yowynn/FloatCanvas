@@ -40,7 +40,7 @@ internal static class OfficialPresetDesignTests
             Ordering(library, check);
             Appearance(library, check);
             Shapes(library, check);
-            Emoji(library, check);
+            Emoji(library, check, output);
             Palette(library, canvas, check);
             CropAspect(library, check);
             CanvasOptIns(canvas, check);
@@ -203,24 +203,38 @@ internal static class OfficialPresetDesignTests
         }
     }
 
-    private static void Emoji(ToolPresetLibrary library, Action<string, bool> check)
+    private static void Emoji(ToolPresetLibrary library, Action<string, bool> check, string? output)
     {
         var official = library.OfficialFor(EditorTool.Emoji);
         check("the five emoji recipes use the intended ordered glyphs and click sizes", official.Select(p => (p.Parameters.Emoji, p.Parameters.Style.FontSize))
-            .SequenceEqual([("😀", 72d), ("👀", 48d), ("💡", 64d), ("⚠️", 72d), ("🎉", 88d)]));
+            .SequenceEqual([("😀", 72d), ("👀", 48d), ("💡", 64d), ("⚠️", 72d), ("🥳", 400d)]));
         foreach (var recipe in official)
         {
             var preset = library.Apply(recipe.Id);
-            var session = new EditorSession(new SceneDocument { Viewport = new(0, 0, 240, 200) });
+            var session = new EditorSession(new SceneDocument { Viewport = new(0, 0, 480, 480) });
             var controller = new EditorController(session);
             controller.ApplyParameters(preset);
-            var position = new OverlayPoint(120, 100);
+            var position = new OverlayPoint(240, 240);
             controller.Pointer(new(OverlayPointerKind.Down, position, OverlayMouseButton.Left, OverlayModifiers.None));
             controller.Pointer(new(OverlayPointerKind.Up, position, OverlayMouseButton.Left, OverlayModifiers.None));
             var element = session.Document.Elements.Single();
             check(recipe.Id + " uses a catalog glyph and the Windows style at the authored click size", EmojiCatalog.TryFind(preset.Emoji, out _) &&
                 preset.Style.EmojiFontId == EmojiFontIds.SystemSegoe && element.Kind == ElementKind.Emoji && element.Text == preset.Emoji &&
                 element.Style.EmojiFontId == EmojiFontIds.SystemSegoe && element.Width == preset.Style.FontSize && element.Height == preset.Style.FontSize);
+            if (recipe.Id != "official.emoji-check")
+            {
+                check(recipe.Id + " uses the original unoutlined artwork", element.Style.EmojiOutlineWidth == 0);
+                continue;
+            }
+            check("the celebration sticker is created with an opaque white 18 px outside border",
+                element.Style.EmojiOutlineWidth == 18 && element.Style.PrimaryColor == 0xFFFFFFFF);
+            if (output is not null)
+            {
+                using var renderer = new SceneRenderer();
+                session.Document.Canvas.BackgroundColor = 0xFF465666;
+                Directory.CreateDirectory(output);
+                File.WriteAllBytes(Path.Combine(output,"celebration-sticker.png"), renderer.ExportPng(session.Document,session.Assets));
+            }
         }
     }
 

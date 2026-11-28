@@ -74,7 +74,11 @@ internal sealed partial class TextRenderer
                     paint.Style = SKPaintStyle.Stroke;
                     paint.StrokeWidth = (float)(2 * outlineWidth);
                     paint.StrokeJoin = SKStrokeJoin.Round;
-                    foreach (var run in runs) canvas.DrawText(run.Blob, run.X, run.Y, paint);
+                    foreach (var run in runs)
+                    {
+                        if (run.ColorOutline is { } contour) canvas.DrawPath(contour, paint);
+                        else canvas.DrawText(run.Blob, run.X, run.Y, paint);
+                    }
                     paint.Style = SKPaintStyle.Fill;
                     // Replace the inner half of the stroke with the glyph's own ink.
                     // Transparent glyphs leave a hollow outline without erasing the backdrop.
@@ -82,7 +86,22 @@ internal sealed partial class TextRenderer
                 }
                 paint.Color = new SKColor(style.PrimaryColor);
             }
-            foreach (var run in runs) canvas.DrawText(run.Blob, run.X, run.Y, paint);
+            foreach (var run in runs)
+            {
+                if (run.ColorOutline is not null && drawOutline && inkAlpha < 255)
+                {
+                    // Color glyphs can paint a bitmap rectangle. Replace only the ink
+                    // coverage so transparent padding cannot punch a box through the rim.
+                    paint.Color = new SKColor(style.PrimaryColor).WithAlpha(255);
+                    paint.BlendMode = SKBlendMode.DstOut;
+                    canvas.DrawText(run.Blob, run.X, run.Y, paint);
+                    paint.Color = new SKColor(style.PrimaryColor);
+                    paint.BlendMode = SKBlendMode.Plus;
+                    if (inkAlpha != 0) canvas.DrawText(run.Blob, run.X, run.Y, paint);
+                    paint.BlendMode = SKBlendMode.Src;
+                }
+                else canvas.DrawText(run.Blob, run.X, run.Y, paint);
+            }
         }
         finally
         {

@@ -10,14 +10,14 @@ internal sealed class VirtualizingTilePanel : VirtualizingPanel, IScrollInfo
 {
     internal const double TileHeight = 150;
     internal static readonly DependencyProperty TileWidthProperty = DependencyProperty.Register("TileWidth", typeof(double), typeof(VirtualizingTilePanel),
-        new FrameworkPropertyMetadata(StampLibraryWindow.TileFootprint, FrameworkPropertyMetadataOptions.AffectsMeasure));
+        new FrameworkPropertyMetadata(132d, FrameworkPropertyMetadataOptions.AffectsMeasure));
     internal static readonly DependencyProperty RowHeightProperty = DependencyProperty.Register("RowHeight", typeof(double), typeof(VirtualizingTilePanel),
         new FrameworkPropertyMetadata(TileHeight, FrameworkPropertyMetadataOptions.AffectsMeasure));
     private double RowHeight => (double)GetValue(RowHeightProperty);
     private Size extent, viewport;
     private double offset;
     private int columns = 1;
-    private double cellWidth = StampLibraryWindow.TileFootprint;
+    private double cellWidth;
 
     protected override void OnItemsChanged(object sender, ItemsChangedEventArgs args)
     {

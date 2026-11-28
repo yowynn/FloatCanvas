@@ -703,6 +703,7 @@ internal sealed partial class InspectorWindow : Wpf.Window
         switch (element.Kind)
         {
             case ElementKind.Image: element.ImageBorderWidth = width; break;
+            case ElementKind.Emoji: element.Style.EmojiOutlineWidth = width; break;
             case ElementKind.Text: element.Style.TextOutlineWidth = width; break;
             default: element.Style.StrokeWidth = width; break;
         }
@@ -1249,7 +1250,7 @@ internal sealed partial class InspectorWindow : Wpf.Window
             "LinkColors" => ElementGeometry.IsBoxShape(element.Kind) || number,
             "StyleVariant" => number || text,
             "StrokeWidth" when text => element.Style.Variant == ElementAppearance.TextOutline,
-            "StrokeWidth" => !ElementGeometry.IsLiveEffect(element.Kind) && !number && element.Kind is not (ElementKind.Presentation or ElementKind.Emoji) &&
+            "StrokeWidth" => !ElementGeometry.IsLiveEffect(element.Kind) && !number && element.Kind != ElementKind.Presentation &&
                 (!ElementGeometry.IsBoxShape(element.Kind) || ElementAppearance.HasShapeStroke(element.Style)),
             "StrokePattern" => !image && !text && !number && element.Kind is not (ElementKind.Presentation or ElementKind.Emoji) &&
                 (!ElementGeometry.IsBoxShape(element.Kind) || ElementAppearance.HasShapeStroke(element.Style)),
@@ -1287,6 +1288,7 @@ internal sealed partial class InspectorWindow : Wpf.Window
         "StrokeWidth" => e.Kind switch
         {
             ElementKind.Image => e.ImageBorderWidth,
+            ElementKind.Emoji => e.Style.EmojiOutlineWidth,
             ElementKind.Text => e.Style.TextOutlineWidthAt(e.Style.FontSize),
             _ => e.Style.StrokeWidth
         },
@@ -1461,7 +1463,7 @@ internal sealed partial class InspectorWindow : Wpf.Window
     {
         return EditorShortcutPolicy.OwnsLocalEditingKeys(source) || EditorShortcutPolicy.OwnsMenu(source);
     }
-    private static RectD PropertyBounds(CanvasElement element) => ElementGeometry.Bounds(element, includeStroke: element.Kind != ElementKind.Image);
+    private static RectD PropertyBounds(CanvasElement element) => ElementGeometry.Bounds(element, includeStroke: element.Kind is not (ElementKind.Image or ElementKind.Emoji));
 
     private void ShiftLocalFrame(CanvasElement source, CanvasElement edited, PointD shift)
     {

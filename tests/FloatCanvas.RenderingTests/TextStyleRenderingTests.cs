@@ -7,6 +7,7 @@ internal static class TextStyleRenderingTests
     internal static void Run(SceneRenderer renderer, Action<string, bool> check, string? output)
     {
         CheckOutlineWidths(renderer, check);
+        CheckColorGlyphOutline(renderer, check, output);
         var variants = AppearanceRegistry.VariantsFor(ElementKind.Text);
         var sample = new CanvasElement { Kind = ElementKind.Text, Text = "集合点", Style = new() { FontSize = 40, PrimaryColor = BuiltInColors.Blue } };
         var scene = new SceneDocument { Viewport = new(0, 0, 230, 100), Elements = [sample] };
@@ -104,6 +105,38 @@ internal static class TextStyleRenderingTests
             File.WriteAllBytes(Path.Combine(output, "text-styles.png"), png.ToArray());
         }
         SKBitmap Render() => SKBitmap.Decode(renderer.ExportPng(scene, new(), transparent: true));
+    }
+
+    private static void CheckColorGlyphOutline(SceneRenderer renderer, Action<string,bool> check, string? output)
+    {
+        const uint edge = 0xFF00DF43;
+        var text = new CanvasElement {Kind=ElementKind.Text, Text="A👺🎉", Width=360, Height=120,
+            Style=new() {FontSize=64, PrimaryColor=0xFF111111, Variant=ElementAppearance.TextOutline, TextOutlineWidth=5}};
+        var doc = new SceneDocument {Viewport=new(0,0,360,120), Elements=[text]};
+        SKBitmap Render() => SKBitmap.Decode(renderer.ExportPng(doc,new(),transparent:true));
+        text.Style.SecondaryColor=0;
+        using var plain=Render();
+        text.Style.SecondaryColor=edge;
+        using var outlined=Render();
+        int ring=0, colorInk=0;
+        for(int y=0;y<outlined.Height;y++)
+        for(int x=65;x<outlined.Width;x++)
+        {
+            var original=plain.GetPixel(x,y); var pixel=outlined.GetPixel(x,y);
+            if(original.Alpha==0 && pixel==new SKColor(edge)) ring++;
+            if(original.Alpha==255 && pixel==original && Math.Abs(pixel.Red-pixel.Blue)>30) colorInk++;
+        }
+        check("outlined inline emoji retain their colors and gain a separate rim outside their ink",ring>60 && colorInk>100);
+        text.Style.PrimaryColor=0; text.Style.SecondaryColor=0x8000DF43;
+        using var hollow=Render();
+        check("transparent inline emoji leave only the translucent outline", hollow.Pixels.All(p=>p.Alpha<=128) &&
+            Enumerable.Range(65,240).Sum(x=>Enumerable.Range(0,120).Count(y=>hollow.GetPixel(x,y).Alpha>0))>100);
+        if(output is not null)
+        {
+            Directory.CreateDirectory(output);
+            using var data=outlined.Encode(SKEncodedImageFormat.Png,100);
+            File.WriteAllBytes(Path.Combine(output,"inline-emoji-outline.png"),data.ToArray());
+        }
     }
 
     private static void CheckOutlineWidths(SceneRenderer renderer, Action<string, bool> check)

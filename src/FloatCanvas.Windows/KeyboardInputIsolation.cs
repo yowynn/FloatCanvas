@@ -50,6 +50,8 @@ public sealed class KeyboardInputIsolation : IDisposable
     private bool notificationFailed;
     // Published on the owner UI thread only after native delegation is acknowledged.
     // Hook callbacks never call the thread-affine COM backend.
+    private readonly EmojiPanelOpening emojiPanelOpening = new();
+    private SystemTextInputPanel? systemTextPanel;
     private nint delegatedForeground;
     private uint delegatedProcess;
 
@@ -283,6 +285,7 @@ public sealed class KeyboardInputIsolation : IDisposable
             if (i is not (1 or 2 or 4 or 5 or 6))
                 initial[i] = (byte)((initial[i] & 0x7F) | (Native.GetAsyncKeyState(i) < 0 ? 0x80 : 0));
         long now = Environment.TickCount64;
+        systemTextPanel = null; emojiPanelOpening.Cancel();
         leaseStartedAt = now;
         Volatile.Write(ref lastHeartbeat, now);
         long lease = state.Begin(initial, toggle, hide, now, passModifiers: delegatedForeground != 0);
@@ -364,13 +367,27 @@ public sealed class KeyboardInputIsolation : IDisposable
                 nint foreground = Native.GetForegroundWindow();
                 bool own = OwnsKeyboardForeground(foreground);
                 bool up = message is 0x101 or 0x105;
+                bool opening = !up && EmojiPanelOpening.IsShortcut(key.VirtualKey, state.CurrentModifiers) &&
+                    !state.IsChordHeld((int)key.VirtualKey, state.CurrentModifiers);
+                if (!own || !state.IsActive) { systemTextPanel = null; emojiPanelOpening.Cancel(); }
+                else if (opening && systemTextPanel is null)
+                    emojiPanelOpening.Begin(now, SystemTextInputPanel.VisiblePanels());
+                else
+                {
+                    if (!up && (state.CurrentModifiers & OverlayModifiers.Windows) != 0 &&
+                        key.VirtualKey is not (0x5B or 0x5C or 0xBE or 0xBA)) emojiPanelOpening.Cancel();
+                    // Check before routing the first letter as well as on timer ticks.
+                    // The shell can present the picker between two ticks.
+                    UpdateSystemTextPanel(now);
+                }
+                bool panelInput = state.IsActive && systemTextPanel is not null;
                 bool newPresentationKey = RememberPresentationKey(KeyboardIdentity(key.VirtualKey, key.ScanCode, key.Flags, key.Time, up), KeyboardMessageSource.Hook);
                 long tailsBefore = state.TailSuppressedCount;
                 bool shiftKey=key.VirtualKey is 0x10 or 0xA0 or 0xA1;
                 OverlayPoint? pointerPosition=shiftKey&&Native.GetPhysicalCursorPos(out var cursor)?new(cursor.X,cursor.Y):null;
                 bool? pointerLeftDown=shiftKey?Native.GetAsyncKeyState(1)<0:null;
                 suppress = state.Process(key.VirtualKey, key.ScanCode, key.Flags, key.Time, up,
-                    (uint)message, foreground, own, now - Volatile.Read(ref lastHeartbeat) <= heartbeatMilliseconds, now,pointerPosition,pointerLeftDown);
+                    (uint)message, foreground, own, now - Volatile.Read(ref lastHeartbeat) <= heartbeatMilliseconds, now,pointerPosition,pointerLeftDown,panelInput);
                 if (!own && message is 0x100 or 0x104)
                 {
                     long observedVersion = CaptureInputIntent.CountsKeyboard(own, suppress)
@@ -416,9 +433,14 @@ public sealed class KeyboardInputIsolation : IDisposable
                 lock (gate)
                 {
                     bool own = OwnsKeyboardForeground(foreground);
+                    if (message is 0x201 or 0x204 or 0x207 or 0x20B)
+                    {
+                        emojiPanelOpening.Cancel();
+                        systemTextPanel = state.IsActive && own && externalTarget ? SystemTextInputPanel.FromPointer(target) : null;
+                    }
                     // With delegation the hit-tested external window is not the input
                     // recipient, even before the first canvas press acquires capture.
-                    bool ownCapture = own && state.IsActive && delegatedForeground != 0 ||
+                    bool ownCapture = own && state.IsActive && (delegatedForeground != 0 || systemTextPanel is not null) ||
                         externalTarget && own && Native.GetGUIThreadInfo(notificationThreadId, ref info) && OwnsWindow(info.Capture);
                     if (IsCapturePointerInteraction(message) && CaptureInputIntent.CountsPointer(externalTarget, own, ownCapture))
                     {
@@ -452,6 +474,13 @@ public sealed class KeyboardInputIsolation : IDisposable
     internal static bool IsCapturePointerInteraction(nuint message) => message is
         0x201 or 0x204 or 0x207 or 0x20A or 0x20B or 0x20D or 0x20E;
 
+    // Called with gate held. A closed or cloaked picker stops owning new keys immediately.
+    private void UpdateSystemTextPanel(long now)
+    {
+        if (systemTextPanel is not null && !systemTextPanel.IsVisible) systemTextPanel = null;
+        systemTextPanel ??= emojiPanelOpening.FindNew(now, SystemTextInputPanel.VisiblePanels);
+    }
+
     private void Watchdog()
     {
         long now = Environment.TickCount64;
@@ -471,8 +500,12 @@ public sealed class KeyboardInputIsolation : IDisposable
             {
                 if (!own) state.End(KeyboardLeaseEndReason.ForegroundLost, now);
                 else if (now - Volatile.Read(ref lastHeartbeat) > heartbeatMilliseconds) state.End(KeyboardLeaseEndReason.HeartbeatExpired, now);
-                else if (delegatedForeground == 0 && state.ReconcilePassedReleases(static key => Native.GetAsyncKeyState(key) < 0, foreground, now))
-                    modifierHistory.Record(unchecked((uint)now), now, state.CurrentModifiers);
+                else
+                {
+                    UpdateSystemTextPanel(now);
+                    if (delegatedForeground == 0 && state.ReconcilePassedReleases(static key => Native.GetAsyncKeyState(key) < 0, foreground, now))
+                        modifierHistory.Record(unchecked((uint)now), now, state.CurrentModifiers);
+                }
             }
             NotifyLocked();
         }

@@ -108,6 +108,7 @@ internal sealed class ToolParameters
         (CornerRadius is null || NumericParameterDomain.ForTool(nameof(CornerRadius)).Contains(CornerRadius.Value)) &&
         NumericParameterDomain.ForTool(nameof(EffectStrength)).Contains(EffectStrength) &&
         NumericParameterDomain.ForStyle(nameof(s.StrokeWidth)).Contains(s.StrokeWidth) &&
+        NumericParameterDomain.ForStyle(nameof(s.StrokeWidth)).Contains(s.EmojiOutlineWidth) &&
         (s.TextOutlineWidth is not { } outlineWidth || NumericParameterDomain.ForStyle(nameof(s.StrokeWidth)).Contains(outlineWidth)) &&
         NumericParameterDomain.ForStyle(nameof(s.Opacity)).Contains(s.Opacity) &&
         NumericParameterDomain.ForStyle(nameof(s.FontSize)).Contains(s.FontSize) &&

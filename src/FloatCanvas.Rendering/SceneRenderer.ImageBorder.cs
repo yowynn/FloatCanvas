@@ -180,7 +180,7 @@ public sealed partial class SceneRenderer
             }
             if (support.Path is { } path)
             {
-                using var paint = ImageBorderPaint(element.ImageBorderWidth, SKColors.White);
+                using var paint = CreateOutsideBorderPaint(element.ImageBorderWidth, SKColors.White);
                 foreach (var surface in surfaces) surface.Canvas.DrawPath(path, paint);
             }
             else DrawComplexImageBorderGeometry(surfaces.Select(surface => surface.Canvas).ToArray(), element, support.Alpha!, crop, support.Destination, SKColors.White);
@@ -217,7 +217,7 @@ public sealed partial class SceneRenderer
         finally { canvas.RestoreToCount(saved); }
     }
 
-    private static SKPaint ImageBorderPaint(double width, SKColor color) => new()
+    internal static SKPaint CreateOutsideBorderPaint(double width, SKColor color) => new()
     {
         Color = color, Style = SKPaintStyle.StrokeAndFill, StrokeWidth = (float)(width * 2),
         StrokeJoin = SKStrokeJoin.Round, StrokeCap = SKStrokeCap.Round, IsAntialias = true
@@ -226,7 +226,7 @@ public sealed partial class SceneRenderer
     private static void DrawImageBorderSupport(SKCanvas canvas, CanvasElement element, ImageBorderEntry support, RectD crop, uint color)
     {
         if (support.Path is { } path)
-        { using var paint = ImageBorderPaint(element.ImageBorderWidth, new(color)); canvas.DrawPath(path, paint); }
+        { using var paint = CreateOutsideBorderPaint(element.ImageBorderWidth, new(color)); canvas.DrawPath(path, paint); }
         else
         {
             var tint = new SKColor(color);

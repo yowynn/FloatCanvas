@@ -40,55 +40,57 @@ public static class EmojiGlyphs
         }
     }
 
-    internal static void DrawFitted(SKCanvas canvas, string emoji, double width, double height, SKPaint paint, string? emojiFontId = null)
+    internal static void DrawFitted(SKCanvas canvas, string emoji, double width, double height, SKPaint paint,
+        string? emojiFontId = null, double outlineWidth = 0, uint outlineColor = 0)
     {
         lock (Gate)
         {
             var glyph = Get(emoji, EmojiFontIds.Normalize(emojiFontId));
-            if (glyph.Blob is null)
-            {
-                DrawMissingGlyph(canvas, width, height);
-                return;
-            }
-            int saved = canvas.Save();
-            try
-            {
-                float scaleX = (float)(width / glyph.Safe.Width);
-                float scaleY = (float)(height / glyph.Safe.Height);
-                float fit = FitScale(glyph.Ink, glyph.Safe);
-                canvas.Translate((float)(width / 2), (float)(height / 2));
-                canvas.Scale(scaleX * fit, scaleY * fit);
-                canvas.Translate(-glyph.Safe.MidX, -glyph.Safe.MidY);
-                canvas.DrawText(glyph.Blob, 0, 0, paint);
-            }
-            finally { canvas.RestoreToCount(saved); }
+            var frame = glyph.Blob is null ? SKRect.Create(32,32) : glyph.Safe;
+            float fit = glyph.Blob is null ? 1 : FitScale(glyph.Ink, frame);
+            float sx = (float)(width / frame.Width) * fit, sy = (float)(height / frame.Height) * fit;
+            if (glyph.Blob is null) sx = sy = Math.Min(sx, sy);
+            DrawAt(canvas, glyph, paint, sx, sy, (float)(width / 2) - frame.MidX * sx,
+                (float)(height / 2) - frame.MidY * sy, (float)outlineWidth, outlineColor);
         }
     }
 
     /// <summary>UI thumbnails crop to the visible ink while document rendering retains the global frame.</summary>
-    internal static void DrawPreviewFitted(SKCanvas canvas, string emoji, double width, double height, SKPaint paint, string? emojiFontId = null)
+    internal static void DrawPreviewFitted(SKCanvas canvas, string emoji, double width, double height, SKPaint paint,
+        string? emojiFontId = null, double relativeOutline = 0, uint outlineColor = 0)
     {
         lock (Gate)
         {
             var glyph = Get(emoji, EmojiFontIds.Normalize(emojiFontId));
-            if (glyph.Blob is null)
-            {
-                DrawMissingGlyph(canvas, width, height);
-                return;
-            }
-            if (glyph.Ink.Width <= 0 || glyph.Ink.Height <= 0) return;
-            float available = (float)Math.Min(width, height) * .84f;
-            float scale = Math.Min(available / glyph.Ink.Width, available / glyph.Ink.Height);
-            int saved = canvas.Save();
-            try
-            {
-                canvas.Translate((float)(width / 2), (float)(height / 2));
-                canvas.Scale(scale, scale);
-                canvas.Translate(-glyph.Ink.MidX, -glyph.Ink.MidY);
-                canvas.DrawText(glyph.Blob, 0, 0, paint);
-            }
-            finally { canvas.RestoreToCount(saved); }
+            var ink = glyph.Blob is null ? SKRect.Create(32,32) : glyph.Ink;
+            if (ink.IsEmpty) return;
+            float nativeBorder = (float)relativeOutline * (glyph.Blob is null ? 32 : glyph.Safe.Width / FitScale(ink,glyph.Safe));
+            float available = (float)Math.Min(width, height) * (glyph.Blob is null ? 1 : .84f);
+            float scale = available / (Math.Max(ink.Width, ink.Height) + 2 * nativeBorder);
+            DrawAt(canvas, glyph, paint, scale, scale, (float)(width/2) - ink.MidX*scale,
+                (float)(height/2) - ink.MidY*scale, nativeBorder*scale, outlineColor);
         }
+    }
+
+    private static void DrawAt(SKCanvas canvas, Glyph glyph, SKPaint paint, float sx, float sy, float x, float y,
+        float outlineWidth, uint outlineColor)
+    {
+        var placement = new SKMatrix(sx,0,x,0,sy,y,0,0,1);
+        if (outlineWidth > 0 && (outlineColor >> 24) != 0)
+        {
+            // Transform the silhouette before stroking it, so a stretched glyph still
+            // has one local line width on every side. Back the whole silhouette once,
+            // then let partially covered color pixels blend over it as they do for images.
+            glyph.Contour ??= ColorGlyphContour.Trace(glyph.Blob is null ? SKRect.Create(32,32) : glyph.Ink, glyph.Draw, outside:true);
+            using var builder = new SKPathBuilder();
+            builder.AddPath(glyph.Contour, placement);
+            using var path = builder.Detach();
+            using var backing = SceneRenderer.CreateOutsideBorderPaint(outlineWidth, new SKColor(outlineColor));
+            canvas.DrawPath(path, backing);
+        }
+        int saved = canvas.Save();
+        try { canvas.Concat(in placement); glyph.Draw(canvas, paint); }
+        finally { canvas.RestoreToCount(saved); }
     }
 
     private static Glyph Get(string emoji, string emojiFontId)
@@ -116,7 +118,7 @@ public static class EmojiGlyphs
             while (Cache.Count > Capacity)
             {
                 var oldest = Cache.MinBy(pair => pair.Value.Used);
-                Cache.Remove(oldest.Key); oldest.Value.Blob?.Dispose();
+                Cache.Remove(oldest.Key); oldest.Value.Dispose();
             }
             return glyph;
         }
@@ -127,7 +129,7 @@ public static class EmojiGlyphs
     {
         lock (Gate)
         {
-            foreach (var glyph in Cache.Values) glyph.Blob?.Dispose();
+            foreach (var glyph in Cache.Values) glyph.Dispose();
             Cache.Clear();
             Support.Clear();
         }
@@ -230,8 +232,15 @@ public static class EmojiGlyphs
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException) { return null; }
     }
 
-    private sealed class Glyph(SKTextBlob? blob, SKRect ink, SKRect safe, int glyphCount, int missingCount, long used)
+    private sealed class Glyph(SKTextBlob? blob, SKRect ink, SKRect safe, int glyphCount, int missingCount, long used) : IDisposable
     {
+        internal SKPath? Contour { get; set; }
+        internal void Draw(SKCanvas canvas, SKPaint paint)
+        {
+            if (Blob is null) DrawMissingGlyph(canvas,32,32);
+            else canvas.DrawText(Blob,0,0,paint);
+        }
+        public void Dispose() { Contour?.Dispose(); Blob?.Dispose(); }
         public SKTextBlob? Blob { get; } = blob;
         public SKRect Ink { get; } = ink;
         public SKRect Safe { get; } = safe;

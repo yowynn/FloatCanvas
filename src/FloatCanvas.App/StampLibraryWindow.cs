@@ -13,17 +13,16 @@ internal sealed class StampLibraryWindow : Wpf.Window
 {
     public Func<EditorSession,Task<StampRenderContext?>>? PrepareRendering { get; set; }
     internal const int DefaultTileColumns = 5;
-    private const double TileContentWidth = 112, TileContentMargin = 4, TilePadding = 3, TileBorder = 1, TileMargin = 2;
-    internal const double TileFootprint = TileContentWidth + 2 * (TileContentMargin + TilePadding + TileBorder + TileMargin);
-    private const double BodyMargin = WindowLayout.ContentInset, ListPadding = 4, ListBorder = 1, ScrollbarWidth = WindowLayout.ScrollBarWidth, WindowBorder = 1;
+    private const double SlotSide = 48, BadgeSize = 14, BadgeGap = 6;
+    internal const double SlotPitch = SlotSide + BadgeSize + BadgeGap;
+    internal const double TileFootprint = 2 * SlotPitch;
+    private const double TileContentMargin = 4, TilePadding = 3, TileBorder = 1, TileMargin = 2;
+    private const double BodyMargin = WindowLayout.ContentInset, ListPadding = 4, ListBorder = 1, WindowBorder = 1;
     internal static double WidthForColumns(int columns, double dpiScale)
     {
         double Border(double value) => Math.Round(value * dpiScale) / dpiScale;
-        double tile = Math.Ceiling((TileContentWidth + 2 * (TileContentMargin + TilePadding + Border(TileBorder) + TileMargin)) * dpiScale) / dpiScale;
-        double edges = 2 * (BodyMargin + ListPadding + Border(ListBorder) + Border(WindowBorder)) + ScrollbarWidth;
-        // Border layout rounds to physical pixels. One further physical pixel
-        // prevents a floating-point remainder from wrapping the final full tile.
-        return (Math.Ceiling((columns * tile + edges) * dpiScale) + 1) / dpiScale;
+        double edges = 2 * (BodyMargin + ListPadding + Border(ListBorder) + Border(WindowBorder)) + WindowLayout.ScrollBarWidth;
+        return Math.Ceiling((columns * TileFootprint + edges) * dpiScale) / dpiScale;
     }
     private readonly StampLibrary library;
     private readonly Func<EditorSession> getSession;
@@ -33,7 +32,8 @@ internal sealed class StampLibraryWindow : Wpf.Window
     private readonly Controls.TextBox search = new() { Height = 34, MinHeight = 34, MinWidth = 0, Padding = new(28, 5, 8, 5) };
     private readonly StampListBox grid = new() { HorizontalContentAlignment = Wpf.HorizontalAlignment.Stretch };
     private readonly Controls.TextBlock status = new() { TextWrapping = Wpf.TextWrapping.Wrap, Margin = new(0, 6, 0, 0), Visibility = Wpf.Visibility.Collapsed };
-    private readonly Controls.Primitives.UniformGrid slotShelf = new() { Rows = 1, Columns = 10, Margin = new(0, 0, 0, 6) };
+    private readonly Controls.Primitives.UniformGrid slotShelf = new() { Rows = 1, Columns = 10, Width = 10 * SlotPitch,
+        HorizontalAlignment = Wpf.HorizontalAlignment.Left, Margin = new(ListPadding + ListBorder, 0, 0, 6) };
     private readonly Dictionary<int, Controls.Button> slotButtons = [];
     private readonly Dictionary<int, Controls.Button> slotClearButtons = [];
     private readonly Controls.WrapPanel actions = new() { VerticalAlignment = Wpf.VerticalAlignment.Center };
@@ -59,16 +59,17 @@ internal sealed class StampLibraryWindow : Wpf.Window
     {
         this.library = library; this.getSession = getSession; this.selectStamp = selectStamp; this.canMutate = canMutate ?? (() => true); this.useSource = useSource;
         double initialScale = Media.VisualTreeHelper.GetDpi(this).DpiScaleX;
-        Title = L.Get("Stamp.LibraryTitle"); Width = WidthForColumns(DefaultTileColumns, initialScale); Height = 650;
-        MinWidth = WidthForColumns(DefaultTileColumns - 1, initialScale); MinHeight = 440;
+        Title = L.Get("Stamp.LibraryTitle"); Width = WidthForColumns(DefaultTileColumns, initialScale) + SlotPitch; Height = 650;
+        MinWidth = WidthForColumns(DefaultTileColumns, initialScale); MinHeight = 440;
         double initialWidth = Width;
         SourceInitialized += (_, _) =>
         {
             double scale = Media.VisualTreeHelper.GetDpi(this).DpiScaleX;
-            MinWidth = WidthForColumns(DefaultTileColumns - 1, scale);
+            MinWidth = WidthForColumns(DefaultTileColumns, scale);
             // Session-restored/user widths retain their existing value.
-            if (Math.Abs(Width - initialWidth) < .01) Width = WidthForColumns(DefaultTileColumns, scale);
+            if (Math.Abs(Width - initialWidth) < .01) Width = MinWidth + SlotPitch;
         };
+        DpiChanged += (_, e) => MinWidth = WidthForColumns(DefaultTileColumns, e.NewDpi.DpiScaleX);
         FontSize = 13; Topmost = true; Icon = AppIcon.WindowImage;
         var body = new Controls.DockPanel { Margin = WindowLayout.ContentMargin(16, 16) };
         var top = new Controls.StackPanel(); Controls.DockPanel.SetDock(top, Controls.Dock.Top); body.Children.Add(top);
@@ -97,7 +98,11 @@ internal sealed class StampLibraryWindow : Wpf.Window
         emptyAction.Click += (_, _) => { if (search.Text.Length > 0) search.Text = ""; else { CommandKey?.Invoke(0x56); Hide(); } };
         grid.SetResourceReference(StyleProperty, typeof(Controls.ListBox));
         grid.Padding = new(ListPadding); grid.BorderThickness = new(ListBorder);
-        grid.ItemsPanel = new Controls.ItemsPanelTemplate(new Wpf.FrameworkElementFactory(typeof(VirtualizingTilePanel)));
+        var tiles = new Wpf.FrameworkElementFactory(typeof(VirtualizingTilePanel));
+        tiles.SetValue(VirtualizingTilePanel.TileWidthProperty, TileFootprint);
+        // Reserve the artwork, both caption lines and their margins in every virtualized row.
+        tiles.SetValue(VirtualizingTilePanel.RowHeightProperty, 168d);
+        grid.ItemsPanel = new Controls.ItemsPanelTemplate(tiles);
         Controls.ScrollViewer.SetCanContentScroll(grid, true); Controls.VirtualizingPanel.SetIsVirtualizing(grid, true);
         Controls.VirtualizingPanel.SetVirtualizationMode(grid, Controls.VirtualizationMode.Recycling);
         grid.PrepareTile = PrepareTile;
@@ -212,13 +217,15 @@ internal sealed class StampLibraryWindow : Wpf.Window
         item.Tag = entry.Id;
         int pinnedSlot = FirstPinnedSlot(entry.Id);
         string shortcut = pinnedSlot < 0 ? "" : ((pinnedSlot + 1) % 10).ToString();
-        var tile = new Controls.StackPanel { Width = TileContentWidth, Margin = new Wpf.Thickness(TileContentMargin), ToolTip = StampPreviewTooltip.Create(library, entry, shortcut) };
+        var tile = new Controls.StackPanel { Margin = new Wpf.Thickness(TileContentMargin), ToolTip = StampPreviewTooltip.Create(library, entry, shortcut) };
         var artwork = new Controls.Grid();
-        var image = new Controls.Image { Height = 76, Width = 100, Stretch = Media.Stretch.Uniform, Margin = new(0, 18, 0, 2),
+        artwork.RowDefinitions.Add(new() { Height = Wpf.GridLength.Auto, MinHeight = 18 });
+        artwork.RowDefinitions.Add(new() { Height = Wpf.GridLength.Auto });
+        var image = new Controls.Image { Height = 76, Stretch = Media.Stretch.Uniform, Margin = new(0, 0, 0, 2),
             UseLayoutRounding = false, SnapsToDevicePixels = false };
-        artwork.Children.Add(image);
+        Controls.Grid.SetRow(image, 1); artwork.Children.Add(image);
         var placeholder = new Controls.TextBlock { Text = L.Get("Recovery.PreviewLoading"), FontSize = 11, TextWrapping = Wpf.TextWrapping.Wrap, HorizontalAlignment = Wpf.HorizontalAlignment.Center, VerticalAlignment = Wpf.VerticalAlignment.Center };
-        artwork.Children.Add(placeholder);
+        Controls.Grid.SetRow(placeholder, 1); artwork.Children.Add(placeholder);
         if (pinnedSlot >= 0) artwork.Children.Add(Badge(shortcut, Wpf.HorizontalAlignment.Left, "Stamp.PinBadge"));
         tile.Children.Add(artwork);
         tile.Children.Add(new Controls.TextBlock { Text = entry.Name, TextTrimming = Wpf.TextTrimming.CharacterEllipsis, TextAlignment = Wpf.TextAlignment.Center });
@@ -249,20 +256,25 @@ internal sealed class StampLibraryWindow : Wpf.Window
             var entry = library.Items.FirstOrDefault(item => item.Id == library.Pins[index]);
             var image = new Controls.Image { Stretch = Media.Stretch.Uniform, UseLayoutRounding = false, SnapsToDevicePixels = false };
             var button = new SelectionTileButton { Content = image, MinWidth = 0, MinHeight = 0, BorderThickness = new(2), Padding = new(5),
-                Margin = new(7, 7, 7, 0), HorizontalContentAlignment = Wpf.HorizontalAlignment.Stretch,
+                Width = SlotSide, Height = SlotSide, Margin = new(0), HorizontalAlignment = Wpf.HorizontalAlignment.Center, HorizontalContentAlignment = Wpf.HorizontalAlignment.Stretch,
                 VerticalContentAlignment = Wpf.VerticalAlignment.Stretch, Tag = index,
                 ToolTip = entry is null ? L.Format("StampShelf.EmptySlot", digit) : StampPreviewTooltip.Create(library, entry, digit.ToString()) };
             Wpf.Automation.AutomationProperties.SetName(button, L.Format("StampShelf.Slot", digit, entry?.Name ?? L.Get("StampShelf.Empty")));
             button.Click += (_, _) => SelectSlot(slotIndex);
-            var clear = new Controls.Button { Content = ActionIconButton.Glyph(PanelActionIcon.Close, 8), Width = 14, Height = 14,
+            var clear = new Controls.Button { Content = ActionIconButton.Glyph(PanelActionIcon.Close, 8), Width = BadgeSize, Height = BadgeSize,
                 MinWidth = 0, MinHeight = 0, Padding = new(0), FocusVisualStyle = null,
                 HorizontalAlignment = Wpf.HorizontalAlignment.Right, VerticalAlignment = Wpf.VerticalAlignment.Top,
                 Visibility = entry is null ? Wpf.Visibility.Collapsed : Wpf.Visibility.Visible, ToolTip = L.Format("StampShelf.ClearSlot", digit) };
             clear.SetResourceReference(StyleProperty, "CanvasCaptionButton");
             Wpf.Automation.AutomationProperties.SetName(clear, L.Format("StampShelf.ClearSlot", digit));
             clear.Click += (_, e) => { e.Handled = true; RunAsync(() => library.PinAsync(slotIndex, null)); };
-            var slot = new Controls.Grid { Height = 53, Margin = new(1, 0, 1, 0), Tag = index };
-            slot.Children.Add(button); slot.Children.Add(Badge(digit.ToString(), Wpf.HorizontalAlignment.Left)); slot.Children.Add(clear);
+            var slot = new Controls.Grid { Margin = new(BadgeGap / 2, 0, BadgeGap / 2, 0), Tag = index };
+            slot.RowDefinitions.Add(new() { Height = new Wpf.GridLength(8) });
+            slot.RowDefinitions.Add(new() { Height = new Wpf.GridLength(SlotSide) });
+            Controls.Grid.SetRow(button, 1);
+            var number = Badge(digit.ToString(), Wpf.HorizontalAlignment.Left);
+            Controls.Grid.SetRowSpan(number, 2); Controls.Grid.SetRowSpan(clear, 2);
+            slot.Children.Add(button); slot.Children.Add(number); slot.Children.Add(clear);
             slotShelf.Children.Add(slot); slotButtons.Add(index, button); slotClearButtons.Add(index, clear);
             if (entry is not null) LoadThumbnail(entry, image, button, token);
         }
@@ -280,7 +292,7 @@ internal sealed class StampLibraryWindow : Wpf.Window
             var pin = ActionIconButton.Glyph(PanelActionIcon.Pin, 12); pin.Margin = new(0, 0, 2, 0);
             var row = new Controls.StackPanel { Orientation = Controls.Orientation.Horizontal }; row.Children.Add(pin); row.Children.Add(number); content = row;
         }
-        var badge = new Controls.Border { Child = content, MinWidth = tag is null ? 14 : 18, Padding = tag is null ? new(0) : new(3, 1, 3, 1),
+        var badge = new Controls.Border { Child = content, MinWidth = tag is null ? BadgeSize : 18, Padding = tag is null ? new(0) : new(3, 1, 3, 1),
             CornerRadius = new(4), Margin = tag is null ? new(0) : new(2),
             HorizontalAlignment = alignment, VerticalAlignment = Wpf.VerticalAlignment.Top, IsHitTestVisible = false, Tag = tag };
         badge.SetResourceReference(Controls.Border.BackgroundProperty, "CanvasSurface");
