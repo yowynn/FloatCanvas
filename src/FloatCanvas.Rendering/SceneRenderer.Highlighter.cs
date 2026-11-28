@@ -31,8 +31,7 @@ public sealed partial class SceneRenderer
         _highlighterStrokes.TryGetValue(key, out var stroke);
         if (stroke is null || !stroke.Points.ContentEquals(points))
         {
-            bool append = stroke is { CanExtend: true } &&
-                style.StrokePattern == StrokePattern.Solid && points.StartsWith(stroke.Points);
+            bool append = stroke is { CanExtend: true } && points.StartsWith(stroke.Points);
             if (!append)
             {
                 if (_highlighterStrokes.Remove(key, out var previous)) previous.Dispose();
@@ -49,7 +48,7 @@ public sealed partial class SceneRenderer
             if (style.StrokePattern == StrokePattern.Solid)
                 stroke!.Extend(points);
             else
-                foreach (var run in ElementGeometry.HighlighterRuns(points, style)) stroke!.AddRun(run);
+                stroke!.UpdatePattern(points, style, keep);
             stroke!.Points = points.Snapshot();
             HighlighterRasterBuildCount++;
         }
@@ -167,16 +166,123 @@ public sealed partial class SceneRenderer
                 if (points[i] != points[i - 1]) AddSegment(points[i - 1], points[i]);
         }
 
-        internal void AddRun(HighlighterRun run)
+        // Appending samples can retract the end of the last mark (flat dash cuts and
+        // dash-dot spacing depend on its tangent). Earlier marks are already final.
+        private int _completedRuns;
+        private IReadOnlyList<PointD>? _tailPoints;
+        private readonly List<InkCheckpoint> _checkpoints = [];
+        private InkCheckpoint? _recording;
+        private const int DepositsPerCheckpoint = 8;
+        private const int RecentCheckpoints = 16;
+        private const long RecentCheckpointByteLimit = 4L * 1024 * 1024;
+        private long _recentBytes;
+
+        internal void UpdatePattern(PointCollection points, ElementStyle style, bool keep)
         {
-            var points = run.Points;
-            if (points.Count == 1)
+            using var runs = ElementGeometry.HighlighterRuns(points, style).Skip(_completedRuns).GetEnumerator();
+            bool more = runs.MoveNext();
+            if (!more) RewindTail(0);
+            while (more)
             {
-                AddSegment(points[0], points[0], dashDotDab: _key.Pattern == StrokePattern.DashDot);
-                return;
+                var path = runs.Current.Points;
+                more = runs.MoveNext();
+                int common = CommonDeposits(_tailPoints, path);
+                int start = RewindTail(common);
+                if (more) CommitTail();
+
+                int count = DepositCount(path);
+                for (int i = start; i < count; i++)
+                {
+                    if (keep && !more && (_recording is null || i - _recording.First >= DepositsPerCheckpoint))
+                        BeginCheckpoint(i);
+                    if (path.Count == 1)
+                        AddSegment(path[0], path[0], dashDotDab: _key.Pattern == StrokePattern.DashDot);
+                    else AddSegment(path[i], path[i + 1]);
+                }
+                if (more) _completedRuns++;
+                else if (keep) _tailPoints = path is PointCollection collection ? collection.Snapshot() : path;
             }
-            for (int i = 1; i < points.Count; i++)
-                AddSegment(points[i - 1], points[i]);
+        }
+
+        private static int DepositCount(IReadOnlyList<PointD> path) => Math.Max(1, path.Count - 1);
+
+        private static int CommonDeposits(IReadOnlyList<PointD>? before, IReadOnlyList<PointD> after)
+        {
+            if (before is null || before[0] != after[0]) return 0;
+            if (before.Count == 1 || after.Count == 1) return before.Count == after.Count ? 1 : 0;
+            int i = 1, count = Math.Min(before.Count, after.Count);
+            while (i < count && before[i] == after[i]) i++;
+            return i - 1;
+        }
+
+        private sealed class InkCheckpoint(int first)
+        {
+            internal readonly int First = first;
+            internal long Bytes;
+            internal readonly Dictionary<(int X, int Y), CoverageTile?> Originals = [];
+        }
+
+        private void BeginCheckpoint(int first)
+        {
+            while (_checkpoints.Count > 1 && (_checkpoints.Count > RecentCheckpoints || _recentBytes > RecentCheckpointByteLimit))
+            {
+                // Preserve the base of this mark and a bounded window of recent edits.
+                // Intermediate versions of a tile already represented in the base can go.
+                var oldest = _checkpoints[1];
+                foreach (var (key, tile) in oldest.Originals)
+                    if (!_checkpoints[0].Originals.TryAdd(key, tile)) tile?.Image?.Dispose();
+                _recentBytes -= oldest.Bytes;
+                _checkpoints.RemoveAt(1);
+            }
+            _recording = new(first);
+            _checkpoints.Add(_recording);
+        }
+
+        private int RewindTail(int common)
+        {
+            int start = _tailPoints is null ? 0 : DepositCount(_tailPoints);
+            while (start > common)
+            {
+                var checkpoint = _checkpoints[^1];
+                foreach (var (key, original) in checkpoint.Originals)
+                {
+                    _tiles.Remove(key, out var edited);
+                    edited?.Image?.Dispose();
+                    if (original is not null) _tiles.Add(key, original);
+                }
+                if (_checkpoints.Count > 1) _recentBytes -= checkpoint.Bytes;
+                _checkpoints.RemoveAt(_checkpoints.Count - 1);
+                start = checkpoint.First;
+            }
+            _recording = _checkpoints.Count == 0 ? null : _checkpoints[^1];
+            _tailPoints = null;
+            return start;
+        }
+
+        private void CommitTail()
+        {
+            foreach (var checkpoint in _checkpoints)
+                foreach (var original in checkpoint.Originals.Values) original?.Image?.Dispose();
+            _checkpoints.Clear();
+            _recentBytes = 0;
+            _recording = null;
+            _tailPoints = null;
+        }
+
+        private CoverageTile WritableTile((int, int) key, CoverageTile? tile, int samples)
+        {
+            if (_recording is not null && _recording.Originals.TryAdd(key, tile) && tile is not null)
+            {
+                if (_checkpoints.Count > 1)
+                {
+                    long bytes = tile.CoverageBytes;
+                    _recentBytes += bytes;
+                    _recording.Bytes += bytes;
+                }
+                return _tiles[key] = tile.CopyCoverage();
+            }
+            if (tile is null) _tiles.Add(key, tile = new CoverageTile(samples));
+            return tile;
         }
 
         private void AddSegment(PointD start, PointD end, bool dashDotDab = false)
@@ -233,12 +339,12 @@ public sealed partial class SceneRenderer
                             if (_translationOnly) local = sample + new PointD(_inverse.M13, _inverse.M23);
                             else if (!_inverse.TryTransformPoint(sample, out local) || _key.Transform.Denominator(local) <= 0) continue;
                             if (!segment.TryAccumulate(local, out float dose)) continue;
-                            if (tile is null) _tiles.Add(tileKey, tile = new CoverageTile(samples));
+                            if (!touched) tile = WritableTile(tileKey, tile, samples);
                             if (dashDotDab)
-                                (tile.Dabs ??= new float[TileSize * TileSize * samples])[index]++;
+                                (tile!.Dabs ??= new float[TileSize * TileSize * samples])[index]++;
                             else
                             {
-                                float prior = tile.Amounts![index];
+                                float prior = tile!.Amounts![index];
                                 tile.Amounts[index] = dotted ? prior + 1 : Math.Max(1, prior) + dose;
                             }
                             touched = true;
@@ -310,6 +416,7 @@ public sealed partial class SceneRenderer
         {
             if (!CanExtend) return;
             CanExtend = false;
+            CommitTail();
             foreach (var tile in _tiles.Values)
             {
                 // A failed image allocation can be retried on a later draw.
@@ -321,16 +428,29 @@ public sealed partial class SceneRenderer
 
         public void Dispose()
         {
+            CommitTail();
             foreach (var tile in _tiles.Values) tile.Image?.Dispose();
             _tiles.Clear();
         }
 
-        private sealed class CoverageTile(int samples)
+        private sealed class CoverageTile
         {
-            internal float[]? Amounts = new float[TileSize * TileSize * samples];
+            internal CoverageTile(int samples) => Amounts = new float[TileSize * TileSize * samples];
+
+            private CoverageTile(CoverageTile source)
+            {
+                Amounts = (float[])source.Amounts!.Clone();
+                Dabs = (float[]?)source.Dabs?.Clone();
+                Dirty = new(0, 0, TileSize, TileSize);
+            }
+
+            internal float[]? Amounts;
             internal float[]? Dabs;
             internal SKImage? Image;
             internal SKRectI Dirty;
+
+            internal long CoverageBytes => (Amounts!.Length + (Dabs?.Length ?? 0)) * sizeof(float) + TileInfo.BytesSize;
+            internal CoverageTile CopyCoverage() => new(this);
         }
     }
 

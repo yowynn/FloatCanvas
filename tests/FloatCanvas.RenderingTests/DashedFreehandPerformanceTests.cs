@@ -8,6 +8,7 @@ internal static class DashedFreehandPerformanceTests
     internal static void Run(Action<string, bool> check)
     {
         Coverage(check);
+        GrowingHighlighter(check);
         using var surface = SKSurface.Create(new SKImageInfo(1280, 720));
         var assets = new AssetLibrary();
         foreach (var kind in new[] { ElementKind.Freehand, ElementKind.Highlighter })
@@ -56,6 +57,84 @@ internal static class DashedFreehandPerformanceTests
                 renderer.Draw(surface.Canvas, scene, assets, includeBackground: false, includeCanvasBackground: false, includeGrid: false);
                 surface.Canvas.Flush();
             }
+        }
+    }
+
+    private static void GrowingHighlighter(Action<string, bool> check)
+    {
+        using var surface = SKSurface.Create(new SKImageInfo(1280, 720));
+        var assets = new AssetLibrary();
+        foreach (var pattern in new[] { StrokePattern.Dashed, StrokePattern.DashDot })
+        {
+            using var renderer = new SceneRenderer();
+            var stroke = new CanvasElement { Kind = ElementKind.Highlighter,
+                Style = new() { StrokeWidth = 64, HighlighterTip = HighlighterTip.Flat, HighlighterTipAngle = -45.58,
+                    StrokePattern = pattern }, Points = Enumerable.Range(0, 512).Select(Point).ToList() };
+            var scene = new SceneDocument { Elements = [stroke], Viewport = new(0, 0, 1280, 720) };
+            void Draw()
+            {
+                surface.Canvas.Clear(SKColors.Transparent);
+                renderer.Draw(surface.Canvas, scene, assets, includeBackground: false, includeCanvasBackground: false, includeGrid: false);
+                surface.Canvas.Flush();
+            }
+            Draw();
+            var costs = new List<double>();
+            for (int i = 512; i < 537; i++) { stroke.Points.Add(Point(i)); costs.Add(Time(Draw)); }
+            double median = costs.Order().ElementAt(costs.Count / 2);
+            Console.WriteLine($"GROWING_INK {pattern} appendMedian={median:F3}ms max={costs.Max():F3}ms");
+            check($"wide flat {pattern} avoids rerasterizing a long stroke on every appended point", median < 16.67);
+
+            // A slowly moving nib spends consecutive frames near an unfinished dash cut.
+            // A median on widely spaced points alone misses periodic long stalls here.
+            stroke.Points.Clear();
+            costs.Clear();
+            for (int i = 0; i < 740; i++)
+            {
+                double t = i * .8 / 500;
+                stroke.Points.Add(new(640 + 500 * Math.Sin(t), 360 + 300 * Math.Sin(1.5 * t)));
+                var cost = Time(Draw);
+                if (i >= 100) costs.Add(cost);
+            }
+            double p99 = costs.Order().ElementAt((int)(costs.Count * .99));
+            Console.WriteLine($"DENSE_INK {pattern} appendP99={p99:F3}ms");
+            check($"dense flat {pattern} updates keep dash cuts responsive", p99 < 16.67);
+        }
+
+        // Compare with a cold render after each edit, including endpoint retraction,
+        // dash/dot boundaries, overlapping tiles, repeated samples and batched input.
+        using var live = SKSurface.Create(new SKImageInfo(240, 160));
+        using var reference = SKSurface.Create(new SKImageInfo(240, 160));
+        foreach (var tip in Enum.GetValues<HighlighterTip>())
+        foreach (var pattern in new[] { StrokePattern.Dashed, StrokePattern.DashDot, StrokePattern.Dotted })
+        {
+            using var incremental = new SceneRenderer();
+            using var cold = new SceneRenderer { CacheByteLimit = 0 };
+            var layer = new CanvasElement { Kind = ElementKind.Highlighter, Style = new() { StrokeWidth = 16,
+                HighlighterTip = tip, HighlighterTipAngle = -42, StrokePattern = pattern, Stroke = 0xC56FD02Fu } };
+            var doc = new SceneDocument { Elements = [layer], Viewport = new(0, 0, 240, 160) };
+            void Compare()
+            {
+                live.Canvas.Clear(SKColors.Transparent); reference.Canvas.Clear(SKColors.Transparent);
+                incremental.Draw(live.Canvas, doc, assets); cold.Draw(reference.Canvas, doc, assets);
+                using var a = live.PeekPixels(); using var b = reference.PeekPixels();
+                if (!a.GetPixelSpan().SequenceEqual(b.GetPixelSpan()))
+                    throw new InvalidOperationException($"Incremental {tip} {pattern} differs at {layer.Points.Count} samples");
+            }
+            foreach (var p in new PointD[] { new(8, 80), new(8, 80), new(47,80), new(55,80), new(56,80),
+                new(57,80), new(72,80), new(73,80), new(75,75), new(46,67), new(14,83), new(203,90), new(26,76) })
+            { layer.Points.Add(p); Compare(); }
+            layer.Points.AddRange([new(12,70), new(170,55), new(10,70)]); Compare();
+            layer.Points[^1] = new(140, 100); Compare();
+            layer.Transform = Affine2D.Scale(.83, .91); Compare();
+            layer.Points.Add(new(18, 55)); Compare();
+            // Return through existing ink with a mark longer than the recent checkpoint window.
+            layer.Points.Clear();
+            for (int i = 0; i < 485; i++)
+            {
+                layer.Points.Add(new(22 + (i < 330 ? i : 660 - i) * .18, 74 + 3 * Math.Sin(i * .02)));
+                if (i % 7 == 0 || i >= 460) Compare();
+            }
+            check($"{tip} {pattern} incremental ink matches cold rendering after every edit", true);
         }
     }
 
