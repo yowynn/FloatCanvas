@@ -48,7 +48,7 @@ internal sealed class NumericPropertyIcon : FrameworkElement
         "X" or "Canvas.GridOriginX" => NumericPropertyKind.X, "Y" or "Canvas.GridOriginY" => NumericPropertyKind.Y,
         "W" or "DefaultWidth" or "Canvas.PlaneWidth" => NumericPropertyKind.Width,
         "H" or "DefaultHeight" or "BillboardHeight" or "Canvas.PlaneHeight" => NumericPropertyKind.Height,
-        "Opacity" or "Color.Alpha" or "HighlighterInkContrast" => NumericPropertyKind.Opacity,
+        "Opacity" or "Color.Alpha" or "HighlighterInkContrast" or "Canvas.Texture.Opacity" => NumericPropertyKind.Opacity,
         "Angle" or "HighlighterTipAngle" => NumericPropertyKind.Angle,
         "StrokeWidth" or "CaptureBorderWidth" or "Canvas.GridWidth" => NumericPropertyKind.StrokeWidth,
         "CornerRadius" => NumericPropertyKind.CornerRadius, "FontSize" => NumericPropertyKind.FontSize,

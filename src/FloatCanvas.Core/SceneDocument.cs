@@ -200,6 +200,7 @@ public sealed partial class SceneDocument : SceneNodeGraph
     public int NextNumber { get; set; } = 1;
     public List<DisplayLayoutHint> DisplayLayout { get; set; } = [];
     [JsonIgnore] public IEnumerable<string> ReferencedAssets => ReferencedAssetIds.Concat(Background?.AssetId is { } asset ? [asset] : [])
+        .Concat(Canvas.Texture?.AssetId is { } texture ? [texture] : [])
         .Concat(RootPreviewCanvases.Values.SelectMany(preview => preview.ReferencedAssetIds))
         .Concat(Definitions.SelectMany(definition => definition.Graph.ReferencedAssetIds.Concat(definition.PreviewCanvas?.ReferencedAssetIds ?? [])))
         .Distinct(StringComparer.Ordinal);
@@ -215,7 +216,7 @@ public sealed partial class SceneDocument : SceneNodeGraph
             Elements = graph.Elements, Groups = graph.Groups, Instances = graph.Instances, RootOrder = graph.RootOrder,
             RootCanvasAssignments = RootCanvasAssignments.ToDictionary(pair => cloned.NodeIdMap[pair.Key], pair => pair.Value),
             RootPreviewCanvases = RootPreviewCanvases.ToDictionary(pair => pair.Key, pair => pair.Value.Clone(assetIdMap)),
-            Definitions = Definitions.Select(definition => definition.Clone(assetIdMap)).ToList(), Background = background, Canvas = Canvas.Clone(),
+            Definitions = Definitions.Select(definition => definition.Clone(assetIdMap)).ToList(), Background = background, Canvas = Canvas.Clone(assetIdMap),
             Viewport = Viewport, AuthoringReference = AuthoringReference, LayerOpacity = LayerOpacity, NextNumber = NextNumber, DisplayLayout = DisplayLayout.Select(d => d.Clone()).ToList()
         };
         result.resourceIdentity = resourceIdentity; return result;

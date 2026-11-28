@@ -11,13 +11,16 @@ public sealed class SubprojectCanvasSettings
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public CanvasElement? Background { get; set; }
     public double LayerOpacity { get; set; } = 1;
-    [JsonIgnore] public IEnumerable<string> ReferencedAssetIds => Background?.AssetId is { } id ? [id] : [];
+    [JsonIgnore] public IEnumerable<string> ReferencedAssetIds
+    {
+        get { if (Background?.AssetId is { } id) yield return id; if (Canvas.Texture?.AssetId is { } texture) yield return texture; }
+    }
 
     public SubprojectCanvasSettings Clone(IReadOnlyDictionary<string, string>? assetIds = null)
     {
         var background = Background?.Clone();
         if (background?.AssetId is { } id && assetIds is not null) background.AssetId = assetIds[id];
-        return new() { Origin = Origin, Viewport = Viewport, Canvas = Canvas.Clone(), Background = background, LayerOpacity = LayerOpacity };
+        return new() { Origin = Origin, Viewport = Viewport, Canvas = Canvas.Clone(assetIds), Background = background, LayerOpacity = LayerOpacity };
     }
 
     public static SubprojectCanvasSettings FromDocument(SceneDocument document, PointD origin = default) => new()

@@ -98,7 +98,7 @@ internal static class CanvasPresetTests
         string corruptBefore = File.ReadAllText(corrupt);
         check("unknown preset fields are ignored without overwriting the library", !Reject(() => _ = new CanvasPresetLibrary(corrupt)) && File.ReadAllText(corrupt) == corruptBefore);
         var readOnly = CanvasPresetLibrary.OfficialOnly();
-        check("damaged-library fallback retains official presets and cannot write custom files", readOnly.Official.Count == 5 && !readOnly.CanEdit && Reject(() => readOnly.Save("No write", new())));
+        check("damaged-library fallback retains official presets and cannot write custom files", readOnly.Official.Count == 7 && !readOnly.CanEdit && Reject(() => readOnly.Save("No write", new())));
     }
 
     private static void Calibration(string folder, Action<string, bool> check)
@@ -342,7 +342,7 @@ internal static class CanvasPresetTests
             };
             window.Refresh(new());
             window.PrepareForShow();
-            check("canvas panel uses separate official and user recipe sections", gallery.OfficialTiles.Children.Count == 5 && gallery.UserTiles.Children.Count == 0 && window.Width > 500);
+            check("canvas panel uses separate official and user recipe sections", gallery.OfficialTiles.Children.Count == 7 && gallery.UserTiles.Children.Count == 0 && window.Width > 500);
             check("official canvas recipe tiles expose no edit context menu", gallery.OfficialTiles.Children.Cast<Button>().All(button => button.ContextMenu is null));
             gallery.Apply("official.canvas-graph");
             check("one canvas preset updates the canvas in one undo entry without property events", applied == 1 && session.UndoCount == 1 && session.Document.Canvas.Grid.Visible && propertyEdits == 0);
@@ -404,7 +404,7 @@ internal static class CanvasPresetTests
         try
         {
             fallback = new(); fallback.PrepareForShow(); var gallery = Field<CanvasPresetGallery>(fallback, "presets");
-            check("canvas panel keeps official presets available when its user library is corrupt", gallery.OfficialTiles.Children.Count == 5 && !Field<CanvasPresetLibrary>(gallery, "library").CanEdit &&
+            check("canvas panel keeps official presets available when its user library is corrupt", gallery.OfficialTiles.Children.Count == 7 && !Field<CanvasPresetLibrary>(gallery, "library").CanEdit &&
                 ((FrameworkElement)gallery).IsEnabled && File.ReadAllText(corruptFile) == "broken library");
         }
         finally { fallback?.CloseForDispose(); ApplicationPaths.Configure(["--profile", previousProfile]); }

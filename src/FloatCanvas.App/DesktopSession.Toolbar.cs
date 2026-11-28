@@ -46,7 +46,7 @@ internal sealed partial class DesktopSession
     private bool? _mascotCanvasVisible;
     private bool? _mascotEditing;
     private Controls.Button? _canvasStateButton;
-    private (uint Background, bool Perspective, bool GridVisible, uint GridColor, double GridWidth, StrokePattern GridPattern)? _canvasPreviewFingerprint;
+    private (uint Background, CanvasTexture? Texture, bool Perspective, bool GridVisible, uint GridColor, double GridWidth, StrokePattern GridPattern)? _canvasPreviewFingerprint;
     private const string MoreCollapsedGlyph = "M2,8 H14 V12 Q14,13 13,13 H3 Q2,13 2,12 Z M2,8 L4,3 H12 L14,8 M6,10.5 H10";
     private const string MoreExpandedGlyph = "M2,9 H14 V13 Q14,14 13,14 H3 Q2,14 2,13 Z M6,11.5 H10 M2,2 H14 V5 H2 Z M6,2 V5 M10,2 V5";
     private Controls.Button? _billboardButton;
@@ -187,6 +187,13 @@ internal sealed partial class DesktopSession
         OverlayWindowScope.Prepare(window);
         ToolbarWindowBounds.Attach(window, () => _host.Monitors);
         _toolbarMenu = CreateLauncherMenu();
+        window.PreviewMouseDown += (_, e) =>
+        {
+            if (e.OriginalSource is DependencyObject source &&
+                !EditorShortcutPolicy.Ancestors(source).Any(node => ReferenceEquals(node, _toolbarLauncher) ||
+                    e.ChangedButton == MouseButton.Left && node is Controls.Button button && IsToolSelector(button)))
+                CancelCanvasInteractionForAction();
+        };
         _toolbarMenu.TargetPressToggles = true;
         // A WPF menu captures the mouse. Inspect coordinates before outside-click
         // dismissal so the launcher press cannot become a second delayed open.
@@ -212,7 +219,7 @@ internal sealed partial class DesktopSession
             if (!_toolbarMenu.IsOpen) return false;
             _toolbarMenu.IsOpen = false; return true;
         };
-        _toolbarLauncher.MenuRequested += () => { if (!_toolOptionsPinned) CloseToolOptions(); _toolbarMenu.IsOpen = true; };
+        _toolbarLauncher.MenuRequested += () => { CancelCanvasInteractionForAction(); if (!_toolOptionsPinned) CloseToolOptions(); _toolbarMenu.IsOpen = true; };
         _toolbarLauncher.ToggleVisibilityRequested += () => RunUiAction(ToggleCanvasVisibility);
         _toolbarLauncher.DragRequested += () =>
         {
@@ -267,6 +274,12 @@ internal sealed partial class DesktopSession
         _toolbarUpperRow.SetExpanded(!_toolbarUpperRow.IsExpanded);
     }
 
+    // Tool activation transfers suspended windows directly to the new tool.
+    // Cancelling on mouse-down would briefly reopen the old tool's panel first.
+    private static bool IsToolSelector(Controls.Button button) => button.Tag is string tag &&
+        (tag.StartsWith("tool:", StringComparison.Ordinal) || tag.StartsWith("extra-tool:", StringComparison.Ordinal) ||
+         tag is "canvas" or "crop" or "capture");
+
     private void ActivateTool(EditorTool tool)
     {
         CancelBorrowedTool();
@@ -277,6 +290,7 @@ internal sealed partial class DesktopSession
     private void ActivateToolCore(EditorTool tool,bool showOptions)
     {
         if (DocumentOperationBusy) return;
+        if (_eyedropper is not null) FinishEyedropper(restore: true, restorePickers: false);
         if(tool!=EditorTool.CaptureRegion) CompleteGlobalCapture(inserted:false,restoreMode:false);
         if (tool == EditorTool.Canvas && !CanEditDisplayedCanvas)
         { UpdateStatus(L.Get("GroupCanvas.EditPreviewInIndependent")); return; }
@@ -284,7 +298,8 @@ internal sealed partial class DesktopSession
         bool wasOpen = IsToolOptionsOpen || _canvasPlacementWindows.Contains(_toolOptionsWindow) &&
             ReferenceEquals(_canvasPlacementSession, Active) && _canvasPlacementTarget?.IsCurrent == true &&
             _host.EditingSessionVersion == _canvasPlacementEditingVersion;
-        if (tool != _editor.Tool) EndCanvasCalibration(hidePanel: _canvasPlacementSession is not null);
+        if (tool != _editor.Tool || _canvasPlacementSession is not null || _canvasCalibrationRequested) EndCanvasCalibration(hidePanel: _canvasPlacementSession is not null);
+        CancelCanvasInteractionForAction();
         if (tool == EditorTool.Crop && !_editor.CanCropSelection) return;
         if (tool == EditorTool.CaptureRegion && Active.Document.Kind == DocumentKind.FrozenCapture) ReturnToLive();
         var family = ToolFamily(tool); var currentFamily = ToolFamily(_editor.Tool);
@@ -317,12 +332,12 @@ internal sealed partial class DesktopSession
     {
         if (_canvasStateButton is null) return;
         var canvas = CurrentCanvasSettings;
-        var fingerprint = (canvas.BackgroundColor, canvas.Projection.Enabled, canvas.Grid.Visible, canvas.Grid.Color, canvas.Grid.Width, canvas.Grid.Pattern);
+        var fingerprint = (canvas.BackgroundColor, canvas.Texture, canvas.Projection.Enabled, canvas.Grid.Visible, canvas.Grid.Color, canvas.Grid.Width, canvas.Grid.Pattern);
         if (_canvasPreviewFingerprint == fingerprint) return;
         _canvasPreviewFingerprint = fingerprint;
-        var parameters = new CanvasPresetParameters { BackgroundColor = canvas.BackgroundColor, ProjectionEnabled = canvas.Projection.Enabled,
+        var parameters = new CanvasPresetParameters { BackgroundColor = canvas.BackgroundColor, Texture = canvas.Texture, ProjectionEnabled = canvas.Projection.Enabled,
             GridVisible = canvas.Grid.Visible, GridColor = canvas.Grid.Color, GridWidth = canvas.Grid.Width, GridPattern = canvas.Grid.Pattern };
-        var content = new CanvasParameterIcon(parameters, 16);
+        var content = new CanvasParameterIcon(parameters, 16, assets: Active.Assets);
         if (_toolbarGlyphHosts.TryGetValue(EditorTool.Canvas, out var presenter)) presenter.Content = content;
         else _canvasStateButton.Content = content;
     }

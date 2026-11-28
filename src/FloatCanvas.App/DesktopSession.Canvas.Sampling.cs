@@ -33,7 +33,7 @@ internal sealed partial class DesktopSession
     {
         if (DocumentOperationBusy || !_host.IsEditing || !_host.IsVisible || !CanEditDisplayedCanvas || Active.IsTransactionActive ||
             stage != CanvasSamplingStage.Lines && !CurrentCanvasSettings.Projection.Enabled) return;
-        CancelCanvasGridCalibration();
+        CancelCanvasInteractionForAction();
         _editor.Cancel(); _canvasGridScale.Cancel(); _canvasCalibration.End();
         if (_editor.Tool != EditorTool.Canvas) SwitchToolState(EditorTool.Canvas);
         _canvasGridCalibrationSession = Active; _canvasGridCalibrationRevision = Active.SceneRevision;

@@ -266,13 +266,29 @@ internal static class OfficialPresetDesignTests
         foreach (var recipe in canvases.Official)
             check(recipe.Id + " uses palette RGB for background and grid", IsPaletteColor(recipe.Parameters.BackgroundColor) && IsPaletteColor(recipe.Parameters.GridColor));
         var graph = canvases.Official.Single(recipe => recipe.Id == "official.canvas-graph").Parameters;
-        check("graph paper uses white with blue grid and its original alpha", graph.BackgroundColor == 0xFFFFFFFF && graph.GridColor == (0x70000000 | (BuiltInColors.Blue & 0x00FFFFFF)));
+        check("diagram grid uses white with a light blue grid at 48 px", graph.BackgroundColor == 0xFFFFFFFF && graph.FlatCellSize == 48 && graph.GridColor == (0x40000000 | (BuiltInColors.Blue & 0x00FFFFFF)));
     }
 
     private static void CanvasOptIns(CanvasPresetLibrary library, Action<string, bool> check)
     {
         var viewport = new RectD(0, 0, 320, 240);
         check("canvas starts with the classic transparent standard", library.Official.First().Id == "official.canvas-transparent" && library.Official.First().Parameters.BackgroundColor == 0);
+        var standard = library.Official[0].Parameters;
+        check("the standard overlay has no texture, grid or perspective", standard.Texture is null && !standard.GridVisible && !standard.ProjectionEnabled);
+        foreach (var (id, kind, scale) in new[] { ("blackboard",CanvasTextureKind.Pastel,1d), ("notes",CanvasTextureKind.Ruled,1d), ("storyboard",CanvasTextureKind.Storyboard,1.5) })
+        {
+            var applied = library.Apply("official.canvas-" + id, new(), viewport, viewport);
+            check(id + " uses its natural full-opacity tiled material without a second grid", !applied.Grid.Visible && !applied.Projection.Enabled &&
+                applied.Texture is { Enabled:true, Opacity:1, Fit:CanvasTextureFit.Tile, TintWithBaseColor:false } tex && tex.Kind == kind && tex.Scale == scale);
+        }
+        foreach (var reference in new[] { viewport, new RectD(-1920,130,1920,1080), new RectD(100,30,450,800) })
+        {
+            var ground = library.Apply("official.canvas-perspective", new(), reference, reference);
+            var q = ground.Projection.Quad;
+            check("the stage projects an editable ground on the chosen reference display " + reference, ground.BackgroundColor == 0 &&
+                ground.Texture is null && ground.Grid.Visible && ground.Projection.Enabled && q.All(reference.Contains) &&
+                q[0].Y < q[3].Y && q[0].DistanceTo(q[1]) < q[3].DistanceTo(q[2]) && ground.Projection.Matrix.M32 != 0);
+        }
         foreach (var preset in library.Official)
         {
             var p = preset.Parameters;
@@ -367,7 +383,15 @@ internal static class OfficialPresetDesignTests
         }
         root.Children.Add(new TextBlock { Text = ToolDisplayName.Get(EditorTool.Canvas), FontSize = 16, FontWeight = FontWeights.SemiBold, Margin = new(12, 10, 12, 6), Foreground = Brushes.Black });
         var canvasRow = new WrapPanel { Width = 1200 };
-        foreach (var preset in canvases.Official) canvasRow.Children.Add(PreviewTile(preset.Name, new CanvasParameterIcon(preset.Parameters, 32)));
+        foreach (var preset in canvases.Official)
+        {
+            canvasRow.Children.Add(PreviewTile(preset.Name, new CanvasParameterIcon(preset.Parameters, 32)));
+            if (language != "zh-CN") continue;
+            var viewport = new RectD(0,0,960,540);
+            var scene = new SceneDocument { Viewport = viewport, Canvas = canvases.Apply(preset.Id, new(), viewport, viewport) };
+            using var renderer = new SceneRenderer();
+            File.WriteAllBytes(Path.Combine(output, preset.Id + ".png"), renderer.ExportPng(scene, new AssetLibrary()));
+        }
         root.Children.Add(canvasRow);
         root.Measure(new Size(1200, double.PositiveInfinity)); root.Arrange(new Rect(root.DesiredSize)); root.UpdateLayout();
         var bitmap = new RenderTargetBitmap(1200, (int)Math.Ceiling(root.ActualHeight), 96, 96, PixelFormats.Pbgra32); bitmap.Render(root);

@@ -56,7 +56,7 @@ public sealed class OverlaySceneCache(SceneRenderer renderer) : IDisposable
         ArgumentNullException.ThrowIfNull(surface);
         ArgumentNullException.ThrowIfNull(document); ArgumentNullException.ThrowIfNull(assets);
         bool eligible = document.Kind == DocumentKind.LiveOverlay && document.Background is null &&
-            (document.Canvas.BackgroundColor >> 24) == 0 && renderer.ScreenBackdrop is null &&
+            !document.Canvas.HasBackgroundPaint && renderer.ScreenBackdrop is null &&
             document.LayerOpacity > 0 && document.LayerOpacity < 1;
         bool rootTarget = SceneRenderer.HasAuxiliaryRoots(document);
         if (eligible || rootTarget)
@@ -157,13 +157,13 @@ public sealed class OverlaySceneCache(SceneRenderer renderer) : IDisposable
         var mapping = CanvasMapping.Create(document);
         var grid = document.Canvas.Grid;
         var appearance = new CanvasKey(mapping.PlaneToScreen, mapping.GridOrigin, mapping.GridCellSize,
-            document.Canvas.BackgroundColor, grid.Visible, grid.Color, grid.Width, grid.Pattern);
+            document.Canvas.BackgroundColor, document.Canvas.Texture, grid.Visible, grid.Color, grid.Width, grid.Pattern);
         var key = new ContentKey(sceneIdentity ?? document, assets, sceneRevision, transactionId, dynamicFirst, dynamicLast, document.Elements.Count, document.Viewport, appearance);
         if (content != key) { Invalidate(); content = key; }
         clock++;
         if (!tiles.TryGetValue(tile, out var entry))
         {
-            bool prefix = grid.Visible || (document.Canvas.BackgroundColor >> 24) != 0 ||
+            bool prefix = grid.Visible || document.Canvas.HasBackgroundPaint && !SeparateTexture(document) ||
                 HasVisible(document.Elements, 0, dynamic ? dynamicFirst : document.Elements.Count);
             bool suffix = dynamic && HasVisible(document.Elements, dynamicLast + 1, document.Elements.Count);
             long required = checked((long)tile.Bounds.Width * tile.Bounds.Height * 4 * ((prefix ? 1 : 0) + (suffix ? 1 : 0)));
@@ -204,6 +204,7 @@ public sealed class OverlaySceneCache(SceneRenderer renderer) : IDisposable
                 using var paint = new SKPaint { Color = SKColors.White.WithAlpha((byte)Math.Round(opacity * 255)) };
                 canvas.SaveLayer(new SKRect((float)viewport.Left, (float)viewport.Top, (float)viewport.Right, (float)viewport.Bottom), paint);
             }
+            if (SeparateTexture(document)) renderer.DrawPlaneColor(canvas, document, assets, true);
             DrawSegment(canvas, entry.Prefix, tile);
             if (dynamic) renderer.DrawElements(canvas, document.Elements, assets, dynamicFirst, dynamicLast + 1);
             DrawSegment(canvas, entry.Suffix, tile);
@@ -212,6 +213,9 @@ public sealed class OverlaySceneCache(SceneRenderer renderer) : IDisposable
         }
         finally { canvas.RestoreToCount(saved); renderer.EndFrame(); }
     }
+
+    private bool SeparateTexture(SceneDocument document) => renderer.CacheTextureBackground &&
+        document.Canvas.Texture is { Enabled:true } && document.Background is not { Visible:true };
 
     private SKImage BuildSegment(TileKey tile, SceneDocument document, AssetLibrary assets, int first, int end, bool includeGrid = false)
     {
@@ -225,7 +229,7 @@ public sealed class OverlaySceneCache(SceneRenderer renderer) : IDisposable
         surface.Canvas.ClipRect(new((float)viewport.Left, (float)viewport.Top, (float)viewport.Right, (float)viewport.Bottom));
         if (includeGrid)
         {
-            if (document.Background is not { Visible: true }) renderer.DrawPlaneColor(surface.Canvas, document, true);
+            if (!SeparateTexture(document) && document.Background is not { Visible: true }) renderer.DrawPlaneColor(surface.Canvas, document, assets, true);
             renderer.DrawGrid(surface.Canvas, document);
         }
         renderer.DrawElements(surface.Canvas, document.Elements, assets, first, end);
@@ -237,7 +241,7 @@ public sealed class OverlaySceneCache(SceneRenderer renderer) : IDisposable
     {
         var mapping = CanvasMapping.Create(document); var grid = document.Canvas.Grid;
         var appearance = new CanvasKey(mapping.PlaneToScreen, mapping.GridOrigin, mapping.GridCellSize,
-            document.Canvas.BackgroundColor, grid.Visible, grid.Color, grid.Width, grid.Pattern);
+            document.Canvas.BackgroundColor, document.Canvas.Texture, grid.Visible, grid.Color, grid.Width, grid.Pattern);
         var key = new RootContentKey(sceneIdentity, assets, assets.Count, revision, transaction, document.Elements.Count,
             document.Viewport, document.LayerOpacity, document.Kind, appearance, document.Canvas.Projection.Enabled,
             document.Canvas.DepthPriorityOcclusion, CanvasProjectionGeometry.ResolvePlaneBounds(document.Canvas.Projection), backgroundIdentity);
@@ -312,7 +316,7 @@ public sealed class OverlaySceneCache(SceneRenderer renderer) : IDisposable
         Invalidate(); disposed = true;
     }
     private readonly record struct ContentKey(object Document, AssetLibrary Assets, long Revision, long Transaction, int First, int Last, int Count, RectD Viewport, CanvasKey Canvas);
-    private readonly record struct CanvasKey(Projective2D Projection, PointD Origin, double CellSize, uint Background,
+    private readonly record struct CanvasKey(Projective2D Projection, PointD Origin, double CellSize, uint Background, CanvasTexture? Texture,
         bool GridVisible, uint GridColor, double GridWidth, StrokePattern Pattern);
     private readonly record struct RootContentKey(object Document, AssetLibrary Assets, int AssetCount, long Revision, long Transaction,
         int Count, RectD Viewport, double Opacity, DocumentKind Kind, CanvasKey Canvas, bool ProjectionEnabled,

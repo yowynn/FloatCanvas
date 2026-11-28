@@ -32,6 +32,7 @@ internal static class SnapshotImageCommand
             scene.RootOrder = null; scene.Background = null;
             scene.RootCanvasAssignments.Clear();
             scene.Canvas.BackgroundColor = 0; scene.Canvas.Grid.Visible = false;
+            scene.Canvas.Texture = null;
         }
         using var renderer = new SceneRenderer { AnimationTime = animationTime, ScreenBackdrop = backdrop };
         presentation?.ApplyTo(renderer);

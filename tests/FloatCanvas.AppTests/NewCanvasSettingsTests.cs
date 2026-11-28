@@ -131,7 +131,9 @@ internal static class NewCanvasSettingsTests
                         state.GetType().GetField("SavedContentVersion")!.SetValue(state, owner.ContentVersion);
                     }
             }
-            var task = (Task)Invoke(method, arguments)!; var timer = Stopwatch.StartNew();
+            // Dispatch like the UI command so file I/O resumes on the WPF thread.
+            var task = Dispatcher.CurrentDispatcher.InvokeAsync(() => (Task)Invoke(method, arguments)!).Task.Unwrap();
+            var timer = Stopwatch.StartNew();
             while (!task.IsCompleted && timer.Elapsed < TimeSpan.FromSeconds(30))
             {
                 var frame = new DispatcherFrame();

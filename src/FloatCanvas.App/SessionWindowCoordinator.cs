@@ -33,6 +33,9 @@ internal sealed class SessionWindowCoordinator : IDisposable
     internal static bool HasModalChild(Window owner)
     {
         if (Find(owner) is not { } coordinator) return false;
+        // Native common dialogs have an HWND owner but are absent from WPF's OwnedWindows.
+        // Focus transfers to them should preserve the session's transient tool panels.
+        if (coordinator.nativeModalDepth > 0) return true;
         foreach (var dialog in coordinator.modalWindows)
             for (var parent = dialog.Owner; parent is not null; parent = parent.Owner)
                 if (ReferenceEquals(parent, owner)) return true;

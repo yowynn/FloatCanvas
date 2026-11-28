@@ -1,4 +1,5 @@
 using System.IO;
+using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.Json.Serialization.Metadata;
@@ -13,6 +14,8 @@ internal sealed class CanvasPresetParameters
 {
     [JsonIgnore] internal bool ResetProjection { get; set; }
     public uint BackgroundColor { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public CanvasTexture? Texture { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public PointD? TextureGridOrigin { get; set; }
     public bool DepthPriorityOcclusion { get; set; }
     public bool ProjectionEnabled { get; set; }
     public int Columns { get; set; } = 8;
@@ -28,17 +31,18 @@ internal sealed class CanvasPresetParameters
     public PointD FlatTranslation { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public double? PlaneCellSize { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public PointD? PlaneOrigin { get; set; }
-    internal bool IsValid => Columns is >= 1 and <= CanvasCalibration.MaximumGridCount &&
+    internal bool IsValid => Texture?.IsValid != false && Columns is >= 1 and <= CanvasCalibration.MaximumGridCount &&
         Rows is >= 1 and <= CanvasCalibration.MaximumGridCount && double.IsFinite(GridWidth) && GridWidth is > 0 and <= 64 && Enum.IsDefined(GridPattern) &&
         (FlatCellSize is null || double.IsFinite(FlatCellSize.Value) && FlatCellSize is >= CanvasGridGeometry.MinimumCellSize and <= CanvasGridGeometry.MaximumCellSize) &&
         (PlaneCellSize is null || double.IsFinite(PlaneCellSize.Value) && PlaneCellSize is >= CanvasGridGeometry.MinimumCellSize and <= CanvasGridGeometry.MaximumCellSize) &&
-        (PlaneOrigin is null || double.IsFinite(PlaneOrigin.Value.X) && double.IsFinite(PlaneOrigin.Value.Y)) && ValidCalibration();
+        (PlaneOrigin is null || double.IsFinite(PlaneOrigin.Value.X) && double.IsFinite(PlaneOrigin.Value.Y)) &&
+        (TextureGridOrigin is null || double.IsFinite(TextureGridOrigin.Value.X) && double.IsFinite(TextureGridOrigin.Value.Y)) && ValidCalibration();
     internal CanvasPresetParameters Clone()
     {
         var copy = (CanvasPresetParameters)MemberwiseClone(); copy.Calibration = Calibration?.Clone(); return copy;
     }
-    internal bool Matches(CanvasPresetParameters other) => BackgroundColor == other.BackgroundColor && DepthPriorityOcclusion == other.DepthPriorityOcclusion && ProjectionEnabled == other.ProjectionEnabled &&
-        FlatTranslation == other.FlatTranslation && MatchesGrid(other) && Columns == other.Columns && Rows == other.Rows && GridVisible == other.GridVisible && GridColor == other.GridColor &&
+    internal bool Matches(CanvasPresetParameters other) => BackgroundColor == other.BackgroundColor && Texture == other.Texture && DepthPriorityOcclusion == other.DepthPriorityOcclusion && ProjectionEnabled == other.ProjectionEnabled &&
+        (TextureGridOrigin is null || TextureGridOrigin == other.TextureGridOrigin) && FlatTranslation == other.FlatTranslation && MatchesGrid(other) && Columns == other.Columns && Rows == other.Rows && GridVisible == other.GridVisible && GridColor == other.GridColor &&
         GridWidth == other.GridWidth && GridPattern == other.GridPattern && (FlatCellSize is null || FlatCellSize == other.FlatCellSize) && (Calibration is null || other.Calibration is { } c &&
             Calibration.Enabled == c.Enabled && Calibration.Columns == c.Columns && Calibration.Rows == c.Rows &&
             Calibration.Origin == c.Origin && Calibration.CellSize == c.CellSize && CanvasProjectionGeometry.ResolvePlaneBounds(Calibration) == CanvasProjectionGeometry.ResolvePlaneBounds(c) && Calibration.PinPoint == c.PinPoint && Calibration.Matrix == c.Matrix &&
@@ -48,7 +52,8 @@ internal sealed class CanvasPresetParameters
         (Calibration is null && PlaneOrigin is null || (PlaneOrigin ?? Calibration?.PinPoint) == (other.PlaneOrigin ?? other.Calibration?.PinPoint));
     internal static CanvasPresetParameters From(CanvasSettings settings) => new()
     {
-        BackgroundColor = settings.BackgroundColor, DepthPriorityOcclusion = settings.DepthPriorityOcclusion, ProjectionEnabled = settings.Projection.Enabled,
+        BackgroundColor = settings.BackgroundColor, Texture = settings.Texture, DepthPriorityOcclusion = settings.DepthPriorityOcclusion, ProjectionEnabled = settings.Projection.Enabled,
+        TextureGridOrigin = settings.Texture is null ? null : settings.Grid.FlatOrigin,
         Columns = settings.Projection.Columns, Rows = settings.Projection.Rows, GridVisible = settings.Grid.Visible,
         GridColor = settings.Grid.Color, GridWidth = settings.Grid.Width, GridPattern = settings.Grid.Pattern,
         // Capture logical spacing, pin and ordinary-mode placement together.
@@ -121,9 +126,11 @@ internal sealed class CanvasPresetLibrary
     [
         OfficialPreset("transparent", new() { GridColor = ColorLibrary.ForegroundRed }),
         OfficialPreset("whiteboard", new() { BackgroundColor = 0xFFFFFFFF, GridColor = ColorLibrary.ForegroundRed }),
-        OfficialPreset("blackboard", new() { BackgroundColor = BuiltInColors.Black, GridColor = ColorLibrary.ForegroundRed }),
-        OfficialPreset("graph", new() { BackgroundColor = 0xFFFFFFFF, GridVisible = true, GridColor = 0x70000000 | (BuiltInColors.Blue & 0x00FFFFFF) }),
-        OfficialPreset("dots", new() { GridVisible = true, GridColor = ColorLibrary.ForegroundRed, GridPattern = StrokePattern.Dotted })
+        OfficialPreset("blackboard", new() { BackgroundColor = BuiltInColors.Black, Texture = new(CanvasTextureKind.Pastel, CanvasTextureFit.Tile, 1), GridColor = ColorLibrary.ForegroundRed }),
+        OfficialPreset("notes", new() { BackgroundColor = 0xFFFFFFFF, Texture = new(CanvasTextureKind.Ruled, CanvasTextureFit.Tile, 1), GridColor = ColorLibrary.ForegroundRed }),
+        OfficialPreset("graph", new() { BackgroundColor = 0xFFFFFFFF, GridVisible = true, FlatCellSize = 48, GridColor = 0x40000000 | (BuiltInColors.Blue & 0x00FFFFFF) }),
+        OfficialPreset("storyboard", new() { BackgroundColor = 0xFFFFFFFF, Texture = new CanvasTexture(CanvasTextureKind.Storyboard, CanvasTextureFit.Tile, 1) { Scale = 1.5 }, GridColor = ColorLibrary.ForegroundRed }),
+        OfficialPreset("perspective", new() { ProjectionEnabled = true, GridVisible = true, Columns = 10, Rows = 6, GridWidth = 1.5, GridColor = 0x99000000 | (BuiltInColors.Blue & 0x00FFFFFF) })
     ];
     internal IReadOnlyList<CanvasPreset> User => presets.Select(p => p.Clone()).ToArray();
     internal IReadOnlyList<CanvasPreset> All => Official.Concat(User).ToArray();
@@ -133,6 +140,7 @@ internal sealed class CanvasPresetLibrary
         var parameters = CanvasPresetParameters.From(settings); Validate(name, parameters);
         if (presets.Count >= 1000) throw new InvalidDataException(L.Get("CanvasPreset.InvalidLibrary"));
         var preset = new CanvasPreset { Id = "user-" + Guid.NewGuid().ToString("N"), Name = name.Trim(), Parameters = parameters };
+        StoreTexture(parameters);
         Persist(presets.Append(preset).ToList(), L.Format("PresetHistory.Create", preset.Name)); return preset.Clone();
     }
     internal void Rename(string id, string name)
@@ -142,7 +150,8 @@ internal sealed class CanvasPresetLibrary
     internal void Update(string id, CanvasSettings settings)
     {
         var preset = FindUser(id).Clone(); var parameters = CanvasPresetParameters.From(settings);
-        Validate(preset.Name, parameters); preset.Parameters = parameters; Replace(preset, L.Format("PresetHistory.Update", preset.Name));
+        Validate(preset.Name, parameters); preset.Parameters = parameters; StoreTexture(parameters);
+        Replace(preset, L.Format("PresetHistory.Update", preset.Name));
     }
     internal bool Delete(string id)
     {
@@ -159,14 +168,62 @@ internal sealed class CanvasPresetLibrary
 
     internal CanvasSettings Apply(string id, CanvasSettings current, RectD referenceViewport, RectD viewport)
     {
-        var parameters = All.FirstOrDefault(p => p.Id == id)?.Parameters ?? throw new KeyNotFoundException(id);
-        return Apply(parameters, current, referenceViewport, viewport);
+        var preset = All.FirstOrDefault(p => p.Id == id) ?? throw new KeyNotFoundException(id);
+        RestoreTextureImage(preset);
+        return Apply(preset.Parameters, current, referenceViewport, viewport);
+    }
+    internal string? ImagePath(CanvasPresetParameters parameters) => parameters.Texture is { IsValid: true, AssetId: { } id }
+        ? Path.Combine(Path.GetDirectoryName(path)!, Path.GetFileNameWithoutExtension(path) + ".assets", id + ".png") : null;
+    private void StoreTexture(CanvasPresetParameters parameters)
+    {
+        if (!CanEdit) throw new InvalidOperationException(L.Get("CanvasPreset.ReadOnly"));
+        if (ImagePath(parameters) is not { } destination) return;
+        var assets = HistorySession?.Invoke().Assets;
+        if (assets is null || !assets.TryGet(parameters.Texture!.AssetId!, out var image)) throw new InvalidDataException(L.Get("Canvas.TextureMissing"));
+        if (File.Exists(destination))
+        {
+            using var input = File.OpenRead(destination);
+            if (input.Length == image.Data.Length && Convert.ToHexString(SHA256.HashData(input)).Equals(image.Id, StringComparison.OrdinalIgnoreCase)) return;
+        }
+        Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+        string temporary = destination + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            using (var file = File.Create(temporary)) file.Write(image.Data.Span);
+            File.Move(temporary, destination, true);
+        }
+        finally { if (File.Exists(temporary)) File.Delete(temporary); }
+    }
+    internal void RestoreTextureImage(CanvasPreset preset)
+    {
+        if (preset.Parameters.Texture?.AssetId is not { } id) return;
+        var assets = HistorySession?.Invoke().Assets ?? throw new InvalidDataException(L.Get("Canvas.TextureMissing"));
+        if (assets.TryGet(id, out _)) return;
+        var path = ImagePath(preset.Parameters);
+        if (path is null || !File.Exists(path)) throw new InvalidDataException(L.Get("Canvas.TextureMissing"));
+        using var file = File.OpenRead(path);
+        var bytes = ImageImportBudget.Read(file);
+        if (!Convert.ToHexString(SHA256.HashData(bytes)).Equals(id, StringComparison.OrdinalIgnoreCase)) throw new InvalidDataException(L.Get("Canvas.TextureMissing"));
+        FloatCanvas.Rendering.ImageDecodeBudget.ReadPixelCount(bytes);
+        assets.Add(bytes);
     }
     internal static CanvasSettings Apply(CanvasPresetParameters parameters, CanvasSettings current, RectD referenceViewport, RectD viewport)
     {
         Validate("preset", parameters);
         CanvasProjectionSettings projection;
-        if (parameters.ResetProjection) projection = CanvasCalibration.CreateInitial(referenceViewport, parameters.Columns, parameters.Rows);
+        if (parameters.ResetProjection)
+        {
+            projection = CanvasCalibration.CreateInitial(referenceViewport, parameters.Columns, parameters.Rows);
+            if (parameters.ProjectionEnabled)
+            {
+                // Place the reference on the current screen, including offset monitors and independent canvases.
+                PointD At(double x, double y) => new(referenceViewport.Left + x * referenceViewport.Width,
+                    referenceViewport.Top + y * referenceViewport.Height);
+                PointD[] ground = [At(.28,.42), At(.72,.42), At(.84,.84), At(.16,.84)];
+                if (!CanvasCalibration.TryCalibrate(projection, ground, viewport, out projection, out var error))
+                    throw new InvalidDataException(L.Get(error ?? "Canvas.UnstableProjection"));
+            }
+        }
         else if (parameters.Calibration is { } snapshot) projection = snapshot.Clone();
         else if (parameters.FlatCellSize is { } flatSize)
             projection = CanvasGridGeometry.CreateFlatReference(referenceViewport, parameters.Columns, parameters.Rows, flatSize);
@@ -179,11 +236,11 @@ internal sealed class CanvasPresetLibrary
         projection.Enabled = parameters.ProjectionEnabled;
         var result = new CanvasSettings
         {
-            BackgroundColor = parameters.BackgroundColor, DepthPriorityOcclusion = parameters.DepthPriorityOcclusion, Projection = projection,
+            BackgroundColor = parameters.BackgroundColor, Texture = parameters.Texture, DepthPriorityOcclusion = parameters.DepthPriorityOcclusion, Projection = projection,
             Grid = new() { Visible = parameters.GridVisible, Color = parameters.GridColor, Width = parameters.GridWidth, Pattern = parameters.GridPattern,
                 FlatCellSize = projection.PlaneBounds is not null ? parameters.FlatCellSize ?? parameters.PlaneCellSize ?? projection.GridCellSize :
                     projection.Enabled ? projection.GridCellSize : parameters.FlatCellSize ?? projection.GridCellSize,
-                FlatOrigin = current.Grid.FlatOrigin ?? referenceViewport.Center, FlatTranslation = parameters.FlatTranslation,
+                FlatOrigin = (parameters.Texture is null ? current.Grid.FlatOrigin : parameters.TextureGridOrigin) ?? referenceViewport.Center, FlatTranslation = parameters.FlatTranslation,
                 PlaneCellSize = parameters.PlaneCellSize, PlaneOrigin = parameters.PlaneOrigin }
         };
         CanvasProjectionGeometry.InitializePlane(result);

@@ -126,6 +126,7 @@ internal sealed class StampLibrary(string profileDirectory)
         {
             screenSource = worldOriginal; screenSource.Canvas = session.Document.Canvas.Clone();
             screenSource.Canvas.Grid.Visible = false; screenSource.Canvas.BackgroundColor = 0;
+            screenSource.Canvas.Texture = null;
             var bounds = screenSource.Elements.Select(e => SceneRenderer.ProjectedBounds(session.Document, e, true))
                 .Aggregate(RectD.Union).Intersect(session.Document.Viewport);
             screenSource.Viewport = new(Math.Floor(bounds.Left), Math.Floor(bounds.Top),

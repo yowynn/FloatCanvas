@@ -53,6 +53,7 @@ internal sealed partial class DesktopSession
         _inspector?.CompletePendingEdit();
         var family = ToolFamily(tool);
         if (ToolFamily(_editor.Tool) == family && !applyAlias) return;
+        CancelCanvasInteractionForAction();
         if (_editor.Tool != EditorTool.Canvas) _toolbarToolMemory[ToolFamily(_editor.Tool)] = _editor.Parameters;
         if (family == EditorTool.Canvas)
         {

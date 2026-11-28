@@ -75,6 +75,8 @@ internal static class CanvasPreviewDamage
         {
             if (bounds.IsEmpty) return;
             var area = bounds.Inflate(3);
+            if (after.Context.View is { } view && view != CanvasViewTransform.Identity)
+                area = view.Matrix.TransformBounds(area).Inflate(2);
             double left = Math.Floor(area.Left + after.Context.Origin.X), top = Math.Floor(area.Top + after.Context.Origin.Y);
             double right = Math.Ceiling(area.Right + after.Context.Origin.X), bottom = Math.Ceiling(area.Bottom + after.Context.Origin.Y);
             if (!double.IsFinite(left + top + right + bottom) || right - left > int.MaxValue || bottom - top > int.MaxValue)

@@ -732,6 +732,7 @@ internal static class AppTheme
             </ControlTemplate.Triggers>
           </ControlTemplate>
           <Style TargetType="ComboBox" BasedOn="{StaticResource CanvasControlBase}">
+            <Setter Property="ScrollViewer.CanContentScroll" Value="True"/>
             <Setter Property="MinHeight" Value="34"/>
             <Setter Property="Padding" Value="8,5"/>
             <Setter Property="Background" Value="{DynamicResource CanvasInput}"/>
@@ -760,7 +761,7 @@ internal static class AppTheme
                          IsOpen="{Binding IsDropDownOpen, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}" PopupAnimation="None">
                     <ui:RoundedSurfaceBorder Background="{DynamicResource CanvasInput}" BorderBrush="{DynamicResource CanvasBorder}" BorderThickness="1" CornerRadius="6" Padding="4"
                             MinWidth="{Binding ActualWidth, RelativeSource={RelativeSource TemplatedParent}}" MaxHeight="{TemplateBinding MaxDropDownHeight}">
-                      <ScrollViewer CanContentScroll="True" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto">
+                      <ScrollViewer CanContentScroll="{TemplateBinding ScrollViewer.CanContentScroll}" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto">
                         <ItemsPresenter KeyboardNavigation.DirectionalNavigation="Contained"/>
                       </ScrollViewer>
                     </ui:RoundedSurfaceBorder>

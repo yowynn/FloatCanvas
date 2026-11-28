@@ -129,12 +129,12 @@ internal sealed record CanvasPreviewMetrics(long BuildCount, long HitCount, long
     long RasterCacheByteLimit, long InPlaceOpacityFrameCount, long ActivePixelBytes = 0, long PooledPixelBytes = 0,
     long RasterBufferBytes = 0, long ImageCacheBytes = 0, long CopiedPixelBytes = 0, long AnimationMetadataBytes = 0,
     long PresentationPlanBuildCount = 0, long PresentationFrameBuildCount = 0,
-    long WindowPlanBuildCount = 0, long WindowFrameBuildCount = 0, long WindowFrameBytes = 0);
+    long WindowPlanBuildCount = 0, long WindowFrameBuildCount = 0, long WindowFrameBytes = 0, long TextureRasterBytes = 0, long TextureBackgroundBuilds = 0);
 
 /// <summary>All mutable Skia/cache/GPU state belongs to the preview worker.</summary>
 internal sealed class CanvasPreviewRenderer : IDisposable
 {
-    private readonly SceneRenderer renderer = new();
+    private readonly SceneRenderer renderer = new() { CacheTextureBackground = true };
     private readonly OverlaySceneCache cache;
     private readonly PreviewRasterizer targets = new();
     private readonly AssetLibrary assets = new();
@@ -147,11 +147,13 @@ internal sealed class CanvasPreviewRenderer : IDisposable
     private WindowRenderInfo? previousWindows;
     private SceneDocument? viewingSource, viewingDocument;
     private CanvasViewTransform viewingTransform;
+    internal long TextureBackgroundBuilds => renderer.TextureBackgroundBuilds;
     internal CanvasPreviewRenderer() => cache = new(renderer);
 
     internal CanvasPreviewFrame Render(CanvasPreviewSnapshot snapshot)
     {
         snapshot = ResolveWorldSnapshot(snapshot);
+        if (snapshot.Document.Canvas.Texture is not { Enabled: true, Opacity: > 0 }) renderer.ClearTextureBackgroundCache();
         var timer = Stopwatch.StartNew();
         long renderStarted = Stopwatch.GetTimestamp();
         foreach (var resource in snapshot.Resources) assets.Add(resource);
@@ -184,9 +186,17 @@ internal sealed class CanvasPreviewRenderer : IDisposable
             document.LayerOpacity > 0 && document.Elements.Any(Filter);
         try
         {
-            var damage = view != CanvasViewTransform.Identity ? null :
+            // Retain the CPU pixels outside a known edit on a flat textured canvas. Snapshot, filter,
+            // perspective and projection-guide frames continue through the full composition path.
+            bool localTextureEdit = document.Canvas.Texture is { Enabled:true, Opacity: > 0 } && !document.Canvas.Projection.Enabled &&
+                !gpuWorkload && !snapshot.Context.Calibration && snapshot.PlacementScene is null && snapshot.Backdrop is null &&
+                snapshot.ScreenDraft is null && snapshot.PresentationFrame is null && snapshot.WindowFrames is null &&
+                view.PlaneOffset == default;
+            var damage = view != CanvasViewTransform.Identity && !localTextureEdit ? null :
                 CanvasPreviewDamage.Between(previous, snapshot, renderer, assets, presentationDamage, windowDamage);
-            var pixels = targets.Render(snapshot.Outputs, snapshot.PreferGpu, gpuWorkload, surface =>
+            var pixels = targets.Render(snapshot.Outputs, snapshot.PreferGpu, gpuWorkload, surface => DrawOutput(surface, false), damage,
+                localTextureEdit ? surface => DrawOutput(surface, true) : null);
+            void DrawOutput(SKSurface surface, bool partial)
             {
                 var canvas = surface.Canvas;
                 int saved = canvas.Save();
@@ -196,7 +206,7 @@ internal sealed class CanvasPreviewRenderer : IDisposable
                     var matrix = new SKMatrix((float)view.Zoom, 0, (float)view.Offset.X, 0, (float)view.Zoom, (float)view.Offset.Y, 0, 0, 1);
                     canvas.Concat(in matrix);
                     if (snapshot.ScreenDraft is { } screenDraft) renderer.DrawWithScreenDraft(canvas, display, assets, screenDraft);
-                    else if (view != CanvasViewTransform.Identity) renderer.Draw(canvas, display, assets);
+                    else if (partial || view != CanvasViewTransform.Identity) renderer.Draw(canvas, display, assets);
                     else cache.DrawOnClearedRasterTarget(surface, display, assets, snapshot.Revision, snapshot.Transaction,
                         snapshot.First, snapshot.Last, snapshot.BypassCache, snapshot.SceneIdentity);
                     if (snapshot.Context.Calibration && !snapshot.Context.Placing)
@@ -211,7 +221,7 @@ internal sealed class CanvasPreviewRenderer : IDisposable
                     }
                 }
                 finally { canvas.RestoreToCount(saved); }
-            }, damage);
+            }
             previous = snapshot;
             previousPresentation = presentation;
             previousWindows = windows;
@@ -224,7 +234,7 @@ internal sealed class CanvasPreviewRenderer : IDisposable
                 new(cache.BuildCount, cache.HitCount, cache.CachedRasterBytes, cache.RasterCacheByteLimit, cache.InPlaceOpacityFrameCount,
                     targets.ActivePixelBytes, targets.PooledPixelBytes, targets.RasterBufferBytes, renderer.CachedImageBytes,
                     pixels.CopiedBytes, renderer.CachedAnimationMetadataBytes, renderer.PresentationPlanBuildCount,
-                    renderer.PresentationFrameBuildCount, renderer.WindowPlanBuildCount, renderer.WindowFrameBuildCount, windows.PixelBytes), animation)
+                    renderer.PresentationFrameBuildCount, renderer.WindowPlanBuildCount, renderer.WindowFrameBuildCount, windows.PixelBytes, renderer.TextureRasterBytes, renderer.TextureBackgroundBuilds), animation)
             {
                 Sequence = snapshot.Sequence, ContentRevision = snapshot.ContentRevision, InputSequence = snapshot.InputSequence,
                 CapturedTimestamp = snapshot.CapturedTimestamp, CaptureMilliseconds = snapshot.CaptureMilliseconds,

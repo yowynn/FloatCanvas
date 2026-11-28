@@ -255,7 +255,13 @@ internal static class CanvasAnchorCaptureTests
         check("Escape clears known-cell state without a history entry", typeof(DesktopSession).GetField("_canvasGridCalibrationSession", Private)!.GetValue(fixture.Session) is null && target.UndoCount == undo);
         fixture.StartCanvasOperation("BeginCanvasGridCalibration");
         var cancelledTarget = Field<CanvasSettingsTarget>(fixture.Session, "_canvasGridCalibrationTarget");
-        fixture.Invoke("EndCanvasCalibration", false, true);
+        fixture.Invoke("OnCommandInput", new OverlayKeyEvent(9, OverlayModifiers.None, false));
+        check("Tab keeps the active local-grid sample", ReferenceEquals(cancelledTarget,Field<CanvasSettingsTarget>(fixture.Session,"_canvasGridCalibrationTarget")));
+        fixture.Invoke("OnCommandInput", new OverlayKeyEvent(0x52, OverlayModifiers.None, false));
+        check("a tool shortcut ends local-grid sampling before switching tools", fixture.Editor.Tool == EditorTool.Rectangle &&
+            Field<CanvasSettingsTarget?>(fixture.Session,"_canvasGridCalibrationTarget") is null);
+        fixture.Invoke("ReleaseBorrowedTool", 0x52);
+        fixture.Editor.Tool = EditorTool.Canvas;
         fixture.Invoke("FinishCanvasGridCalibration", cancelledTarget);
         check("late known-cell completion after cancellation never opens a dialog or commits a fit", typeof(DesktopSession).GetField("_canvasGridCalibrationSession", Private)!.GetValue(fixture.Session) is null && target.UndoCount == undo);
         fixture.StartCanvasOperation("BeginCanvasGridCalibration");
@@ -376,7 +382,10 @@ internal static class CanvasAnchorCaptureTests
         fixture.Begin();
         int previousToolPanelShows = 0;
         fixture.Panel.IsVisibleChanged += (_, _) => { if (fixture.Panel.IsVisible && fixture.Canvas.IsVisible) previousToolPanelShows++; };
-        fixture.Invoke("ActivateTool", EditorTool.Rectangle);
+        var rectangle = Field<Dictionary<EditorTool,System.Windows.Controls.Button>>(fixture.Session,"_toolbarToolButtons")[EditorTool.Rectangle];
+        rectangle.RaiseEvent(new System.Windows.Input.MouseButtonEventArgs(System.Windows.Input.Mouse.PrimaryDevice,Environment.TickCount,System.Windows.Input.MouseButton.Left)
+            { RoutedEvent = UIElement.PreviewMouseDownEvent });
+        rectangle.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
         check("switching tools cancels anchor placement, restores other panels and closes the previous tool panel", !fixture.Calibration.IsPlacing &&
             fixture.Editor.Tool == EditorTool.Rectangle && !fixture.Canvas.IsVisible && fixture.Panel.IsVisible && fixture.Secondary.IsVisible);
         check("switching tools never briefly shows the previous Canvas panel", previousToolPanelShows == 0);

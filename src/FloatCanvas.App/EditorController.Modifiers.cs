@@ -73,7 +73,8 @@ internal sealed partial class EditorController
             if(!straight)straightStrokeStart=null;
         }
         else if (gesture == "draw" && drawing is { Kind: ElementKind.Freehand } stroke && freehandCorrection is { } correction)
-            stroke.Points = correction.Update(stroke.Points, point, StrokeToScreen(stroke), finishStroke);
+            stroke.Points = correction.Update(stroke.Points, point, StrokeToScreen(stroke), finishStroke,
+                followPlaneGrid: IsPlanarStrokeDrawing && CurrentCanvasMapping.IsPerspective);
         else AppendStrokePoint(points,point);
     }
     private void AppendStrokePoint(IList<PointD> points,PointD point,bool force=false)

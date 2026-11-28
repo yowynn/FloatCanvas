@@ -268,7 +268,7 @@ internal sealed partial class DesktopSession
     private void RepositionToolOptions() { } // Toolbar movement/collapse never moves an already opened panel.
     private void CheckToolOptionsFocus()
     {
-        if (_eyedropper is not null) return;
+        if (_eyedropper is not null || _canvasToolOptions is { IsImportingTexture: true }) return;
         if (_host.IsInputMethodSwitchPending || SessionWindowCoordinator.HasModalChild(_toolOptionsWindow)) return;
         if (IsToolOptionsOpen && !_toolOptionsPinned && !_toolOptionsWindow.IsActive && !HasActiveOptionsDialog() &&
             !_toolOptionsPanel.IsPickerOpen && !IsOptionsInput(Keyboard.FocusedElement as DependencyObject) &&
@@ -276,7 +276,7 @@ internal sealed partial class DesktopSession
     }
     private void QueueToolOptionsFocusCheck()
     {
-        if (_disposed || !_host.IsEditing || _canvasPlacementSession is not null) return;
+        if (_disposed || !_host.IsEditing || _canvasPlacementSession is not null || _canvasToolOptions is { IsImportingTexture: true } || SessionWindowCoordinator.HasModalChild(_toolOptionsWindow)) return;
         long version = _host.EditingSessionVersion;
         _app.Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
         {

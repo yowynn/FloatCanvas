@@ -56,6 +56,7 @@ internal sealed partial class DesktopSession
         var source = Active.Document;
         var canvas = source.Canvas.Clone();
         canvas.BackgroundColor = 0;
+        canvas.Texture = null;
         canvas.Grid.Visible = false;
         var preview = source.CloneElements(source.Elements.Select(element => element.Id).Concat(source.Instances.Select(instance => instance.Id))
             .Where(id => !_hiddenCanvasElements.Contains(id)));

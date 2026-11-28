@@ -50,7 +50,7 @@ public sealed partial class SceneRenderer
         // Transparent exports omit the canvas color from their output, while live filters still
         // sample the original colored canvas, just as they sample an omitted desktop background.
         bool separateSampling = !ReferenceEquals(source, document) || !includeCanvasBackground &&
-                (source.Canvas.BackgroundColor >> 24) != 0 && HasLiveEffects(source);
+                source.Canvas.HasBackgroundPaint && HasLiveEffects(source);
         using var selectedBuffer = !separateSampling ? null : RentDepthSurface(canvas, info, "Cannot allocate the selected depth composition surface.");
         var selected = selectedBuffer?.Surface;
         if (selected is not null) { selected.Canvas.Clear(SKColors.Transparent); selected.Canvas.Translate(-(float)viewport.X, -(float)viewport.Y); }
@@ -75,9 +75,9 @@ public sealed partial class SceneRenderer
                     // Color and grid are the lowest ink on the plane. Their disjoint depth
                     // strips can cover the portion of a billboard that lies below the plane.
                     if (plane is not null && !entry.Equality) DrawDepthPlaneImage(working.Canvas, plane, imageBounds, entry);
-                    else DrawDepthGround(working.Canvas, source, entry, sourceColor, includeGrid);
+                    else DrawDepthGround(working.Canvas, source, assets, entry, sourceColor, includeGrid);
                     if (selected is not null)
-                        DrawDepthGround(selected.Canvas, document, entry, includeCanvasBackground && !photograph, includeGrid);
+                        DrawDepthGround(selected.Canvas, document, assets, entry, includeCanvasBackground && !photograph, includeGrid);
                     continue;
                 }
                 var element = source.Elements[entry.Index];
@@ -144,7 +144,7 @@ public sealed partial class SceneRenderer
     {
         surface.Canvas.Clear(SKColors.Transparent); surface.Canvas.Translate(-(float)bounds.X, -(float)bounds.Y);
         surface.Canvas.ClipRect(ToRect(document.Viewport));
-        DrawPlaneColor(surface.Canvas, document, includeCanvasBackground);
+        DrawPlaneColor(surface.Canvas, document, assets, includeCanvasBackground);
         if (includeGrid) DrawGrid(surface.Canvas, document);
         var transform = TransformFor(document);
         foreach (var element in document.Elements)
@@ -152,12 +152,12 @@ public sealed partial class SceneRenderer
         return surface.Snapshot();
     }
 
-    private void DrawDepthGround(SKCanvas canvas, SceneDocument document, DepthEvent entry,
+    private void DrawDepthGround(SKCanvas canvas, SceneDocument document, AssetLibrary assets, DepthEvent entry,
         bool includeCanvasBackground, bool includeGrid)
     {
         DrawDepthEvent(canvas, entry, () =>
         {
-            DrawPlaneColor(canvas, document, includeCanvasBackground);
+            DrawPlaneColor(canvas, document, assets, includeCanvasBackground);
             if (includeGrid) DrawGrid(canvas, document);
         });
     }
@@ -165,14 +165,31 @@ public sealed partial class SceneRenderer
     private static void DrawDepthPlaneImage(SKCanvas canvas, SKImage image, RectD bounds, DepthEvent entry)
         => DrawDepthEvent(canvas, entry, () => canvas.DrawImage(image, ToRect(bounds), Nearest));
 
-    internal void DrawPlaneColor(SKCanvas canvas, SceneDocument document, bool include, double opacity = 1)
+    internal void DrawPlaneColor(SKCanvas canvas, SceneDocument document, AssetLibrary assets, bool include, double opacity = 1)
     {
-        if (!include || _renderSpace == SceneRenderSpace.PlaneContent || (document.Canvas.BackgroundColor >> 24) == 0) return;
+        if (!include || _renderSpace == SceneRenderSpace.PlaneContent || !document.Canvas.HasBackgroundPaint) return;
         int saved = canvas.Save();
         try
         {
             if (!ClipSafePlane(canvas, document)) return;
             var color = new SKColor(document.Canvas.BackgroundColor);
+            if (document.Canvas.Texture is { Enabled: true } texture)
+            {
+                canvas.ClipRect(ToRect(document.Viewport));
+                var image = texture.AssetId is { } id ? GetImage(id, assets) :
+                    texture.Kind == CanvasTextureKind.Custom ? null : CanvasTextureArtwork.Image(texture.Kind);
+                var mapping = MappingFor(document);
+                var plane = new TexturePlane(texture, color, document.Canvas.TextureReference ?? document.Viewport, document.Viewport,
+                    mapping.GridOrigin, mapping.PlaneToScreen, opacity * texture.Opacity);
+                // When two translucent draws blend directly onto earlier content, keep their original rounding.
+                if (CacheTextureBackground && image is not null &&
+                    (plane.Coverage < 1 || color.Alpha is 0 or 255 ||
+                     (!HasAuxiliaryRoots(document) && !UsesDepthComposition(document) && ScreenBackdrop is null &&
+                      EffectiveLiveEffectContext is null && !HasLiveEffects(document))) &&
+                    TryDrawCachedTexture(canvas, plane, image)) return;
+                DrawTexturePlane(canvas, plane, image);
+                return;
+            }
             using var paint = new SKPaint { Color = color.WithAlpha((byte)Math.Round(color.Alpha * opacity)) };
             canvas.DrawRect(ToRect(document.Viewport), paint);
         }

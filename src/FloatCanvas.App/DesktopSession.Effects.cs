@@ -140,7 +140,7 @@ internal sealed partial class DesktopSession
     {
         if (_eyedropper is not null) return;
         var cursorHandle = EyedropperCursor.Handle;
-        EndEyedropper(restore: false);
+        CancelCanvasInteractionForAction();
         _editor.Cancel(); _eyedropper = field;
         _eyedropperSession = Active; _eyedropperEditingVersion = _host.EditingSessionVersion;
         // Color panels are owned windows. Suspend them before hiding their source
@@ -196,11 +196,11 @@ internal sealed partial class DesktopSession
         if (pointer.Kind is OverlayPointerKind.Down or OverlayPointerKind.DoubleClick)
         {
             if (pointer.Button == OverlayMouseButton.Left)
-                _ = RunCommand(() => SampleDesktopColorAsync(field, pointer.Position));
+                _ = RunOnUiThreadAsync(() => RunCommandCoreAsync(() => SampleDesktopColorAsync(field, pointer.Position), samplingColor: true));
             else if (pointer.Button == OverlayMouseButton.Right)
                 CancelEyedropper(waitForPointerUp: true);
         }
-        else if (pointer.Kind is OverlayPointerKind.Up or OverlayPointerKind.Cancel && _eyedropperPicked) EndEyedropper();
+        else if (pointer.Kind == OverlayPointerKind.Cancel || pointer.Kind == OverlayPointerKind.Up && _eyedropperPicked) EndEyedropper();
         RequestRender();
         return true;
     }
@@ -223,6 +223,20 @@ internal sealed partial class DesktopSession
     }
 
     private void EndEyedropper(bool restore = true)
+        => FinishEyedropper(restore, restore);
+
+    private void CancelCanvasInteractionForAction()
+    {
+        if (_eyedropper is not null) FinishEyedropper(restore: true, restorePickers: false);
+        if (_canvasPlacementSession is not null || _canvasGridCalibrationSession is not null ||
+            _canvasCalibrationRequested || _canvasCalibration?.IsDragging == true || _canvasGridScale?.IsDragging == true)
+            EndCanvasCalibration();
+        if (_editor?.HasCaptureGesture == true) _editor.Cancel();
+        if (_canvasViewPanLast is not null) CancelCanvasNavigationWithEscape();
+        if (_snapshotCaptureRequest is not null || _canvasRectificationRequest is not null) CancelSnapshotCapture("Command");
+    }
+
+    private void FinishEyedropper(bool restore, bool restorePickers)
     {
         var field = _eyedropper; _eyedropper = null;
         _eyedropperTimer?.Stop(); _eyedropperPreview = null; _eyedropperPicked = false;
@@ -246,11 +260,11 @@ internal sealed partial class DesktopSession
                     else if(window is LayersWindow layers)layers.PrepareForShow();
                     SessionWindowCoordinator.Show(window);
                 }
-                if (owner is { IsVisible: true, IsEnabled: true }) SessionWindowCoordinator.Show(owner,true);
+                if (restorePickers && owner is { IsVisible: true, IsEnabled: true }) SessionWindowCoordinator.Show(owner,true);
             }
             else if (!_disposed) _windowCoordinator?.RememberPinnedForResume(windows);
         }
-        finally { foreach (var suspension in pickerSuspensions) suspension.Complete(canRestore); }
+        finally { foreach (var suspension in pickerSuspensions) suspension.Complete(canRestore && restorePickers); }
         RequestRender();
     }
 
@@ -287,7 +301,7 @@ internal sealed partial class DesktopSession
         }
         // The complete original canvas press must finish before restoring popups;
         // other pointer subscribers still dismiss transient panels on this Down.
-        finally { _eyedropperPicked = true; }
+        finally { if (ReferenceEquals(_eyedropper, field)) _eyedropperPicked = true; }
         return Task.CompletedTask;
     }
 }

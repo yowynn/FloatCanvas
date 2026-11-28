@@ -46,6 +46,17 @@ internal sealed partial class DesktopSession
         if (e.Kind is OverlayPointerKind.Down or OverlayPointerKind.DoubleClick or OverlayPointerKind.Wheel)
             FinishKeyboardNudge();
         _ = CurrentGroupCanvasView();
+        if (_eyedropper is not null)
+        {
+            if (e.Kind == OverlayPointerKind.Wheel || e.Kind is OverlayPointerKind.Down or OverlayPointerKind.DoubleClick &&
+                (e.Button is not (OverlayMouseButton.Left or OverlayMouseButton.Right) || _canvasNavigationSpaceHeld))
+                FinishEyedropper(restore: true, restorePickers: false);
+            else
+            {
+                if (!DocumentOperationBusy) HandleEyedropperPointer(e);
+                _propertiesClicks?.Reset(); return;
+            }
+        }
         if (HandleCanvasGridCalibrationPointer(e)) { _propertiesClicks?.Reset(); return; }
         if (_borrowedTool is {} borrowed && e.Kind is OverlayPointerKind.Down or OverlayPointerKind.DoubleClick) borrowed.Used = true;
         if (HandleCanvasViewingPointer(e)) return;
@@ -63,11 +74,6 @@ internal sealed partial class DesktopSession
         }
         if (_editor.Tool == EditorTool.PointerPresentation && !_editor.IsBorrowingSelection)
         {
-            if (_eyedropper is not null)
-            {
-                if (!DocumentOperationBusy) HandleEyedropperPointer(e);
-                _propertiesClicks?.Reset(); return;
-            }
             ClearProjectionHover();
             _propertiesClicks?.Reset();
             _editor.HandleTemporaryMovePointer(e);
@@ -88,7 +94,6 @@ internal sealed partial class DesktopSession
         if (DocumentOperationBusy) { _propertiesClicks?.Reset(); return; }
         if (!_host.IsVisible && !_editor.HasPendingBillboardInsertion && !EditorController.IsCreationTool(_editor.Tool) && _editor.Tool is not (EditorTool.Canvas or EditorTool.Stamp or EditorTool.Blur or EditorTool.Pixelate)) return;
         if (_editor.HandleTemporaryMovePointer(e)) { SynchronizeCanvasTool(); _propertiesClicks?.Reset(); return; }
-        if (HandleEyedropperPointer(e)) { _propertiesClicks?.Reset(); return; }
         if (HandleInlineTextPointer(e)) { _propertiesClicks?.Reset(); return; }
         bool dismissedProperties = e.Kind is OverlayPointerKind.Down or OverlayPointerKind.DoubleClick &&
             _inspector is { IsVisible: true, IsPinned: false };

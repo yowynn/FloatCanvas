@@ -20,6 +20,7 @@ internal static class Program
         if (args is ["--overlay-probe-wait"]) { Thread.Sleep(10000); return 0; }
         try
         {
+            if (args is ["--canvas-custom-material-child", var profile, var imageId]) { CanvasTextureNativePickerTests.VerifyColdCache(profile, imageId, Assert); return 0; }
             if (args is ["--canvas-cold-recovery-child", var recoveryProfile]) { CanvasApplyTests.RunColdRecoveryChild(Assert, recoveryProfile); return 0; }
             if (args.Contains("--isolated-ui-desktop")) return IsolatedUiDesktop.Run(args);
             if (args.Contains("--update-preview")) { AppUpdateWindowTests.ShowPreview(args); return 0; }
@@ -345,6 +346,9 @@ internal static class Program
             if (args.Contains("--preview4-colors-runtime-only")) { Preview4ColorRuntimeFixture.Run(Assert); return 0; }
             if (args.Contains("--monitor-scope-only")) { MonitorScopeSettingsTests.Run(Assert); MonitorScopeRuntimeTests.Run(Assert); return 0; }
             if (args.Contains("--canvas-presets-only")) { CanvasPresetTests.Run(Assert); CanvasSettingsControlTests.Run(Assert); return 0; }
+            if (args.Contains("--canvas-texture-stroke-benchmark")) { CanvasTextureStrokeBenchmark.Run(); return 0; }
+            if (args.Contains("--canvas-textures-only")) { CanvasTextureTests.Run(Assert, args.SkipWhile(a => a != "--canvas-textures-only").Skip(1).FirstOrDefault()); return 0; }
+            if (args.Contains("--canvas-texture-picker-only")) { CanvasToolOptionsLifecycleTests.Run(Assert, exerciseNativeTexturePicker: true); return 0; }
             if (args.Contains("--stamp-shelf-only")) { Task.Run(() => StampShelfOrderingTests.RunAsync(Assert)).GetAwaiter().GetResult(); StampLibraryUiTests.Run(Assert); return 0; }
             if (args.Contains("--stamp-shelf-native-geometry-only")) { StampLibraryUiTests.RunNativeGeometry(Assert); return 0; }
             if (args.Contains("--shell-integration-only")) { Task.Run(() => ShellIntegrationTests.Run(Assert)).GetAwaiter().GetResult(); return 0; }
@@ -555,6 +559,7 @@ internal static class Program
             Preview4MenuTests.Run(Assert);
             Preview4ColorTests.Run(Assert);
             CanvasPresetTests.Run(Assert);
+            CanvasTextureTests.Run(Assert);
             CanvasIndependentUiTests.Run(Assert);
             GroupedPreviewTests.Run(Assert);
             GroupedCreationTests.Run(Assert);

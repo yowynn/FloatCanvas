@@ -27,7 +27,8 @@ internal sealed partial class DesktopSession
         if (command?.Tool is not null)
         {
             FinishKeyboardNudge();
-            if (HandleCanvasSampleKey(input.VirtualKey, input.Modifiers)) return;
+            if (SessionKeyboardRouter.IsModal || !CanExecuteEditorCommand(command)) return;
+            CancelCanvasInteractionForAction();
             if (!input.IsRepeat) BeginBorrowedTool(command,input.VirtualKey);
             return;
         }
@@ -101,6 +102,7 @@ internal sealed partial class DesktopSession
     {
         if (!CanExecuteEditorCommand(command)) return;
         string id = command.Id;
+        if (id is not ("Interaction.Cancel" or "UI.ToggleToolbar")) CancelCanvasInteractionForAction();
         if(id.StartsWith("File.",StringComparison.Ordinal) || id.StartsWith("Edit.",StringComparison.Ordinal) || id=="Stamp.Create")
             CompleteGlobalCapture(inserted:false,restoreMode:false);
         if (command.Tool is { } tool) { SelectTool(tool); return; }

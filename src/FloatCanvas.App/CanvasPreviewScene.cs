@@ -270,7 +270,7 @@ internal sealed class CanvasPreviewScene
         GraphChanged = containers is not null || frozen is null || JsonSerializer.Serialize(frozen.Groups) != JsonSerializer.Serialize(next.Groups) ||
             JsonSerializer.Serialize(frozen.RootCanvasAssignments) != JsonSerializer.Serialize(next.RootCanvasAssignments) ||
             JsonSerializer.Serialize(frozen.Instances) != JsonSerializer.Serialize(next.Instances) ||
-            !ReferenceEquals(frozen.Definitions, next.Definitions) ||
+            (!ReferenceEquals(frozen.Definitions, next.Definitions) && (frozen.Definitions.Count != 0 || next.Definitions.Count != 0)) ||
             !(frozen.RootOrder is null && next.RootOrder is null || frozen.RootOrder is not null && next.RootOrder is not null && frozen.RootOrder.SequenceEqual(next.RootOrder));
         frozen = next;
         source = document; capturedRevision = revision; elementsRevision = elementRevision; transaction = transactionId;

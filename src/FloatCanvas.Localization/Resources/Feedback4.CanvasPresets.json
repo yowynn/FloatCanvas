@@ -28,19 +28,27 @@
     "en": "Transparent canvas"
   },
   "CanvasPreset.whiteboard": {
-    "zh": "白板",
-    "en": "Whiteboard"
+    "zh": "讲解白板",
+    "en": "Presentation whiteboard"
   },
   "CanvasPreset.blackboard": {
-    "zh": "黑板",
-    "en": "Blackboard"
+    "zh": "课堂黑板",
+    "en": "Classroom chalkboard"
   },
   "CanvasPreset.graph": {
-    "zh": "方格纸",
-    "en": "Graph paper"
+    "zh": "方格制图",
+    "en": "Diagram grid"
   },
-  "CanvasPreset.dots": {
-    "zh": "透明点线网格",
-    "en": "Transparent dotted grid"
+  "CanvasPreset.notes": {
+    "zh": "手写笔记",
+    "en": "Ruled notebook"
+  },
+  "CanvasPreset.storyboard": {
+    "zh": "镜头分镜",
+    "en": "Storyboard"
+  },
+  "CanvasPreset.perspective": {
+    "zh": "透视搭景",
+    "en": "Perspective layout"
   }
 }

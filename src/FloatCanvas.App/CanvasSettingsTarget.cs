@@ -48,7 +48,7 @@ internal sealed class CanvasSettingsTarget
     }
 
     internal bool Replace(CanvasSettings settings, string? label = null) => Change(canvas =>
-    { var copy = settings.Clone(); canvas.BackgroundColor = copy.BackgroundColor; canvas.DepthPriorityOcclusion = copy.DepthPriorityOcclusion; canvas.Grid = copy.Grid; canvas.Projection = copy.Projection; }, label);
+    { var copy = settings.Clone(); canvas.BackgroundColor = copy.BackgroundColor; canvas.Texture = copy.Texture; canvas.DepthPriorityOcclusion = copy.DepthPriorityOcclusion; canvas.Grid = copy.Grid; canvas.Projection = copy.Projection; }, label);
 
     internal bool ChangeOpacity(double opacity)
     {

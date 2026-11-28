@@ -414,6 +414,12 @@ Explicit screenshots sample the current independent scope and view, keep the des
 
 ### Canvas tool, grid and perspective
 
+Choose a base color in Canvas settings. Turn on **Canvas texture** to choose from 16 materials. Grids and layouts come first: dot grid, square grid, isometric grid, ruled paper, character practice grid and storyboard sheets. Drawing surfaces include plain warm white paper, cotton watercolor paper, sketch paper, linen canvas, film grain and microcement. Specialty surfaces include kraft paper, dark pastel paper, Xuan paper and translucent painting silk. Choose **Custom image** in the **Custom** group to import an image. The most recently imported image remains available on new canvases after you restart FloatCanvas. Turning the texture off retains its settings and shows the base color alone.
+
+**Texture opacity** controls the combined base and texture. At 0%, the background disappears and canvas layers remain visible. With a transparent base, the texture keeps its original colors and any holes in the image stay transparent. Built-in materials start with **Tint with base color** enabled. Lower the base opacity for a weaker tint. Imported images use their original colors by default.
+
+**Tile** repeats the image. **Fill** covers the canvas and crops excess edges. **Fit** shows the whole image, **Stretch** fits each axis independently, and **Center** starts at the original size. **Texture scale** works with all five layouts. At 100%, graph paper has 48 px cells and character practice paper has 80 px cells. The grid origin positions the texture. Pan or zoom in Canvas View and apply the view to save that adjustment. Imported images travel with the project and with personal canvas presets.
+
 Canvas uses the ordinary `Esc` sequence: cancel an unfinished drag or four-point placement, dismiss unpinned settings, then enter pass-through when idle while retaining the selected Canvas tool.
 
 Click **Canvas** on the toolbar or press `C` to select it. It is exclusive with the drawing tools; a blue border marks the current tool. Its rectangle/trapezoid icon indicates perspective off/on. Select Canvas again to open or close its options. Initial placement, reopening and the top-right pin follow the other tool-options panels. Closing the panel leaves the Canvas tool selected. While entering text, `C` types a letter; `Ctrl+C` still copies.
@@ -699,7 +705,7 @@ Damaged JSON, duplicate fields or an unreadable structure offers **Exit** to ret
 - Previous recovery: `%LOCALAPPDATA%\FloatCanvas\recovery\workspace.previous.floatcanvas`
 - Workspace history: `%LOCALAPPDATA%\FloatCanvas\recovery\history`
 - Tool presets: `%LOCALAPPDATA%\FloatCanvas\tool-presets.json`
-- Canvas presets: `%LOCALAPPDATA%\FloatCanvas\canvas-presets.json`
+- Canvas presets are stored in `%LOCALAPPDATA%\FloatCanvas\canvas-presets.json`. When backing up or moving presets with custom backgrounds, also copy the adjacent `canvas-presets.assets` folder.
 - Per-tool current state and selected presets: `%LOCALAPPDATA%\FloatCanvas\tool-state.json`
 - Recent colors and My swatches: `%LOCALAPPDATA%\FloatCanvas\colors.json`
 - Recent emoji: `%LOCALAPPDATA%\FloatCanvas\emoji-history.json`

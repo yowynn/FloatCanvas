@@ -13,9 +13,11 @@ internal sealed class CanvasParameterIcon : FrameworkElement
     private readonly Geometry[] cells;
     private readonly Geometry outline, grid;
     private readonly Brush background;
+    private readonly Brush? textureBrush;
+    private readonly double backgroundOpacity;
     private readonly Pen? gridPen;
 
-    internal CanvasParameterIcon(CanvasPresetParameters parameters, double size = 24)
+    internal CanvasParameterIcon(CanvasPresetParameters parameters, double size = 24, string? texturePath = null, AssetLibrary? assets = null)
     {
         Width = Height = size; IsHitTestVisible = false;
         SetResourceReference(LightProperty, "CanvasInput"); SetResourceReference(DarkProperty, "CanvasBorder"); SetResourceReference(EdgeProperty, "CanvasMuted");
@@ -36,7 +38,9 @@ internal sealed class CanvasParameterIcon : FrameworkElement
                 AddLine(context, Map(0, i / 4d), Map(1, i / 4d));
             }
         lines.Freeze(); grid = lines;
+        backgroundOpacity = parameters.Texture is { Enabled:true } texture ? texture.Opacity : 1;
         background = new SolidColorBrush(ColorValue(parameters.BackgroundColor)); background.Freeze();
+        textureBrush = CanvasTexturePreview.Brush(parameters.Texture, CanvasTexturePreview.Get(parameters.Texture, assets, texturePath), parameters.BackgroundColor);
         if (parameters.GridVisible)
         {
             gridPen = new Pen(new SolidColorBrush(ColorValue(parameters.GridColor)), Math.Min(2, parameters.GridWidth))
@@ -76,7 +80,10 @@ internal sealed class CanvasParameterIcon : FrameworkElement
     {
         drawing.PushTransform(new ScaleTransform(ActualWidth / 24, ActualHeight / 24));
         for (int i = 0; i < cells.Length; i++) drawing.DrawGeometry((Brush)GetValue((i % 4 + i / 4) % 2 == 0 ? LightProperty : DarkProperty), null, cells[i]);
+        drawing.PushOpacity(backgroundOpacity);
         drawing.DrawGeometry(background, null, outline);
+        if (textureBrush is not null) drawing.DrawGeometry(textureBrush, null, outline);
+        drawing.Pop();
         if (gridPen is not null) drawing.DrawGeometry(null, gridPen, grid);
         drawing.DrawGeometry(null, new Pen((Brush)GetValue(EdgeProperty), .75), outline);
         drawing.Pop();

@@ -83,6 +83,13 @@ internal sealed partial class DesktopSession
                 ChangeCanvas(update);
             }
             window.BackgroundChanged += color => ColorChange(c => c.BackgroundColor = color);
+            window.TextureChanged += texture =>
+            {
+                if (!IsCanvasWindowTargetCurrent) return;
+                ChangeCanvas(c => c.Texture = texture);
+                if (_canvasNumericEdit?.IsActive != true) RefreshCanvasSettingsTarget();
+            };
+            window.ImportTextureRequested += () => _ = RunCommand(ImportCanvasTextureAsync);
             window.EyedropperRequested += BeginEyedropper;
             window.ProjectionChanged += enabled => { if (IsCanvasWindowTargetCurrent) SetCanvasProjection(enabled); };
             window.DepthPriorityOcclusionChanged += enabled =>
@@ -278,6 +285,7 @@ internal sealed partial class DesktopSession
         ChangeCanvas(settings =>
         {
             settings.BackgroundColor = preset.BackgroundColor;
+            settings.Texture = preset.Texture;
             settings.DepthPriorityOcclusion = preset.DepthPriorityOcclusion;
             settings.Grid = preset.Grid;
             settings.Projection = preset.Projection;
@@ -392,6 +400,7 @@ internal sealed partial class DesktopSession
     private void BeginCanvasFourPoints()
     {
         if(DocumentOperationBusy||!_host.IsEditing||!CanEditDisplayedCanvas)return;
+        CancelCanvasInteractionForAction();
         _editor.Cancel();CloseImageDrop();CancelSnapshotCapture("CanvasFourPoints");CancelLivePreparation();
         if (_editor.Tool != EditorTool.Canvas) SwitchToolState(EditorTool.Canvas);
         var target = CaptureCanvasSettingsTarget();

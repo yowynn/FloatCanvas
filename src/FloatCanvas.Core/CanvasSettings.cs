@@ -3,19 +3,60 @@ using System.Text.Json.Serialization;
 namespace FloatCanvas.Core;
 
 public enum CanvasPinLocation { TopLeft, Top, TopRight, Left, Center, Right, BottomLeft, Bottom, BottomRight }
+public enum CanvasTextureKind
+{
+    // Serialized numeric IDs remain stable when the material catalog changes.
+    Paper = 0, Linen = 1, Custom = 3, Ruled = 4, Graph = 5, Dots = 6,
+    Isometric = 7, WritingGrid = 8, Kraft = 10, RicePaper = 11, Concrete = 17,
+    Storyboard = 19, Watercolor = 20, Sketch = 21, Grain = 22, Pastel = 23, Silk = 24
+}
+public enum CanvasTextureFit { Tile, Fill, Fit, Stretch, Center }
+
+public sealed record CanvasTexture(CanvasTextureKind Kind, CanvasTextureFit Fit, double Opacity, string? AssetId = null) : IJsonOnDeserialized
+{
+    private CanvasTextureKind kind = Kind;
+    public CanvasTextureKind Kind { get => kind; init => kind = value; }
+
+    // A missing optional material must not prevent the entire canvas or preset
+    // library from opening. Resolve the fallback once, at the read boundary.
+    void IJsonOnDeserialized.OnDeserialized()
+    {
+        if (!Enum.IsDefined(kind) && AssetId is null) kind = CanvasTextureKind.Paper;
+    }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool TintWithBaseColor { get; init; }
+    public bool Enabled { get; init; } = true;
+    public double Scale { get; init; } = 1;
+    public CanvasTexture() : this(CanvasTextureKind.Paper, CanvasTextureFit.Tile, 1) { }
+    [JsonIgnore] public bool IsValid => Enum.IsDefined(Kind) && Enum.IsDefined(Fit) && Opacity is >= 0 and <= 1 &&
+        double.IsFinite(Scale) && Scale > 0 &&
+        (AssetId is null || Kind == CanvasTextureKind.Custom && AssetId is { Length: 64 } && AssetId.All(c => c is >= '0' and <= '9' or >= 'a' and <= 'f'));
+}
 
 public sealed class CanvasSettings
 {
     public uint BackgroundColor { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public CanvasTexture? Texture { get; set; }
+    [JsonIgnore] public bool HasBackgroundPaint => Texture is { Enabled: true } texture
+        ? texture.Opacity > 0 && ((BackgroundColor >> 24) != 0 || texture.Kind != CanvasTextureKind.Custom || texture.AssetId is not null)
+        : (BackgroundColor >> 24) != 0;
+    [JsonIgnore] public RectD? TextureReference { get; private set; }
     /// <summary>Use canvas-plane depth for compositing while perspective is enabled. Retained when perspective is disabled.</summary>
     public bool DepthPriorityOcclusion { get; set; }
     public CanvasProjectionSettings Projection { get; set; } = new();
     public CanvasGridSettings Grid { get; set; } = new();
-    public CanvasSettings Clone() => new() { BackgroundColor = BackgroundColor, DepthPriorityOcclusion = DepthPriorityOcclusion, Projection = Projection.Clone(), Grid = Grid.Clone() };
+    public CanvasSettings Clone() => Clone(null);
+    public CanvasSettings Clone(IReadOnlyDictionary<string,string>? assetIds) => new()
+    {
+        BackgroundColor = BackgroundColor, Texture = Texture?.AssetId is { } id && assetIds is not null ? Texture with { AssetId = assetIds[id] } : Texture,
+        DepthPriorityOcclusion = DepthPriorityOcclusion, Projection = Projection.Clone(), Grid = Grid.Clone(), TextureReference = TextureReference
+    };
     /// <summary>Freezes implicit grid/calibration values before a display-only viewport changes.</summary>
     public CanvasSettings ResolveReference(RectD reference)
     {
         var result = Clone();
+        result.TextureReference ??= reference;
         double cell = CanvasGridGeometry.ResolveCellSize(this, reference);
         result.Grid.FlatOrigin ??= reference.Center;
         result.Grid.FlatCellSize ??= cell;

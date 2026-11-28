@@ -66,7 +66,7 @@ internal sealed partial class CanvasToolOptions : UserControl, IToolOptionsConte
     public void CancelEditing()
     {
         ClosePickers(); resetMenu.IsOpen = false; guideOpacity.EndPointerGesture();
-        foreach (var field in new[] { columns, rows, gridSize, width, planeWidth, planeHeight, gridOriginX, gridOriginY })
+        foreach (var field in new[] { columns, rows, gridSize, width, planeWidth, planeHeight, gridOriginX, gridOriginY, textureOpacity, textureScale })
             if (field.IsInteracting) field.EndGesture(false);
     }
     public event Action<uint>? BackgroundChanged, GridColorChanged;
@@ -107,6 +107,7 @@ internal sealed partial class CanvasToolOptions : UserControl, IToolOptionsConte
 
         AddSection(authoringControls, "Canvas.Section.BackgroundGrid");
         AddField(authoringControls, "Canvas.Background", background);
+        InitializeTextureControls(historySession);
         authoringControls.Children.Add(PropertyPanelLayout.BooleanRow(L.Get("Canvas.GridVisible"), gridVisible));
         AddField(gridAppearanceFields, "Canvas.GridColor", gridColor); AddField(gridAppearanceFields, "Canvas.GridWidth", width);
         foreach (var value in Enum.GetValues<StrokePattern>())
@@ -265,6 +266,8 @@ internal sealed partial class CanvasToolOptions : UserControl, IToolOptionsConte
         rows.SetModelValue(settings.Projection.Rows);
         gridSize.SetModelValue(DisplayGridSize);
         width.SetModelValue(settings.Grid.Width);
+        textureOpacity.SetModelValue((settings.Texture?.Opacity ?? 1) * 100);
+        textureScale.SetModelValue((settings.Texture?.Scale ?? 1) * 100);
         SynchronizeGeometryNumbers();
     }
     public void PrepareForShow()
@@ -286,15 +289,21 @@ internal sealed partial class CanvasToolOptions : UserControl, IToolOptionsConte
         bool wasRefreshing = refreshing; refreshing = true;
         try
         {
+            var importVisibility = current.Texture?.Kind == CanvasTextureKind.Custom ? Visibility.Visible : Visibility.Collapsed;
+            bool cueMaterial = cueChanges && textureOptions.IsVisible && current.Texture?.Enabled == true && importTexture.Visibility != importVisibility;
             void UpdateRows()
             {
                 foreach (UIElement row in gridAppearanceFields.Children)
                     row.Visibility = current.Grid.Visible ? Visibility.Visible : Visibility.Collapsed;
                 RefreshProjectionControls();
+                importTexture.Visibility = importVisibility;
+                textureOptions.Visibility = current.Texture?.Enabled == true ? Visibility.Visible : Visibility.Collapsed;
             }
-            if (cueChanges) PropertyChangeRegion.ChangeTogether(UpdateRows, projectionOptions, gridCountsRegion, gridAppearanceRegion);
+            if (cueChanges) PropertyChangeRegion.ChangeTogether(UpdateRows, projectionOptions, gridCountsRegion, gridAppearanceRegion, textureRegion);
             else UpdateRows();
+            if (cueMaterial) materialRegion.CueChangedProperties();
             if (CanRefresh(background)) { background.Value = current.BackgroundColor; background.PrepareForShow(); }
+            RefreshTextureControls();
             if (CanRefresh(gridColor)) { gridColor.Value = current.Grid.Color; gridColor.PrepareForShow(); }
             if (CanRefresh(projection)) projection.SelectedValue = current.Projection.Enabled;
             if (CanRefresh(gridVisible)) gridVisible.IsChecked = current.Grid.Visible;
@@ -464,7 +473,7 @@ internal sealed partial class CanvasToolOptions : UserControl, IToolOptionsConte
     private static void AddField(Panel panel, string key, FrameworkElement field, NumericValueField? numeric = null)
     {
         numeric ??= field as NumericValueField;
-        var caption = key switch { "Canvas.Background" => "Property.Background", "Canvas.GridWidth" => "Inspector.StrokeWidth", _ => key };
+        var caption = key switch { "Canvas.Background" => "Canvas.BaseColor", "Canvas.GridWidth" => "Inspector.StrokeWidth", _ => key };
         var label = new PropertyLabel(L.Get(caption)) { ToolTip = L.Get(key) };
         var row = PropertyPanelLayout.Row(label, field); panel.Children.Add(row);
         field.MinHeight = 34;

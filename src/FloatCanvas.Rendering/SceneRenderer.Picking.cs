@@ -78,7 +78,7 @@ public sealed partial class SceneRenderer
                 try
                 {
                     canvas.ClipRect(ToRect(document.Viewport));
-                    DrawPlaneColor(canvas, document, document.Background is not { Visible: true });
+                    DrawPlaneColor(canvas, document, assets, document.Background is not { Visible: true });
                     DrawGrid(canvas, document);
                 }
                 finally { canvas.RestoreToCount(saved); }

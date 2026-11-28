@@ -22,6 +22,13 @@ public sealed class PreviewRasterizer : IDisposable
 
     public PreviewRasterFrame Render(IReadOnlyList<PixelBounds> outputs, bool preferAcceleration,
         bool gpuWorkload, Action<SKSurface> draw, IReadOnlyList<PixelBounds>? damage = null)
+        => Render(outputs, preferAcceleration, gpuWorkload, draw, damage, null);
+
+    /// <summary>On retained CPU outputs, drawRegion repaints the complete scene under a cleared device clip.
+    /// It must respect that clip and must not require pixels from outside it. Initial, GPU and
+    /// whole-output frames continue to call draw with the completely cleared target.</summary>
+    public PreviewRasterFrame Render(IReadOnlyList<PixelBounds> outputs, bool preferAcceleration,
+        bool gpuWorkload, Action<SKSurface> draw, IReadOnlyList<PixelBounds>? damage, Action<SKSurface>? drawRegion)
     {
         ObjectDisposedException.ThrowIf(disposed, this);
         if (preferGpu != preferAcceleration)
@@ -73,9 +80,13 @@ public sealed class PreviewRasterizer : IDisposable
                         // Draw the scene once per output, not once per published block.
                         var surface = acceleration?.SurfaceFor(buffer) ?? buffer.Surface;
                         var canvas = surface.Canvas;
-                        canvas.RestoreToCount(1); canvas.ResetMatrix(); canvas.Clear(SKColors.Transparent);
-                        canvas.Save(); canvas.Translate(-bounds.Left, -bounds.Top);
-                        draw(surface);
+                        canvas.RestoreToCount(1); canvas.ResetMatrix(); canvas.Save();
+                        var region = !initial && acceleration is null && drawRegion is not null && damage is not null
+                            ? LocalDamageBounds(bounds, damage) : null;
+                        if (region is { } clip) canvas.ClipRect(clip);
+                        canvas.Clear(SKColors.Transparent);
+                        canvas.Translate(-bounds.Left, -bounds.Top);
+                        if (region.HasValue) drawRegion!(surface); else draw(surface);
                         canvas.RestoreToCount(1); canvas.Flush();
                         acceleration?.ReadPixels(surface, buffer);
                     }
@@ -109,6 +120,26 @@ public sealed class PreviewRasterizer : IDisposable
                 throw;
             }
         }
+    }
+
+    // Redraw complete publication blocks. Keep the full path for whole-output damage;
+    // its caller may rely on a completely clear, unclipped surface for its opacity pass.
+    private static SKRect? LocalDamageBounds(PixelBounds output, IReadOnlyList<PixelBounds> damage)
+    {
+        int left = output.Width, top = output.Height, right = 0, bottom = 0;
+        foreach (var region in damage)
+        {
+            if (!Intersects(region, output)) continue;
+            left = Math.Min(left, Math.Max(region.Left, output.Left) - output.Left);
+            top = Math.Min(top, Math.Max(region.Top, output.Top) - output.Top);
+            right = Math.Max(right, Math.Min(region.Right, output.Right) - output.Left);
+            bottom = Math.Max(bottom, Math.Min(region.Bottom, output.Bottom) - output.Top);
+        }
+        left = left / BlockSize * BlockSize; top = top / BlockSize * BlockSize;
+        right = Math.Min(output.Width, (right + BlockSize - 1) / BlockSize * BlockSize);
+        bottom = Math.Min(output.Height, (bottom + BlockSize - 1) / BlockSize * BlockSize);
+        return left == 0 && top == 0 && right == output.Width && bottom == output.Height
+            ? null : new SKRect(left, top, right, bottom);
     }
 
     private static bool Intersects(PixelBounds a, PixelBounds b) => a.Width > 0 && a.Height > 0 &&

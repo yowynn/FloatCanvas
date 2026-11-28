@@ -72,7 +72,7 @@ public sealed partial class SceneRenderer : IDisposable
                     using var opacityPaint = new SKPaint { Color = SKColors.White.WithAlpha(Alpha(opacity)) };
                     canvas.SaveLayer(ToRect(document.Viewport), opacityPaint);
                 }
-                if (!photograph) DrawPlaneColor(canvas, document, includeCanvasBackground);
+                if (!photograph) DrawPlaneColor(canvas, document, assets, includeCanvasBackground);
                 if (includeGrid) DrawGrid(canvas, document);
                 DrawElements(canvas, document.Elements, assets, 0, document.Elements.Count);
                 if (opacity < 1) canvas.Restore();
@@ -118,8 +118,8 @@ public sealed partial class SceneRenderer : IDisposable
         if (_renderSpace == SceneRenderSpace.ScreenComposite)
         {
             if (includeBackground) (ScreenBackdrop ?? (sampling ? _captureViewingBackdrop ?? (document.Background is null ? LiveBackdrop : null) : null))?.Draw(canvas);
-            if (includeCanvasBackground && (document.Canvas.BackgroundColor >> 24) != 0)
-                DrawPlaneColor(canvas, document, true, canvasOpacity);
+            if (includeCanvasBackground && document.Canvas.HasBackgroundPaint)
+                DrawPlaneColor(canvas, document, assets, true, canvasOpacity);
         }
         if (includeBackground && document.Background is { Visible: true } background)
             DrawElement(canvas, background, assets, TransformFor(document), document);
@@ -687,6 +687,7 @@ public sealed partial class SceneRenderer : IDisposable
         _highlighterStrokes.Clear(); _highlighterWorkingId = null;
         ClearLiveEffectImages();
         DisposeDepthBuffers();
+        ClearTextureBackgroundCache();
         foreach (var entry in _paths.Values) entry.Dispose();
         foreach (var entry in _images.Values) entry.Dispose();
         foreach (var entry in _effects.Values) entry.Dispose();

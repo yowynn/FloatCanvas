@@ -20,7 +20,7 @@ internal sealed class FreehandPathSmoother(double strokeWidth)
         continuation = default;
     }
 
-    internal PointCollection Update(PointCollection current, PointD next, Projective2D toScreen, bool finishStroke)
+    internal PointCollection Update(PointCollection current, PointD next, Projective2D toScreen, bool finishStroke, bool followPlaneGrid = false)
     {
         if (prefix is null)
         {
@@ -35,13 +35,13 @@ internal sealed class FreehandPathSmoother(double strokeWidth)
 
         if (tail.Count >= WindowSize)
         {
-            var settled = Refine(StablePointCount, toScreen, out var heading);
+            var settled = Refine(StablePointCount, toScreen, followPlaneGrid, out var heading);
             for (int i = 0; i < settled.Count - 1; i++) prefix.Add(settled[i]);
             tail.RemoveRange(0, StablePointCount - 1);
             continuation = heading;
         }
         var points = prefix.Snapshot();
-        points.AddRange(Refine(tail.Count, toScreen, out _));
+        points.AddRange(Refine(tail.Count, toScreen, followPlaneGrid, out _));
         return points;
     }
 
@@ -65,7 +65,7 @@ internal sealed class FreehandPathSmoother(double strokeWidth)
             : Projective2D.FromAffine(Affine2D.Scale(inverseScale, inverseScale)).Compose(toScreen);
     }
 
-    private List<PointD> Refine(int count, Projective2D toScreen, out PointD terminal)
+    private List<PointD> Refine(int count, Projective2D toScreen, bool followPlaneGrid, out PointD terminal)
     {
         terminal = default;
         if (count < 3 || !toScreen.TryInverse(out var toLocal)) return tail.GetRange(0, count);
@@ -106,7 +106,9 @@ internal sealed class FreehandPathSmoother(double strokeWidth)
         knots = knots[..knotCount];
         indices = indices[..knotCount];
         sharp = sharp[..knotCount];
-        AlignAdjacentRuns(knots, sharp);
+        bounds = bounds.Inflate(1e-7);
+        if (followPlaneGrid) AlignGridRuns(knots, indices, sharp, toScreen, bounds);
+        else AlignAdjacentRuns(knots, sharp);
         Span<PointD> tangents = stackalloc PointD[knotCount];
         tangents.Clear();
         for (int i = 1; i < knotCount - 1; i++)
@@ -126,8 +128,8 @@ internal sealed class FreehandPathSmoother(double strokeWidth)
             tangents[^1] = Heading(samples, lengths, indices[^1]);
 
         var result = new List<PointD>(knotCount) { tail[0] };
-        bool projective = toScreen.M31 != 0 || toScreen.M32 != 0;
-        bounds = bounds.Inflate(1e-7);
+        bool bounded = followPlaneGrid || toScreen.M31 != 0 || toScreen.M32 != 0;
+        double sheet = Math.Sign(toLocal.Denominator(samples[0]));
         PointD endHeading = default;
         for (int i = 1; i < knotCount; i++)
         {
@@ -142,28 +144,59 @@ internal sealed class FreehandPathSmoother(double strokeWidth)
             double startBend = Math.Abs(Cross(direction, incoming)), endBend = Math.Abs(Cross(direction, outgoing));
             if (distance <= 1e-9 || startBend < .005 && endBend < .005 && Dot(incoming, outgoing) > 0)
             {
-                if (i < knotCount - 1 && !Append(last)) return tail.GetRange(0, count);
+                if (i < knotCount - 1 && !Append(last)) result.Add(tail[indices[i]]);
                 continue;
             }
             // Both adjacent curves use the same direction at a smooth knot.
             var control1 = first + incoming * Math.Min(distance / 3, 8 / Math.Max(startBend, .001));
             var control2 = last - outgoing * Math.Min(distance / 3, 8 / Math.Max(endBend, .001));
+            if (bounded)
+            {
+                // The accepted local envelope is on the safe side of the horizon. Keep
+                // this cubic inside its projected convex envelope without changing its neighbours.
+                control1 = LimitHandle(first, control1);
+                control2 = LimitHandle(last, control2);
+            }
+            int beforeCurve = result.Count;
             int steps = (int)Math.Clamp(Math.Ceiling(distance / 2.5), 6, 96);
             for (int step = 1; step < steps; step++)
             {
                 double t = (double)step / steps, u = 1 - t;
                 var point = first * (u * u * u) + control1 * (3 * u * u * t) + control2 * (3 * u * t * t) + last * (t * t * t);
-                if (!Append(point)) return tail.GetRange(0, count);
+                if (!Append(point))
+                {
+                    // Degenerate inverse: keep the accepted samples for this span only.
+                    result.RemoveRange(beforeCurve, result.Count - beforeCurve);
+                    for (int raw = indices[i - 1] + 1; raw < indices[i]; raw++) result.Add(tail[raw]);
+                    break;
+                }
             }
-            if (i < knotCount - 1 && !Append(last)) return tail.GetRange(0, count);
+            if (i < knotCount - 1 && !Append(last)) result.Add(tail[indices[i]]);
         }
         result.Add(tail[count - 1]);
         if (continuesSmoothly && toLocal.TryTransformPoint(knots[^1] + endHeading, out var next)) terminal = next - tail[count - 1];
         return result;
 
+        bool TryLocal(PointD point, out PointD local) => toLocal.TryTransformPoint(point, out local) &&
+            (!bounded || sheet * toLocal.Denominator(point) > 0 && bounds.Contains(local));
+
+        PointD LimitHandle(PointD anchor, PointD handle)
+        {
+            if (TryLocal(handle, out _)) return handle;
+            var inside = anchor;
+            var outside = handle;
+            for (int n = 0; n < 20; n++)
+            {
+                var mid = (inside + outside) * .5;
+                if (TryLocal(mid, out _)) inside = mid;
+                else outside = mid;
+            }
+            return inside;
+        }
+
         bool Append(PointD point)
         {
-            if (!toLocal.TryTransformPoint(point, out var local) || projective && !bounds.Contains(local)) return false;
+            if (!TryLocal(point, out var local)) return false;
             if (result[^1].DistanceTo(local) > 1e-9) result.Add(local);
             return true;
         }
@@ -263,6 +296,50 @@ internal sealed class FreehandPathSmoother(double strokeWidth)
         var incoming = corner - AtDistance(samples, lengths, Math.Max(0, at - reach));
         var outgoing = AtDistance(samples, lengths, Math.Min(lengths[^1], at + reach)) - corner;
         return Math.Atan2(Cross(incoming, outgoing), Dot(incoming, outgoing));
+    }
+
+    private void AlignGridRuns(Span<PointD> knots, ReadOnlySpan<int> indices, ReadOnlySpan<bool> sharp,
+        Projective2D toScreen, RectD bounds)
+    {
+        Span<int> axes = stackalloc int[knots.Length - 1];
+        Span<double> guides = stackalloc double[axes.Length];
+        for (int i = 0; i < axes.Length; i++)
+        {
+            axes[i] = 0;
+            if (!sharp[i] || !sharp[i + 1]) continue;
+            var a = tail[indices[i]];
+            var b = tail[indices[i + 1]];
+            var middle = (a + b) * .5;
+            var jacobian = toScreen.Jacobian(middle);
+            var chord = knots[i + 1] - knots[i];
+            bool alongX = Follows(Unit(new(jacobian.M11, jacobian.M21)), chord);
+            bool alongY = Follows(Unit(new(jacobian.M12, jacobian.M22)), chord);
+            if (alongX == alongY) continue; // Ambiguous near a vanishing point.
+            axes[i] = alongX ? 1 : -1;
+            var guide = i == 0 ? a : i == axes.Length - 1 ? b : middle;
+            guides[i] = alongX ? guide.Y : guide.X;
+        }
+        for (int i = 1; i < knots.Length - 1; i++)
+        {
+            var p = tail[indices[i]];
+            // Each qualifying run contributes its constant plane coordinate to both
+            // interior ends. A grid corner receives the intersection of its two guides.
+            for (int run = i - 1; run <= i; run++)
+            {
+                int axis = axes[run];
+                if (axis == 0 || !(run > 0 && axes[run - 1] == -axis ||
+                    run + 1 < axes.Length && axes[run + 1] == -axis)) continue;
+                p = axis > 0 ? p with { Y = guides[run] } : p with { X = guides[run] };
+            }
+            if (bounds.Contains(p) && toScreen.TryTransformPoint(p, out var adjusted) &&
+                adjusted.DistanceTo(knots[i]) <= 8) knots[i] = adjusted;
+        }
+
+        static bool Follows(PointD axis, PointD chord)
+        {
+            double along = Math.Abs(Dot(chord, axis));
+            return along >= 18 && Math.Abs(Cross(chord, axis)) <= Math.Min(8, along * .14);
+        }
     }
 
     private static void AlignAdjacentRuns(Span<PointD> knots, ReadOnlySpan<bool> sharp)

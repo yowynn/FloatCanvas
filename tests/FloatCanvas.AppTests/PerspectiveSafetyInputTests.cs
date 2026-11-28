@@ -12,6 +12,7 @@ internal static class PerspectiveSafetyInputTests
     {
         InvalidGestureRollsBack(check);
         StrokeFragments(check);
+        RefinedStrokeAtHorizon(check);
         StrokeModifierReentry(check);
         StrokeModifierEnvelope(check);
         BillboardAboveHorizon(check);
@@ -99,6 +100,25 @@ internal static class PerspectiveSafetyInputTests
             check($"{tool} release in forbidden space retains its already accepted safe portion", session.Document.Elements.Count == 1 &&
                 session.UndoCount == 1 && !session.IsTransactionActive && CanvasMapping.Create(session.Document).IsElementSafe(session.Document.Elements[0]));
         }
+    }
+
+    private static void RefinedStrokeAtHorizon(Action<string,bool> check)
+    {
+        var session = new EditorSession(Document());
+        var editor = new EditorController(session) { Tool = EditorTool.Freehand, SmoothFreehand = true };
+        Send(editor,OverlayPointerKind.Down,new(60,150));
+        for (int i=1; i<=24; i++)
+            Send(editor,OverlayPointerKind.Move,new(60+i*2,150+i+3*Math.Sin(i*.5)));
+        var accepted = session.Document.Elements.Single().Points.ToArray();
+        Send(editor,OverlayPointerKind.Move,new(120,198));
+        check("refinement refuses the horizon without changing accepted ink", editor.IsPointerBlocked &&
+            session.Document.Elements.Single().Points.SequenceEqual(accepted));
+        Send(editor,OverlayPointerKind.Move,new(130,180));
+        Send(editor,OverlayPointerKind.Up,new(140,182));
+        var mapping = CanvasMapping.Create(session.Document);
+        check("refinement resumes in a separate safe fragment with a single undo", session.Document.Elements.Count == 2 &&
+            session.Document.Elements[0].Points.SequenceEqual(accepted) && session.Document.Elements.All(e => mapping.IsElementSafe(e)) &&
+            session.UndoCount == 1 && session.Undo() && session.Document.Elements.Count == 0);
     }
 
     private static void StrokeModifierReentry(Action<string, bool> check)

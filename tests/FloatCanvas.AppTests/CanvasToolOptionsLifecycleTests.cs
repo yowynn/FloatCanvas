@@ -12,7 +12,7 @@ internal static class CanvasToolOptionsLifecycleTests
     private const BindingFlags Private = BindingFlags.Instance | BindingFlags.NonPublic;
 
     // Run on an isolated desktop: real production window handoffs, no injected input.
-    internal static void Run(Action<string, bool> check)
+    internal static void Run(Action<string, bool> check, bool exerciseNativeTexturePicker = false)
     {
         var app = Application.Current ?? new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
         string profile = ApplicationPaths.ProfileDirectory;
@@ -53,13 +53,19 @@ internal static class CanvasToolOptionsLifecycleTests
             check("caption close clears the shared pin and closes only the configuration", !canvas.IsVisible && !ordinary.IsVisible && !Field<bool>(session, "_toolOptionsPinned") && host.IsEditing);
             Call(session, "OpenToolOptions");
             check("common open command reopens the current canvas tool unpinned", canvas.IsVisible && !Field<bool>(session, "_toolOptionsPinned"));
+            if (exerciseNativeTexturePicker)
+            {
+                Call(session, "RefreshCanvasSettingsTarget");
+                CanvasTextureNativePickerTests.Run(session, ordinary, canvas, scratch, check);
+            }
             Call(session, "CloseToolOptions");
             check("common close command closes canvas configuration too", !canvas.IsVisible);
             Call(session, "OpenToolOptions"); Call(session, "ActivateTool", EditorTool.Canvas);
             check("reclicking current tool toggles canvas configuration closed", !canvas.IsVisible);
             Call(session, "OpenToolOptions"); Call(session, "DismissCanvasSettings", WindowDismissReason.CanvasPress);
             check("canvas press dismissal shares transient close semantics", !canvas.IsVisible && !Field<bool>(session, "_toolOptionsPinned"));
-            Call(session, "OpenToolOptions"); Call(session, "OnKey", 0x1B);
+            Call(session, "OpenToolOptions");
+            Call(session, "OnCommandInput", new OverlayKeyEvent(0x1B, OverlayModifiers.None, false));
             check("canvas escape dismisses unpinned configuration without leaving editing", !canvas.IsVisible && host.IsEditing);
             Call(session, "OpenToolOptions");
             var editor = Field<EditorController>(session, "_editor"); int history = editor.Session.UndoCount;

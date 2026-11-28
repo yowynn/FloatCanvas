@@ -56,7 +56,7 @@ internal sealed class PropertyChangeRegion : Decorator
         }
     }
 
-    private void CueChangedProperties()
+    internal void CueChangedProperties()
     {
         Reset();
         if (!IsVisible || ActualWidth <= 0) return;

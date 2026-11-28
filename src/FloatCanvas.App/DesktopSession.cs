@@ -338,7 +338,7 @@ internal sealed partial class DesktopSession : IDisposable
     private void EnsureTrayMenu(bool synchronous = false)
     {
         if (_disposed || _tray.ContextMenuStrip is not null || _trayMenuBuilding is not null) return;
-        var menu = new Forms.ContextMenuStrip { MinimumSize = new System.Drawing.Size(340, 0) };
+        var menu = new Forms.ContextMenuStrip();
         _trayMenuBuilding = menu;
         menu.Opening += (_, args) =>
         {
@@ -519,7 +519,7 @@ internal sealed partial class DesktopSession : IDisposable
         var button = new System.Windows.Controls.Button { Content = label, MinHeight = 34, Padding = new Thickness(8, 4, 8, 4), Margin = new Thickness(2, 0, 2, 0),
             BorderThickness = new Thickness(0), ToolTip = label };
         button.SetResourceReference(Control.BackgroundProperty, "CanvasButton");
-        button.Click += (_, _) => RunUiAction(action); return button;
+        button.Click += (_, _) => RunUiActionCore(action, toolSelector: IsToolSelector(button)); return button;
     }
     private System.Windows.Controls.Button ToolButton(string label, string geometry, Action action)
     {
@@ -794,8 +794,11 @@ internal sealed partial class DesktopSession : IDisposable
         var modifiers = _commandModifiers ?? OverlayHost.CurrentModifiers;
         if (SessionKeyboardRouter.IsModal) return;
         if (key == 0x1B && modifiers == OverlayModifiers.None && CancelEyedropper()) return;
-        if (HandleCanvasSampleKey(key, modifiers)) return;
+        if (key == 0x09 && modifiers == OverlayModifiers.None &&
+            (_eyedropper is not null || _canvasPlacementSession is not null))
+        { ToggleToolbarExpanded(); return; }
         var command = EditorCommandCatalog.Resolve(key, modifiers);
+        if (command?.Tool is null && HandleCanvasSampleKey(key, modifiers)) return;
         if (command is null) return;
         if (FinishKeyboardNudge(cancel: command.Id == "Interaction.Cancel") && command.Id == "Interaction.Cancel") return;
         if (command.Id == "Interaction.Cancel" &&
@@ -831,7 +834,7 @@ internal sealed partial class DesktopSession : IDisposable
         _inspector?.CompletePendingEdit();
         if (modifiers == OverlayModifiers.None && _editor.HandleCaptureKey(key)) return;
         if (_commandModifiers is not null && command.Id.StartsWith("Move.", StringComparison.Ordinal))
-        { BeginKeyboardNudge(command, new(key, modifiers)); return; }
+        { if (CanExecuteEditorCommand(command)) CancelCanvasInteractionForAction(); BeginKeyboardNudge(command, new(key, modifiers)); return; }
         ExecuteEditorCommand(command);
     }
     private void RunSafeSelectionCommand(Action command)
@@ -1049,9 +1052,10 @@ internal sealed partial class DesktopSession : IDisposable
     }
     private Task RunCommand(Func<Task> action) => RunOnUiThreadAsync(() => RunCommandCoreAsync(action));
 
-    private async Task RunCommandCoreAsync(Func<Task> action)
+    private async Task RunCommandCoreAsync(Func<Task> action, bool samplingColor = false)
     {
         if(DocumentOperationBusy) { UpdateStatus(L.Get("Desktop.Busy")); return; }
+        if (!samplingColor) CancelCanvasInteractionForAction();
         _inspector?.CompletePendingEdit();
         EndCanvasCalibration();
         _editor.Cancel();
@@ -1065,9 +1069,12 @@ internal sealed partial class DesktopSession : IDisposable
         }
         finally { SynchronizeCanvasTool(); }
     }
-    private void RunUiAction(Action action)
+    private void RunUiAction(Action action) => RunUiActionCore(action, toolSelector: false);
+
+    private void RunUiActionCore(Action action, bool toolSelector)
     {
         if (DocumentOperationBusy) { UpdateStatus(L.Get("Desktop.Busy")); return; }
+        if (!toolSelector && action != ToggleToolbarExpanded) CancelCanvasInteractionForAction();
         _inspector?.CompletePendingEdit();
         action();
     }

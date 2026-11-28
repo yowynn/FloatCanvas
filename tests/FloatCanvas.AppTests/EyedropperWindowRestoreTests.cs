@@ -29,6 +29,19 @@ internal static class EyedropperWindowRestoreTests
             foreach (bool cancel in new[] { false, true }) Completion(app, cancel, check);
             EscapeReturnsToPicker(app, check);
             RepeatedBegin(app, check);
+            using (var fixture = new Fixture(app))
+            {
+                fixture.OpenTarget(); fixture.BeginFromPicker(); Pump();
+                uint original = fixture.Target.Value;
+                fixture.Invoke("OnCommandInput", new OverlayKeyEvent(9, OverlayModifiers.None, false)); Pump();
+                check("folding the toolbar keeps the original sampler active", ReferenceEquals(Field<ColorField>(fixture.Session,"_eyedropper"),fixture.Target));
+                fixture.Invoke("ActivateTool", EditorTool.Rectangle); Pump();
+                check("switching tools discards the sampler and its suspended picker", Field<ColorField?>(fixture.Session,"_eyedropper") is null && !fixture.Target.IsPickerOpen);
+                fixture.Pointer(OverlayPointerKind.Down, OverlayMouseButton.Left);
+                fixture.Pointer(OverlayPointerKind.Up, OverlayMouseButton.Left);
+                check("the next canvas click reaches the rectangle tool and preserves the source color", fixture.Target.Value == original &&
+                    Field<EditorController>(fixture.Session,"_editor").Session.Document.Elements.Any(el => el.Kind == ElementKind.Rectangle));
+            }
             OtherColorWindow(app, check);
             NoInventedPicker(app, check);
             ModeExit(app, check);
@@ -187,7 +200,17 @@ internal static class EyedropperWindowRestoreTests
         }
         internal void Pointer(OverlayPointerKind kind, OverlayMouseButton button) => Invoke("HandleCanvasPointer",
             new OverlayPointerEvent(kind, new(Host.PrimaryMonitor.Bounds.Left + 5, Host.PrimaryMonitor.Bounds.Top + 5), button, OverlayModifiers.None));
-        internal object? Invoke(string method, params object[] arguments) => typeof(DesktopSession).GetMethod(method, Private)!.Invoke(Session, arguments);
+        internal object? Invoke(string method, params object[] arguments)
+        {
+            if (method == "BeginEyedropper")
+            {
+                // This fixture keeps overlay HWNDs hidden. The surviving toolbar owns
+                // focus, as in the non-native geometry handoff fixtures.
+                nint hwnd = new WindowInteropHelper(Toolbar).Handle;
+                SetActiveWindow(hwnd); SetFocus(hwnd);
+            }
+            return typeof(DesktopSession).GetMethod(method, Private)!.Invoke(Session, arguments);
+        }
         internal void AssertNoInput(Action<string, bool> check) => check("eyedropper fixture never acquires desktop input or shows overlay HWNDs",
             !Host.IsKeyboardIsolationActive && Host.Diagnostics.All(value => !IsWindowVisible(value.DisplayHandle) && !IsWindowVisible(value.InputHandle)));
         public void Dispose()
@@ -216,5 +239,7 @@ internal static class EyedropperWindowRestoreTests
         Dispatcher.CurrentDispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, () => frame.Continue = false);
         Dispatcher.PushFrame(frame);
     }
+    [DllImport("user32.dll")] private static extern nint SetActiveWindow(nint window);
+    [DllImport("user32.dll")] private static extern nint SetFocus(nint window);
     [DllImport("user32.dll")] private static extern bool IsWindowVisible(nint window);
 }

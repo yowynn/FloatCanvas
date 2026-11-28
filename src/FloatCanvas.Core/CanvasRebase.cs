@@ -93,6 +93,7 @@ public static class CanvasRebase
             result.Canvas.Grid.FlatTranslation = new(matrix.M13 / matrix.M33, matrix.M23 / matrix.M33);
         }
         var grid = result.Canvas.Grid;
+        if (result.Canvas.Texture is { } texture) result.Canvas.Texture = texture with { Scale = texture.Scale * scale };
         grid.Width *= scale;
         double cell = CanvasGridGeometry.ResolveCellSize(source.Canvas, source.Viewport);
         grid.FlatCellSize = (source.Canvas.Grid.FlatCellSize ?? cell) * scale;

@@ -105,7 +105,7 @@ internal static class CanvasWorkflowRegressionTests
         f.Call("ActivateTool", EditorTool.Canvas); f.Call("OpenToolOptions"); Pump();
         var content = Field<CanvasToolOptions>(f.Session, "_canvasToolOptions");
         var gallery = Field<CanvasPresetGallery>(content, "presets");
-        foreach (string id in new[] { "official.canvas-whiteboard", "official.canvas-blackboard", "official.canvas-graph", "official.canvas-dots", "official.canvas-transparent" })
+        foreach (string id in new[] { "official.canvas-whiteboard", "official.canvas-blackboard", "official.canvas-notes", "official.canvas-graph", "official.canvas-storyboard", "official.canvas-perspective", "official.canvas-transparent" })
         {
             // Select the real production tile, then let the document-to-panel refresh complete.
             var tile = gallery.OfficialTiles.Children.OfType<SelectionTileButton>().Single(t => Equals(t.Tag, id));

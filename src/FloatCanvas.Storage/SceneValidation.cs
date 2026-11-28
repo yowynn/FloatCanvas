@@ -232,6 +232,7 @@ public static class SceneValidation
     }
     private static void ValidateCanvas(SceneDocument document, bool allowMirrored = false)
     {
+        Require(document.Canvas?.Texture?.IsValid != false, "Invalid canvas background texture.");
         var canvas = document.Canvas;
         Require(canvas is not null && canvas.Projection is not null && canvas.Grid is not null, L.Get("Scene.InvalidCanvas"));
         var projection = canvas.Projection;

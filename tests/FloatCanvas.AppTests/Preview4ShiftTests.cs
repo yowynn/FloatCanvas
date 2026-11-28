@@ -42,9 +42,76 @@ internal static class Preview4ShiftTests
             check(tool+" retains one undo and redo for the mixed curve and straight gesture",session.Undo()&&session.Document.Elements.Count==0&&session.Redo()&&session.Document.Elements.Single().Points.SequenceEqual(expected));
         }
         SmoothFreehand(check);
+        PerspectiveFreehandGridCorners(check);
+        PerspectiveFreehandCurveEnvelope(check);
         FlatHighlighter(check);
         Boxes(check);Lines(check);Captures(check);ImageRegions(check);ProjectedStroke(check);Options(check);InputOrdering(check);
     }
+    private static void PerspectiveFreehandGridCorners(Action<string,bool> check)
+    {
+        // Two recorded calibrations: one formerly discarded all 51 samples' corrections;
+        // the other pulled the grid corner 6.26 screen pixels towards a desktop axis.
+        Projective2D[] projections =
+        [
+            new(.9793120631013588,-.1698523930412961,34.78516406146116,-.061594527411085793,.8860203001676222,67.9079167468044,
+                -.000034479894831068746,-.0002849492495809445,1.1420906164641913),
+            new(.8709477396732884,-.16942488776027453,105.04242207167783,-.08689043088205645,.937246603508129,62.83520659992246,
+                -.00021508710054451928,-.00015688349122967732,1.2056976816704021)
+        ];
+        foreach (var projection in projections)
+        foreach (var perturbation in new[] { default(PointD), new PointD(-2,3) })
+        {
+            var scene = new SceneDocument { Viewport = new(0,0,1920,1080) };
+            var plane = CanvasCalibration.CreateInitial(scene.Viewport);
+            plane.Enabled = true; plane.Matrix = projection;
+            plane.Quad = plane.Quad.Select(projection.TransformPoint).ToList();
+            scene.Canvas.Projection = plane;
+            var editor = new EditorController(new EditorSession(scene)) { SmoothFreehand = true };
+            editor.Style.StrokeWidth = 4;
+            var start = new PointD(650,420); var corner = new PointD(780,420); var end = new PointD(780,530);
+            Send(editor, OverlayPointerKind.Down, projection.TransformPoint(start));
+            var rawCorner = corner + perturbation;
+            foreach (var (a,b) in new[] { (start,rawCorner), (rawCorner,end) })
+                for (int n = 1; n <= 25; n++)
+                    Send(editor, OverlayPointerKind.Move, projection.TransformPoint(a + (b - a) * (n / 25d)));
+            Send(editor, OverlayPointerKind.Up, projection.TransformPoint(end));
+            var stroke = scene.Elements.Single();
+            var mapping = CanvasMapping.Create(scene).ElementToScreen(stroke);
+            var screen = stroke.Points.Select(mapping.TransformPoint).ToArray();
+            check("perspective refinement uses the projected grid intersection and keeps both endpoints",
+                screen.Length == 3 && screen[0].DistanceTo(projection.TransformPoint(start)) < 1e-7 &&
+                screen[1].DistanceTo(projection.TransformPoint(corner)) < 1e-7 &&
+                screen[2].DistanceTo(projection.TransformPoint(end)) < 1e-7);
+        }
+    }
+
+    private static void PerspectiveFreehandCurveEnvelope(Action<string,bool> check)
+    {
+        var projection = new Projective2D(1,.12,0,.075,1,0,.00016,.0005,1);
+        var scene = new SceneDocument { Viewport = new(0,0,1920,1080) };
+        scene.Canvas.Projection = CanvasCalibration.CreateInitial(scene.Viewport);
+        scene.Canvas.Projection.Enabled = true;
+        scene.Canvas.Projection.Matrix = projection;
+        scene.Canvas.Projection.Quad = scene.Canvas.Projection.Quad.Select(projection.TransformPoint).ToList();
+        var editor = new EditorController(new EditorSession(scene)) { SmoothFreehand = true };
+        editor.Style.StrokeWidth = 4;
+        // The tangent at the crest sends one cubic handle outside the input envelope.
+        var input = Enumerable.Range(0,27).Select(i =>
+            new PointD(320+i*2,400+30*Math.Sin(i*.065)+3*Math.Sin(i*.31))).ToArray();
+        Send(editor,OverlayPointerKind.Down,input[0]);
+        foreach (var point in input.Skip(1)) Send(editor,OverlayPointerKind.Move,point);
+        Send(editor,OverlayPointerKind.Up,input[^1]);
+        var stroke = scene.Elements.Single();
+        var inverse = projection.Inverse();
+        var start = inverse.TransformPoint(input[0]);
+        var samples = input.Select(p => inverse.TransformPoint(p) - start).ToArray();
+        var envelope = samples.Select(p => RectD.FromPoints(p,p)).Aggregate(RectD.Union).Inflate(1e-7);
+        check("a perspective crest keeps its fitted curve inside the input envelope and lands at the pointer",
+            stroke.Points.Count > 3 && (stroke.Points.Count != samples.Length ||
+                stroke.Points.Where((p,i) => p.DistanceTo(samples[i]) > 1e-6).Any()) && stroke.Points.All(envelope.Contains) &&
+            CanvasMapping.Create(scene).ElementToScreen(stroke).TransformPoint(stroke.Points[^1]).DistanceTo(input[^1]) < 1e-7);
+    }
+
     private static void FlatHighlighter(Action<string, bool> check)
     {
         var session = new EditorSession();

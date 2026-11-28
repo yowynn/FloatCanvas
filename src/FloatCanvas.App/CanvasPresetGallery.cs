@@ -20,12 +20,12 @@ internal sealed class CanvasPresetGallery : PresetGallery<CanvasPreset>
     { if (selectedId == id) return; selectedId = id; appliedSnapshot = appliedDefinition = null; if (stateStore is not null) { stateStore.CanvasPresetSelection = id; stateStore.MarkChanged(); } }
     protected override string Id(CanvasPreset p) => p.Id;
     protected override string Caption(CanvasPreset p) => p.Name;
-    protected override FrameworkElement Preview(CanvasPreset p) => new CanvasParameterIcon(p.Parameters);
+    protected override FrameworkElement Preview(CanvasPreset p) => new CanvasParameterIcon(p.Parameters, texturePath: library.ImagePath(p.Parameters));
     protected override string PreviewIdentity(CanvasPreset p) => JsonSerializer.Serialize(p.Parameters);
     protected override bool Modified(CanvasPreset p)
     { var actual = CanvasPresetParameters.From(current); var expected = appliedSnapshot ?? p.Parameters; return !expected.Matches(actual) || !actual.Matches(expected) || appliedDefinition is { } definition && (!definition.Matches(p.Parameters) || !p.Parameters.Matches(definition)); }
     protected override void ApplyPreset(CanvasPreset p)
-    { CanvasApplied?.Invoke(p.Parameters.Clone()); appliedSnapshot = CanvasPresetParameters.From(current); appliedDefinition = p.Parameters.Clone(); }
+    { library.RestoreTextureImage(p); CanvasApplied?.Invoke(p.Parameters.Clone()); appliedSnapshot = CanvasPresetParameters.From(current); appliedDefinition = p.Parameters.Clone(); }
     protected override void SavePreset(string name) { var saved = library.Save(name, current); Select(saved.Id); appliedSnapshot = CanvasPresetParameters.From(current); appliedDefinition = saved.Parameters.Clone(); }
     protected override void UpdatePreset(CanvasPreset p) { library.Update(p.Id, current); Select(p.Id); appliedSnapshot = CanvasPresetParameters.From(current); appliedDefinition = CanvasPresetParameters.From(current); }
     protected override void RenamePreset(CanvasPreset p, string name) => library.Rename(p.Id, name);

@@ -45,7 +45,7 @@ public sealed partial class SceneRenderer
             DrawDepthScene(canvas, document, assets, includeBackground, includeCanvasBackground, includeGrid, annotationsOnly: true);
         else
         {
-            DrawPlaneColor(canvas, document, includeCanvasBackground);
+            DrawPlaneColor(canvas, document, assets, includeCanvasBackground);
             if (includeGrid) DrawGrid(canvas, document);
             DrawRootElements(canvas, document, assets, RootCanvasKind.Main, document.Elements.Count);
         }
@@ -74,7 +74,7 @@ public sealed partial class SceneRenderer
                 includeCanvasBackground: document.Background is not { Visible: true }, includeGrid: true);
         else
         {
-            DrawPlaneColor(canvas, document, document.Background is not { Visible: true });
+            DrawPlaneColor(canvas, document, assets, document.Background is not { Visible: true });
             DrawGrid(canvas, document);
             DrawRootElements(canvas, document, assets, RootCanvasKind.Main, end);
         }
