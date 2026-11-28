@@ -16,7 +16,7 @@ public sealed partial class SceneRenderer
         var doc = SceneEvaluation.Build(selection).RenderDocument;
         var elements = doc.Elements.Where(e => e.Visible && e.Style.Opacity > 0).ToArray();
         if (elements.Length == 0) return new SymbolTraceSource(null);
-        if (TryVectorSymbol(doc, elements, out var vector))
+        if (elements.All(e => e.EraseMask is null) && TryVectorSymbol(doc, elements, out var vector))
         {
             using (vector)
             {

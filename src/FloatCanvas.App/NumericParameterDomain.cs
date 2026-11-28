@@ -7,6 +7,8 @@ internal readonly record struct NumericParameterDomain(double Minimum, double Ma
     internal static NumericParameterDomain ForTool(string key) => key switch
     {
         "StrokeWidth" => new(0, 1024, 0, 32, .1),
+        "EraserSize" => new(1, 1024, 1, 256),
+        "EraserHardness" or "EraserFlow" => new(0, 100, 0, 100),
         "HighlighterTipAngle" => new(-90, 90, -90, 90),
         "CaptureBorderWidth" => new(0, 1024, 0, 16, .1),
         "Opacity" or "HighlighterInkContrast" => new(0, 100, 0, 100),

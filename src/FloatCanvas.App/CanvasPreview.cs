@@ -71,6 +71,7 @@ internal sealed class CanvasPreviewSnapshot : IDisposable
     internal int First { get; init; } = -1;
     internal int Last { get; init; } = -1;
     internal bool BypassCache { get; init; }
+    internal bool LocalEraserActive { get; init; }
     internal bool GraphChanged { get; init; }
     internal bool PreferGpu { get; init; }
     internal TimeSpan AnimationTime { get; init; }
@@ -147,6 +148,8 @@ internal sealed class CanvasPreviewRenderer : IDisposable
     private WindowRenderInfo? previousWindows;
     private SceneDocument? viewingSource, viewingDocument;
     private CanvasViewTransform viewingTransform;
+    internal long MaskDabsRendered => renderer.MaskDabsRendered;
+    internal long MaskTileBytes => renderer.MaskTileBytes;
     internal long TextureBackgroundBuilds => renderer.TextureBackgroundBuilds;
     internal CanvasPreviewRenderer() => cache = new(renderer);
 
@@ -186,16 +189,16 @@ internal sealed class CanvasPreviewRenderer : IDisposable
             document.LayerOpacity > 0 && document.Elements.Any(Filter);
         try
         {
-            // Retain the CPU pixels outside a known edit on a flat textured canvas. Snapshot, filter,
+            // Retain CPU pixels outside a known texture or eraser edit. Snapshot, filter,
             // perspective and projection-guide frames continue through the full composition path.
-            bool localTextureEdit = document.Canvas.Texture is { Enabled:true, Opacity: > 0 } && !document.Canvas.Projection.Enabled &&
+            bool partialEdit = (document.Canvas.Texture is { Enabled:true, Opacity: > 0 } || snapshot.LocalEraserActive || previous?.LocalEraserActive == true) && !document.Canvas.Projection.Enabled &&
                 !gpuWorkload && !snapshot.Context.Calibration && snapshot.PlacementScene is null && snapshot.Backdrop is null &&
                 snapshot.ScreenDraft is null && snapshot.PresentationFrame is null && snapshot.WindowFrames is null &&
                 view.PlaneOffset == default;
-            var damage = view != CanvasViewTransform.Identity && !localTextureEdit ? null :
+            var damage = view != CanvasViewTransform.Identity && !partialEdit ? null :
                 CanvasPreviewDamage.Between(previous, snapshot, renderer, assets, presentationDamage, windowDamage);
             var pixels = targets.Render(snapshot.Outputs, snapshot.PreferGpu, gpuWorkload, surface => DrawOutput(surface, false), damage,
-                localTextureEdit ? surface => DrawOutput(surface, true) : null);
+                partialEdit ? surface => DrawOutput(surface, true) : null);
             void DrawOutput(SKSurface surface, bool partial)
             {
                 var canvas = surface.Canvas;
@@ -326,7 +329,7 @@ internal sealed class CanvasPreviewRenderer : IDisposable
             PresentationPlanIdentity = source.PresentationPlanIdentity,
             WindowFrames = source.WindowFrames, WindowOwnerContext = source.WindowOwnerContext,
             Resources = source.Resources, Outputs = source.Outputs, Revision = source.Revision, Transaction = source.Transaction,
-            First = range.First, Last = range.Last, BypassCache = source.BypassCache, GraphChanged = source.GraphChanged, PreferGpu = source.PreferGpu,
+            First = range.First, Last = range.Last, LocalEraserActive = source.LocalEraserActive, BypassCache = source.BypassCache, GraphChanged = source.GraphChanged, PreferGpu = source.PreferGpu,
             AnimationTime = source.AnimationTime, Backdrop = source.Backdrop, PlacementScene = source.PlacementScene, PlacementClip = source.PlacementClip,
             Sequence = source.Sequence, ContentRevision = source.ContentRevision, InputSequence = source.InputSequence,
             CapturedTimestamp = source.CapturedTimestamp, CaptureMilliseconds = source.CaptureMilliseconds, PixelDamage = source.PixelDamage

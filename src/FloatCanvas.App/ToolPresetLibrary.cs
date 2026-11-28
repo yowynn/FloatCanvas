@@ -336,6 +336,12 @@ internal sealed class ToolPresetLibrary
             p.Numbering = new() { Format = NumberFormat.LowerRoman };
         });
         Add("eraser", "Eraser", EditorTool.Eraser);
+        Add("eraser-trim", "EraserTrim", EditorTool.Eraser, p =>
+            p.Eraser = new(Local: true, Size: 12, Hardness: 100, Flow: 100));
+        Add("eraser-fade", "EraserFade", EditorTool.Eraser, p =>
+            p.Eraser = new(Local: true, Size: 80, Hardness: 0, Flow: 20));
+        Add("eraser-restore", "EraserRestore", EditorTool.Eraser, p =>
+            p.Eraser = new(Local: true, Restore: true, Size: 32, Hardness: 75, Flow: 100));
         Add("blur", "Blur", EditorTool.Blur);
         Add("blur-strong", "BlurStrong", EditorTool.Blur, p => p.EffectStrength = 24);
         Add("pixelate", "Pixelate", EditorTool.Pixelate);

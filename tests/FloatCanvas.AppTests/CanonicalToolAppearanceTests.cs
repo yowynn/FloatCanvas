@@ -28,7 +28,7 @@ internal static class CanonicalToolAppearanceTests
         var baselineIds = baseline.Select(node => node!["Id"]!.ToString()).ToHashSet(StringComparer.Ordinal);
         var original = current.Where(preset => baselineIds.Contains(preset.Id)).ToArray();
         check("all historical official IDs resolve to a current recipe", baselineIds.All(id => current.Any(p => p.Id == ToolPresetLibrary.ResolveOfficialId(id))));
-        check("curated catalog keeps 62 unique recipes including six presentation recipes", current.Count == 62 && current.Select(p => p.Id).Distinct().Count() == current.Count && current.Count(p => p.Parameters.Tool is EditorTool.Presentation or EditorTool.PointerPresentation) == 6);
+        check("curated catalog keeps 65 unique recipes including six presentation recipes", current.Count == 65 && current.Select(p => p.Id).Distinct().Count() == current.Count && current.Count(p => p.Parameters.Tool is EditorTool.Presentation or EditorTool.PointerPresentation) == 6);
         var redesigned = new HashSet<string> { "official.freehand", "official.freehand-fine", "official.freehand-bold", "official.freehand-dotted", "official.highlighter-yellow", "official.arrow", "official.double-arrow", "official.dashed-line", "official.rectangle", "official.rounded-rectangle", "official.rectangle-soft", "official.rectangle-filled", "official.ellipse", "official.circle-soft", "official.circle-filled", "official.triangle", "official.symbol-soft", "official.symbol-filled", "official.symbol-dashed", "official.number-outline", "official.number-compact" };
         redesigned.UnionWith(["official.emoji-thumb", "official.emoji-check"]);
         foreach (var preset in original.Where(p => !redesigned.Contains(p.Id)))

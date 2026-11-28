@@ -132,9 +132,17 @@ public sealed partial class SceneRenderer
         int saved = canvas.Save();
         try
         {
+            if (effect.EraseMask is not null) canvas.SaveLayer(ToRect(visibleBounds), null);
             canvas.ClipPath(mask, antialias: true);
             using var paint = new SKPaint { Color = SKColors.White.WithAlpha(Alpha(effect.Style.Opacity)) };
             canvas.DrawImage(sampled.Image, ToRect(sampled.Bounds), effect.Kind == ElementKind.LiveBlur ? Linear : Nearest, paint);
+            if (effect.EraseMask is not null)
+            {
+                var transform = sourceDocument is null || _renderSpace == SceneRenderSpace.PlaneContent || IsTransientScreenElement(sourceDocument, effect)
+                    ? ElementGeometry.LocalToPlane(effect) : ElementMapping(sourceDocument, effect).ElementToScreen(effect);
+                var matrix = ToMatrix(transform); canvas.Concat(in matrix);
+                ApplyEraseMask(canvas, effect, ElementGeometry.LocalBounds(effect));
+            }
         }
         finally { canvas.RestoreToCount(saved); }
     }

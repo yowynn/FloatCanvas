@@ -90,11 +90,12 @@ internal sealed partial class EditorController
     public double CaptureBorderWidth { get; set; }
     public PresentationSettings? Presentation { get; set; }
     public PresentationPointerSettings? PointerPresentation { get; set; }
+    internal EraserSettings Eraser { get; private set; } = EraserSettings.Default;
     public ToolParameters Parameters
     {
         get
         {
-            var parameters = new ToolParameters { Tool = Tool, Style = Style.Clone(), CornerRadius = CornerRadius,
+            var parameters = new ToolParameters { Tool = Tool, Eraser = Tool == EditorTool.Eraser && Eraser != EraserSettings.Default ? Eraser : null, Style = Style.Clone(), CornerRadius = CornerRadius,
         Symbol = Tool != EditorTool.Symbol && Symbol == SymbolKind.Custom ? SymbolKind.Triangle : Symbol,
         CustomSymbol = Tool == EditorTool.Symbol ? CustomSymbol : null, ConstrainAspect = Tool != EditorTool.CaptureRegion && ConstrainAspect, EffectStrength = EffectStrength, Emoji = Emoji, DefaultWidth = DefaultWidth, DefaultHeight = DefaultHeight,
         NumberStart = NumberStart, NumberStep = NumberStep, NumberTextSizeMode = NumberTextSizeMode,
@@ -113,6 +114,7 @@ internal sealed partial class EditorController
             parameters.Tool == EditorTool.Crop && !CanCropSelection ? EditorTool.Select : parameters.Tool;
         if (tool != nextTool) PlacementContextVersion++;
         Cancel(); tool = nextTool;
+        if (tool == EditorTool.Eraser) Eraser = parameters.Eraser ?? EraserSettings.Default;
         Style = parameters.Style.Clone(); CornerRadius = parameters.CornerRadius;
         NumberTextSizeMode = parameters.NumberTextSizeMode;
         Presentation = parameters.Presentation?.Clone();
@@ -233,13 +235,14 @@ internal sealed partial class EditorController
             if (nodeTransform is not null && UsesHierarchicalSelection) return (-1, -1, true);
             // Erasure changes the element list. Unknown transactions may mutate any content.
             // Both use the reference draw path rather than reuse potentially stale surfaces.
-            if (gesture is not ("draw" or "endpoint" or "corner-radius" or "move" or "rotate" or "resize")) return (-1, -1, true);
+            if (gesture is not ("local-erase" or "draw" or "endpoint" or "corner-radius" or "move" or "rotate" or "resize")) return (-1, -1, true);
             int first = int.MaxValue, last = -1;
             for (int i = 0; i < Session.Document.Elements.Count; i++)
             {
                 var id = Session.Document.Elements[i].Id;
                 bool active = gesture switch
                 {
+                    "local-erase" => maskTargets.ContainsKey(id),
                     "corner-radius" => cornerRadiusDrag?.Target.Id == id,
                     "draw" or "endpoint" => drawing?.Id == id || strokeFragmentIds.Contains(id),
                     _ => transforms.ContainsKey(id)
@@ -278,7 +281,7 @@ internal sealed partial class EditorController
         ClearPresentedScene();
         Session.Changed -= OnChanged;
         Session.ContentCommitted -= OnContentCommitted;
-        Session = session;
+        Session = session; lastMaskSession = null; lastMaskIds = [];
         viewMapping = null; viewOrigin = null; viewEpoch = null; viewPlacement = null; viewContainer = null; viewDocument = null; independentCanvasView = false;
         if (!session.Document.Canvas.Projection.Enabled) billboardMode = false;
         session.Changed += OnChanged;
@@ -302,6 +305,7 @@ internal sealed partial class EditorController
         temporaryMove = false; temporarySelectionHeld = false;
         if (notify && (_pointerOwnedSession is null || OwnsPointerTransaction)) Cancelling?.Invoke();
         resizeTextRenderer?.Dispose(); resizeTextRenderer = null;
+        maskTargets.Clear(); maskPickScene = null; maskGroupHint = false;
         resizeTextSources.Clear();
         nodeTransform = null; nodeOriginalElements.Clear(); nodeOriginalAuthoredElements.Clear(); drawingParents.Clear();
         singleResize = null;
@@ -364,6 +368,17 @@ internal sealed partial class EditorController
         pointerScreen = new(e.Position.X - CanvasOrigin.X, e.Position.Y - CanvasOrigin.Y);
         if (!IsScreenDraftContextCurrent) { Cancel(); return; }
         if (e.Button == OverlayMouseButton.Right && e.Kind == OverlayPointerKind.Down) { Cancel(); return; }
+        if (!IsBorrowingSelection && Tool == EditorTool.Eraser && Eraser.Local)
+        {
+            if (e.Kind is OverlayPointerKind.Down or OverlayPointerKind.DoubleClick && e.Button == OverlayMouseButton.Left) StartMask();
+            else if (gesture == "local-erase")
+            {
+                if (e.Kind == OverlayPointerKind.Move) AdvanceMask(pointerScreen);
+                else if (e.Kind == OverlayPointerKind.Up && e.Button == OverlayMouseButton.Left)
+                { AdvanceMask(pointerScreen); FinishMask(); }
+            }
+            return;
+        }
         if (HandleBillboardDepthInput(e)) return;
         bool screenGesture = cornerRadiusDrag is not null || HasCaptureGesture || Tool == EditorTool.CaptureRegion && gesture is null || UsesScreenCreationInput(e.Modifiers);
         PointD p;

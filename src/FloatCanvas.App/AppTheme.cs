@@ -113,6 +113,7 @@ internal static class AppTheme
     {
         SetBrush(resources, "CanvasSurface", dark ? "#24272C" : "#F8F9FB");
         SetBrush(resources, "CanvasFileBubble", dark ? "#29384B" : "#EDF3FB");
+        SetBrush(resources, "CanvasMonochromeInk", dark ? "#E5E5E5" : "#252525");
         SetBrush(resources, "CanvasText", dark ? "#E9ECF1" : "#252B36");
         SetBrush(resources, "CanvasBorder", dark ? "#3A3F48" : "#DDE2EA");
         SetBrush(resources, "CanvasSwatchBorder", dark ? "#40FFFFFF" : "#380F172A");
@@ -153,7 +154,7 @@ internal static class AppTheme
         {
             foreach (var key in resources.Keys.OfType<string>().Where(key => key.StartsWith("Canvas", StringComparison.Ordinal)).ToArray())
                 resources[key] = SystemColors.WindowBrush;
-            foreach (var key in new[] { "CanvasText", "CanvasMuted", "CanvasErrorText", "CanvasBorder", "CanvasSwatchBorder", "CanvasLcdText", "CanvasLcdBorder", "CanvasHiddenText", "CanvasHiddenBorder", "CanvasCodeText", "CanvasCloseForeground", "CanvasFileModified", "CanvasModeSelectedBorder", "CanvasModeInactive" })
+            foreach (var key in new[] { "CanvasText", "CanvasMonochromeInk", "CanvasMuted", "CanvasErrorText", "CanvasBorder", "CanvasSwatchBorder", "CanvasLcdText", "CanvasLcdBorder", "CanvasHiddenText", "CanvasHiddenBorder", "CanvasCodeText", "CanvasCloseForeground", "CanvasFileModified", "CanvasModeSelectedBorder", "CanvasModeInactive" })
                 resources[key] = SystemColors.WindowTextBrush;
             foreach (var key in new[] { "CanvasAccent", "CanvasPrimary", "CanvasPrimaryHover", "CanvasPrimaryPressed", "CanvasDanger", "CanvasDangerHover", "CanvasDangerPressed", "CanvasModeIndependent", "CanvasModeProject" })
                 resources[key] = SystemColors.HighlightBrush;

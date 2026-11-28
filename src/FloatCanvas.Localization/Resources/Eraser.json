@@ -1,0 +1,46 @@
+{
+  "Eraser.Mode": {
+    "zh": "模式",
+    "en": "Mode"
+  },
+  "Eraser.Object": {
+    "zh": "对象擦除",
+    "en": "Object"
+  },
+  "Eraser.Local": {
+    "zh": "局部擦除",
+    "en": "Local erase"
+  },
+  "Eraser.Action": {
+    "zh": "操作",
+    "en": "Action"
+  },
+  "Eraser.Erase": {
+    "zh": "擦除",
+    "en": "Erase"
+  },
+  "Eraser.Restore": {
+    "zh": "恢复",
+    "en": "Restore"
+  },
+  "Eraser.Hardness": {
+    "zh": "硬度",
+    "en": "Hardness"
+  },
+  "Eraser.Flow": {
+    "zh": "流量",
+    "en": "Flow"
+  },
+  "Eraser.EnterGroup": {
+    "zh": "请进入组或编辑组件内容，再擦除其中的图层。",
+    "en": "Enter the group or edit the component to erase its layers."
+  },
+  "Eraser.Clear": {
+    "zh": "清除擦除蒙版",
+    "en": "Clear eraser mask"
+  },
+  "Eraser.Mask": {
+    "zh": "已应用局部擦除",
+    "en": "Local eraser mask applied"
+  }
+}

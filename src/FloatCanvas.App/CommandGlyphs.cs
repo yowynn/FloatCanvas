@@ -11,6 +11,8 @@ namespace FloatCanvas.App;
 /// <summary>Command artwork shared by menus and their matching toolbar actions. No fallback glyph.</summary>
 internal static class CommandGlyphs
 {
+    // The return stroke ends at the arrow tip; both arms meet that same point.
+    internal const string RestoreArc = "M5,13 C6,13.8 7.2,14.2 8.7,14.2 C11.5,14.2 13.8,12.1 13.8,9.3 C13.8,6.5 11.5,4.5 8.7,4.5 H2 M5,1.5 L2,4.5 L5,7.5";
     internal const string HideFloatingLogo = "M1,1 L15,15 M2,8 Q8,1 14,8 Q8,15 2,8 M6,6 L10,10";
     internal const string File = "M3,1 H10 L14,5 V15 H3 Z M10,1 V5 H14 M6,8 H11 M6,11 H10";
     internal const string Project = "M4,1 H15 V12 M1,4 H12 V15 H1 Z M4,12 L6.5,8 L8.5,11 L10,7";
@@ -102,7 +104,7 @@ internal static class CommandGlyphs
     {
         EditorTool.Canvas => Canvas,
         EditorTool.Select => "M3,1 L3,15 L7,11 L10,16 L12,15 L9,10 L15,10 Z",
-        EditorTool.Eraser => "M1,10 L8,2 L15,9 L8,16 L6,16 Z M5,6 L12,13 M8,16 L16,16",
+        EditorTool.Eraser => "M1.9,8.8 L8.8,1.9 Q9.6,1.1 10.4,1.9 L14.1,5.6 Q14.9,6.4 14.1,7.2 L7,14.3 H5.4 L1.9,10.4 Q1.1,9.6 1.9,8.8 Z M5.6,5.1 L10.9,10.4 M7,14.3 H14.6",
         EditorTool.Freehand => "M2,13 L3,9 L11,1 L15,5 L7,13 Z M3,9 L7,13 M10,2 L14,6",
         EditorTool.Highlighter => "M3,11 L10,2 L14,5 L8,14 L3,14 Z M1,16 L12,16",
         EditorTool.Line => "M2,14 L14,2",

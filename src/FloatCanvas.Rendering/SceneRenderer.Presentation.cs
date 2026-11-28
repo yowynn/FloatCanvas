@@ -1,4 +1,4 @@
-﻿using FloatCanvas.Core;
+using FloatCanvas.Core;
 using SkiaSharp;
 namespace FloatCanvas.Rendering;
 
@@ -319,6 +319,7 @@ public sealed partial class SceneRenderer
         try
         {
             canvas.ClipPath(region.Clip, antialias: true);
+            if (element.EraseMask is not null) canvas.SaveLayer(ToRect(region.Bounds), null);
             if (element.Style.Opacity < 1)
             {
                 using var alpha = new SKPaint { Color = SKColors.White.WithAlpha(Alpha(element.Style.Opacity)) };
@@ -333,6 +334,12 @@ public sealed partial class SceneRenderer
                     finally { canvas.RestoreToCount(localSaved); }
                 }
                 else DrawClippedPresentationKeys(canvas, region, drawing);
+            }
+            if (element.EraseMask is not null)
+            {
+                if (element.Style.Opacity < 1) canvas.Restore();
+                var matrix = ToMatrix(region.Transform); canvas.Concat(in matrix);
+                ApplyEraseMask(canvas, element, region.Local);
             }
 
         }

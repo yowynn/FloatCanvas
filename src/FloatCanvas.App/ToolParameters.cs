@@ -3,6 +3,12 @@ using System.Text.Json.Serialization;
 
 namespace FloatCanvas.App;
 
+internal sealed record EraserSettings(bool Local = false, bool Restore = false, double Size = 32, double Hardness = 100, double Flow = 100)
+{
+    internal static readonly EraserSettings Default = new();
+    internal bool IsValid => Size is >= 1 and <= 1024 && Hardness is >= 0 and <= 100 && Flow is >= 0 and <= 100;
+}
+
 internal enum LinePathMode { Straight, Arc }
 
 /// <summary>Complete editable tool state, separate from any open document or selection.</summary>
@@ -15,6 +21,7 @@ internal sealed class ToolParameters
         set
         {
             var previousKind = AppearanceKind; tool = value;
+            if (value != EditorTool.Eraser) Eraser = null;
             if (value != EditorTool.Number) Numbering = null;
             if (value != EditorTool.Symbol) { CustomSymbol = null; if (Symbol == SymbolKind.Custom) Symbol = SymbolKind.Triangle; }
             if (value == EditorTool.Presentation) Presentation ??= new();
@@ -29,6 +36,7 @@ internal sealed class ToolParameters
     public SymbolKind Symbol { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public SymbolShape? CustomSymbol { get; set; }
     public bool ConstrainAspect { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public EraserSettings? Eraser { get; set; }
     public double EffectStrength { get; set; } = 12;
     public string Emoji { get; set; } = "😀";
     public double DefaultWidth { get; set; } = 160;
@@ -94,7 +102,7 @@ internal sealed class ToolParameters
     private bool SupportedAppearance => Style.Variant is null || (AppearanceKind is { } kind
         ? ElementAppearance.IsValidVariant(kind, Style.Variant) : Style.Variant == ElementAppearance.Default);
 
-    internal bool IsValid(bool allowUnsupportedAppearance = false) => Enum.IsDefined(Tool) && Style is { } s && Enum.IsDefined(Symbol) && Emoji is { Length: > 0 and <= 32 } &&
+    internal bool IsValid(bool allowUnsupportedAppearance = false) => Enum.IsDefined(Tool) && (Eraser is null || Tool == EditorTool.Eraser && Eraser.IsValid) && Style is { } s && Enum.IsDefined(Symbol) && Emoji is { Length: > 0 and <= 32 } &&
         NumericParameterDomain.ForTool(nameof(NumberStart)).Contains(NumberStart) && NumericParameterDomain.ForTool(nameof(NumberStep)).Contains(NumberStep) &&
         SymbolGeometry.IsValid(Symbol, CustomSymbol) && (CustomSymbol is null || Tool == EditorTool.Symbol) &&
         Enum.IsDefined(NumberTextSizeMode) && (Numbering is null || Tool == EditorTool.Number && Numbering.IsValid()) &&

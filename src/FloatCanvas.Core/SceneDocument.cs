@@ -97,6 +97,7 @@ public sealed class CanvasElement
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Name { get; set; }
     public ElementKind Kind { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public LayerEraseMask? EraseMask { get; set; }
     public PointCollection Points { get; set; } = [];
     public double Width { get; set; }
     public double Height { get; set; }
@@ -154,6 +155,9 @@ public sealed class CanvasElement
     public List<ImageEffect> Effects { get; set; } = [];
     public bool Visible { get; set; } = true;
     public bool Locked { get; set; }
+    /// <summary>Compare persisted appearance and placement before reusing preview pixels.</summary>
+    public bool ContentEquals(CanvasElement other) => SceneContent.Equal(this, other);
+
     public CanvasElement Clone(bool newId = false)
     {
         // Preserve scalar state without generating a throwaway ID/style/point list for every history or preview copy.

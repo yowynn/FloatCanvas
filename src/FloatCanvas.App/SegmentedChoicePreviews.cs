@@ -15,6 +15,10 @@ internal static class SegmentedChoicePreviews
     {
         string path = name switch
         {
+            "eraser-object" => "M4.8,1.5 H1.5 V4.8 M11.2,1.5 H14.5 V4.8 M14.5,11.2 V14.5 H11.2 M4.8,14.5 H1.5 V11.2 M5,5 H11 V11 H5 Z",
+            "eraser-local" => "M3,2 H13 Q14,2 14,3 V4.8 A3.2,3.2 0 0 0 14,11.2 V13 Q14,14 13,14 H3 Q2,14 2,13 V3 Q2,2 3,2 Z",
+            "eraser-erase" => CommandGlyphs.Tool(EditorTool.Eraser),
+            "eraser-restore" => CommandGlyphs.RestoreArc,
             "flat" or "surface" => "M2,4 L14,4 L14,14 L2,14 Z M2,9 H14 M8,4 V14",
             "perspective" => "M5,4 H11 L14,14 H2 Z M4,7.33 H12 M8,4 V14",
             "billboard" => "M3,1 H13 V12 H3 Z M8,12 V15 M5,15 H11",

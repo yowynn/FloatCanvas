@@ -207,7 +207,7 @@ internal sealed partial class LayersWindow : Wpf.Window
                     group?.Visible ?? instance?.Visible ?? element!.Visible, group?.Locked ?? instance?.Locked ?? element!.Locked,
                     graph.IsVisible(id), graph.IsLocked(id), parent is { } ancestor && graph.IsLocked(ancestor), instance is not null, definition?.Source?.IsLinked == true,
                     element?.Kind, element?.WindowSource is not null, graph.AncestorIds(id).Select(graph.FindGroup).FirstOrDefault(g => g?.Visible == false) is { } hiddenGroup ? GroupName(hiddenGroup) : null,
-                    element?.Kind == ElementKind.Symbol ? SymbolGeometry.Shape(element.Symbol, element.CustomSymbol) : null);
+                    element?.Kind == ElementKind.Symbol ? SymbolGeometry.Shape(element.Symbol, element.CustomSymbol) : null, element?.EraseMask is not null);
                 desired.Add(row);
             }
             bool same = ReferenceEquals(displayedSession, session) && visibleRows.Select(r => r.Id).SequenceEqual(desired.Select(r => r.Id));
@@ -361,6 +361,12 @@ internal sealed partial class LayersWindow : Wpf.Window
         Add("Layers.MoveTo", Folder, "", ShowMoveDialog);
         var enter = Add("Layers.EnterGroup", Folder, "Enter", () => EnterGroup(id));
         var rename = AddCommand("Layers.Rename", "M2,11 V14 H5 L13,6 L10,3 Z", "Selection.Rename", () => BeginRename(id));
+        var clearMask = Add("Eraser.Clear", CommandGlyphs.Tool(EditorTool.Eraser), "", () =>
+        {
+            var session = getSession();
+            if (!ReferenceEquals(session, displayedSession) || !CanWrite || !canMutate() || session.IsTransactionActive) return;
+            ClearSelectedEraseMasks(session);
+        });
         var convertEmoji = Add("Emoji.ConvertText", LayerTypeIcon.Geometry(ElementKind.Text), "", () => ConvertEmojiToText(id));
         var collect = Add("Layers.CollectGroup", "M2,3 H14 M4,7 H12 M6,11 H10", "", () => RunLayerCommand(s => s.CollectLegacyGroup(id)));
         var editPrefab = Add("Prefab.EditDefinition", Instance, "Enter", () => EnterGroup(id));
@@ -389,6 +395,8 @@ internal sealed partial class LayersWindow : Wpf.Window
             var row = FindNode(id); bool allowed = canMutate() && !session.IsTransactionActive && row is not null;
             foreach (var item in menu.Items.OfType<Controls.MenuItem>().Where(item => item.Tag is string)) item.IsEnabled = allowed && CanRunSelectionCommand(item.Tag as string);
             rename.IsEnabled = allowed && CanWrite && !row!.AncestorLocked;
+            clearMask.Visibility = session.SelectedElements().Any(e => session.Selection.Contains(e.Id) && e.EraseMask is not null) ? Wpf.Visibility.Visible : Wpf.Visibility.Collapsed;
+            clearMask.IsEnabled = allowed && CanWrite && session.SelectedElements().Any(e => e.EraseMask is not null && !session.IsNodeLocked(e.Id));
             bool singleEmoji = row?.Kind == ElementKind.Emoji && session.Selection.SetEquals([id]);
             convertEmoji.Visibility = singleEmoji ? Wpf.Visibility.Visible : Wpf.Visibility.Collapsed;
             convertEmoji.IsEnabled = singleEmoji && allowed && CanWrite && !row!.EffectiveLocked;
@@ -406,6 +414,17 @@ internal sealed partial class LayersWindow : Wpf.Window
         }
         return menu;
     }
+    internal static void ClearSelectedEraseMasks(EditorSession session)
+    {
+        if (session.IsReadOnly || session.IsTransactionActive) return;
+        var targets = session.SelectedElements().Where(e => session.Selection.Contains(e.Id) && e.EraseMask is not null && !session.IsNodeLocked(e.Id)).ToArray();
+        if (targets.Length == 0) return;
+        session.Execute(L.Get("Eraser.Clear"), _ =>
+        {
+            foreach (var element in targets) element.EraseMask = null;
+        });
+    }
+
     private void ConvertEmojiToText(Guid id)
     {
         var session = getSession();

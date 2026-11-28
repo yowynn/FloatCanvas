@@ -34,6 +34,7 @@ internal sealed partial class ToolOptionsPanel : UserControl
     private readonly PropertyChangeRegion linkedColorsRegion;
     private readonly StackPanel colorRows = new();
     private readonly PropertyChangeRegion highlighterAngleRegion;
+    private readonly PropertyChangeRegion eraserRegion;
     private readonly ToolPresetGallery presets;
     private readonly TextBlock status = new() { TextWrapping = TextWrapping.Wrap, FontSize = 12, Margin = new(0, 6, 0, 0) };
     private readonly TextBlock heading = new() { FontSize = 12, TextWrapping = TextWrapping.Wrap, Margin = new(0, 0, 0, 10) };
@@ -148,6 +149,17 @@ internal sealed partial class ToolOptionsPanel : UserControl
         background.ValueChanged += value => Change(p => p.Style.SecondaryColor = value);
         foreground.EyedropperRequested += () => EyedropperRequested?.Invoke(foreground);
         background.EyedropperRequested += () => EyedropperRequested?.Invoke(background);
+        Picker(parameterGrid, "EraserMode", L.Get("Eraser.Mode"), [(L.Get("Eraser.Object"), false), (L.Get("Eraser.Local"), true)],
+            (p, v) => p.Eraser = (p.Eraser ?? EraserSettings.Default) with { Local = (bool)v }, v => SegmentedChoicePreviews.Icon((bool)v ? "eraser-local" : "eraser-object"));
+        Picker(parameterGrid, "EraserAction", L.Get("Eraser.Action"), [(L.Get("Eraser.Erase"), false), (L.Get("Eraser.Restore"), true)],
+            (p, v) => p.Eraser = (p.Eraser ?? EraserSettings.Default) with { Restore = (bool)v }, v => SegmentedChoicePreviews.Icon((bool)v ? "eraser-restore" : "eraser-erase"));
+        Number(parameterGrid, "EraserSize", L.Get("ToolOptions.Size"), (p,v) => p.Eraser = (p.Eraser ?? EraserSettings.Default) with { Size = v });
+        Number(parameterGrid, "EraserHardness", L.Get("Eraser.Hardness"), (p,v) => p.Eraser = (p.Eraser ?? EraserSettings.Default) with { Hardness = v });
+        Number(parameterGrid, "EraserFlow", L.Get("Eraser.Flow"), (p,v) => p.Eraser = (p.Eraser ?? EraserSettings.Default) with { Flow = v });
+        var localBrush = new StackPanel();
+        foreach (var key in new[] { "EraserAction", "EraserSize", "EraserHardness", "EraserFlow" })
+        { parameterGrid.Children.Remove(rows[key]); localBrush.Children.Add(rows[key]); }
+        eraserRegion = new(localBrush); rows.Add("EraserRegion", eraserRegion); parameterGrid.Children.Add(eraserRegion);
         Number(parameterGrid, "StrokeWidth", L.Get("Inspector.StrokeWidth"), (p, v) =>
         {
             if (p.Tool == EditorTool.Text) p.Style.TextOutlineWidth = v;
@@ -298,7 +310,7 @@ internal sealed partial class ToolOptionsPanel : UserControl
         try
         {
             if (IsVisible && fontContextTool == controller.Tool && ReferenceEquals(fontContextSession, controller.Session))
-                PropertyChangeRegion.ChangeTogether(Synchronize, linkedColorsRegion, highlighterAngleRegion);
+                PropertyChangeRegion.ChangeTogether(Synchronize, linkedColorsRegion, highlighterAngleRegion, eraserRegion);
             else Synchronize();
         }
         finally { refreshing = false; }
@@ -366,7 +378,12 @@ internal sealed partial class ToolOptionsPanel : UserControl
             Show("Symbols", tool == EditorTool.Symbol); Show("Emoji", tool == EditorTool.Emoji); Show("EmojiLibrary", tool == EditorTool.Emoji);
             Show("EmojiFont", tool == EditorTool.Emoji);
             Show("CaptureShape", capture); Show("CaptureSource", capture); Show("CaptureBorderWidth", capture);
-            noParameters.Visibility = paint || text || boxRegion || tool is EditorTool.PointerPresentation ? Visibility.Collapsed : Visibility.Visible;
+            var eraser = p.Eraser ?? EraserSettings.Default;
+            Show("EraserMode", tool == EditorTool.Eraser); Show("EraserRegion", tool == EditorTool.Eraser);
+            foreach (var key in new[] { "EraserAction", "EraserSize", "EraserHardness", "EraserFlow" }) Show(key, tool == EditorTool.Eraser && eraser.Local);
+            SetPicker("EraserMode", eraser.Local); SetPicker("EraserAction", eraser.Restore);
+            SetNumber("EraserSize", eraser.Size); SetNumber("EraserHardness", eraser.Hardness); SetNumber("EraserFlow", eraser.Flow);
+            noParameters.Visibility = tool == EditorTool.Eraser || paint || text || boxRegion || tool is EditorTool.PointerPresentation ? Visibility.Collapsed : Visibility.Visible;
             RefreshPresentationParameters(p);
             bool colorEcho = foreground.IsNotifyingOwner || background.IsNotifyingOwner;
             if (IsApplicable("Foreground"))
@@ -465,6 +482,8 @@ internal sealed partial class ToolOptionsPanel : UserControl
             ordered.Insert(ordered.FindIndex(group => group[0] == "Colors"), strokeWidth);
             groups = ordered.ToArray();
         }
+        if (controller.Tool == EditorTool.Eraser)
+            groups = [["EraserMode"], ["EraserRegion"]];
         if (controller.Tool == EditorTool.Emoji)
             groups = [["EmojiFont"], ["Colors"], ["FontSize"], ["Emoji"], ["EmojiLibrary"]];
         if (controller.Tool == EditorTool.Presentation)
@@ -584,7 +603,7 @@ internal sealed partial class ToolOptionsPanel : UserControl
     {
         var domain = NumericParameterDomain.ForTool(key);
         var field = new NumericValueField(domain.Minimum, domain.Maximum, domain.RailMinimum, domain.RailMaximum, domain.Step, domain.Integer)
-        { Unit = key switch { "HighlighterTipAngle" => "°", "Opacity" or "HighlighterInkContrast" => "%", "NumberStart" or "NextNumber" => "#", "NumberStep" => L.Get("Numeric.Unit.Step"), _ => "px" } };
+        { Unit = key switch { "HighlighterTipAngle" => "°", "Opacity" or "HighlighterInkContrast" or "EraserHardness" or "EraserFlow" => "%", "NumberStart" or "NextNumber" => "#", "NumberStep" => L.Get("Numeric.Unit.Step"), _ => "px" } };
         if (key is "NumberStart" or "NumberStep" or "NextNumber") field.Slider.IsSnapToTickEnabled = true;
         var box = field.Input; numbers.Add(key, box); numericFields.Add(key, field); AddRow(body, key, label, field, trailingAction);
         box.LostKeyboardFocus += (_, _) => { if (!refreshing && !numericFields.Values.Any(number => number.IsInteracting)) Refresh(); };
@@ -654,17 +673,21 @@ internal sealed partial class ToolOptionsPanel : UserControl
         };
         field.InvalidInput += () => { if (!refreshing) Error(L.Get("ToolOptions.InvalidNumber")); };
     }
-    private void Picker(Panel body, string key, string label, (string Name, object Value)[] options, Action<ToolParameters, object> set)
+    private void Picker(Panel body, string key, string label, (string Name, object Value)[] options, Action<ToolParameters, object> set, Func<object, FrameworkElement>? icon = null)
     {
         var picker = new SegmentedChoice();
-        foreach (var option in options) SegmentedChoicePreviews.Add(picker, option.Name, option.Value);
+        foreach (var option in options)
+        {
+            if (icon is null) SegmentedChoicePreviews.Add(picker, option.Name, option.Value);
+            else picker.Add(option.Name, option.Value, icon(option.Value));
+        }
         AutomationProperties.SetName(picker, label);
         pickers.Add(key, picker); AddRow(body, key, label, picker);
         picker.SelectionChanged += (_, _) =>
         {
             if (refreshing || picker.SelectedValue is not { } value) return;
             Change(p => set(p, value));
-            if (key is "HighlighterTip" or "StyleVariant") Refresh();
+            if (key is "HighlighterTip" or "StyleVariant" or "EraserMode") Refresh();
         };
     }
 

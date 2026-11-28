@@ -1,4 +1,4 @@
-﻿using System.IO;
+using System.IO;
 using FloatCanvas.Core;
 using FloatCanvas.Rendering;
 using System.Windows;
@@ -26,13 +26,15 @@ internal static class ToolParameterIcon
         if(parameters.Tool==EditorTool.Emoji)return new Image {Source=EmojiArtwork.Image(parameters.Emoji,parameters.Style.EmojiFontId,
             relativeOutline:parameters.Style.EmojiOutlineWidth / parameters.Style.FontSize, outlineColor:parameters.Style.PrimaryColor),Width=size,Height=size,Stretch=Stretch.Uniform,Opacity=parameters.Style.Opacity};
         if(parameters.Tool==EditorTool.CaptureRegion)return CaptureIcon(parameters,size);
+        if(parameters.Tool==EditorTool.Eraser)
+            return parameters.Eraser is { Local: true } brush ? LocalEraserIcon(brush,size) :
+                ControlIcon(CommandGlyphs.Tool(EditorTool.Eraser),size,centerArtwork:true,inkResource:"CanvasMonochromeInk");
         if(parameters.Tool is EditorTool.Blur or EditorTool.Pixelate)return EffectIcon(parameters,size);
         if(parameters.Tool==EditorTool.Presentation)return KeyboardIcon(parameters,size);
         if(parameters.Tool==EditorTool.PointerPresentation)return PointerIcon(parameters,size);
         string? control=parameters.Tool switch
         {
             EditorTool.Select=>"M3,1 L3,15 L7,11 L10,16 L12,15 L9,10 L15,10 Z",
-            EditorTool.Eraser=>"M1,10 L8,2 L15,9 L8,16 L6,16 Z M5,6 L12,13 M8,16 L16,16",
             EditorTool.Image=>"M1,1 L15,1 L15,15 L1,15 Z M1,12 L6,7 L10,11 L13,8 L15,10 M11,4 L11.1,4",
             EditorTool.Crop=>parameters.ConstrainAspect
                 ? "M1,5 L1,1 L5,1 M11,1 L15,1 L15,5 M15,11 L15,15 L11,15 M5,15 L1,15 L1,11"
@@ -42,7 +44,7 @@ internal static class ToolParameterIcon
         };
         if(control is not null)
         {
-            var icon=ControlIcon(control,size,centerArtwork: parameters.Tool is EditorTool.Select or EditorTool.Eraser);
+            var icon=ControlIcon(control,size,centerArtwork: parameters.Tool == EditorTool.Select);
             if(parameters.Tool==EditorTool.Image)icon.Opacity=parameters.Style.Opacity;
             return icon;
         }
@@ -58,6 +60,60 @@ internal static class ToolParameterIcon
             }
         }
         return new Image {Source=source,Width=size,Height=size,Stretch=Stretch.Uniform};
+    }
+
+    private static readonly Geometry EraserStain = CreateStainGeometry();
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<EraserSettings, ImageBrush> EraserMasks = new();
+
+    private static Geometry CreateStainGeometry()
+    {
+        var geometry = Geometry.Parse("M8.5,61 C15,53 26,58.5 35.5,53 C49,49 49,34 54,24 " +
+            "C57,15 65,15 73,17 C81,19 87,15 92,24 C97,35 90,41 93,53 C98,70 87,84 76,83 " +
+            "C64,82 59,94 44,91 C31,89 24,92 15,85 C7.5,79 4.7,69 8.5,61 Z");
+        geometry.Freeze();
+        return geometry;
+    }
+
+    private static UIElement LocalEraserIcon(EraserSettings brush, double size)
+    {
+        var stage = new Canvas { Width = 100, Height = 100 };
+        var stain = new System.Windows.Shapes.Rectangle
+        {
+            Width = 100, Height = 100, Clip = EraserStain,
+            OpacityMask = EraserMasks.GetValue(brush, CreateEraserMask)
+        };
+        stain.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, "CanvasMonochromeInk");
+        stage.Children.Add(stain);
+        if (brush.Restore)
+            stage.Children.Add(ControlIcon(CommandGlyphs.RestoreArc, 44, inkResource: "CanvasMonochromeInk"));
+        return new Viewbox { Child = stage, Width = size, Height = size, Stretch = Stretch.Uniform, IsHitTestVisible = false };
+    }
+
+    // The same round-ended pass describes both operations. Only the overlaid arrow identifies restore.
+    private static ImageBrush CreateEraserMask(EraserSettings brush)
+    {
+        const int side = 96;
+        var pixels = new byte[side * side * 4];
+        double radius = .074 + .235 * brush.Size / (brush.Size + 55);
+        double falloff = Math.Max(.65 / side, radius * (1 - brush.Hardness / 100));
+        double flow = 1 - Math.Pow(1 - brush.Flow / 100, 5);
+        var start = new Point(1.10, .19);
+        var direction = new Point(.41, .69) - start;
+        for (int y = 0; y < side; y++)
+        for (int x = 0; x < side; x++)
+        {
+            var offset = new Point((x + .5) / side, (y + .5) / side) - start;
+            double along = Math.Clamp((offset * direction) / direction.LengthSquared, 0, 1);
+            double distance = (offset - along * direction).Length;
+            double t = Math.Clamp((radius - distance + .35 / side) / falloff, 0, 1);
+            double coverage = t * t * (3 - 2 * t);
+            pixels[(y * side + x) * 4 + 3] = (byte)Math.Round(255 * (1 - flow * coverage));
+        }
+        var bitmap = BitmapSource.Create(side, side, 96, 96, PixelFormats.Pbgra32, null, pixels, side * 4);
+        bitmap.Freeze();
+        var mask = new ImageBrush(bitmap) { ViewportUnits = BrushMappingMode.Absolute, Viewport = new Rect(0, 0, 100, 100) };
+        mask.Freeze();
+        return mask;
     }
 
     private static UIElement CaptureIcon(ToolParameters parameters,double size)
@@ -129,7 +185,7 @@ internal static class ToolParameterIcon
         return icon;
     }
 
-    private static UIElement ControlIcon(string path,double size,Brush? stroke=null,double thickness=1.5,bool centerArtwork=false)
+    private static UIElement ControlIcon(string path,double size,Brush? stroke=null,double thickness=1.5,bool centerArtwork=false,string inkResource="CanvasText")
     {
         var glyph=new System.Windows.Shapes.Path { Data=Geometry.Parse(path), StrokeThickness=thickness,
             StrokeStartLineCap=PenLineCap.Round, StrokeEndLineCap=PenLineCap.Round, StrokeLineJoin=PenLineJoin.Round,
@@ -139,7 +195,7 @@ internal static class ToolParameterIcon
             var bounds = glyph.Data.Bounds;
             glyph.RenderTransform = new TranslateTransform(9 - (bounds.Left + bounds.Right) / 2, 9 - (bounds.Top + bounds.Bottom) / 2);
         }
-        if(stroke is null)glyph.SetResourceReference(System.Windows.Shapes.Shape.StrokeProperty,"CanvasText");else glyph.Stroke=stroke;
+        if(stroke is null)glyph.SetResourceReference(System.Windows.Shapes.Shape.StrokeProperty,inkResource);else glyph.Stroke=stroke;
         var stage=new Canvas {Width=18,Height=18,IsHitTestVisible=false};stage.Children.Add(glyph);
         return new Viewbox {Child=stage,Width=size,Height=size,Stretch=Stretch.Uniform,IsHitTestVisible=false};
     }

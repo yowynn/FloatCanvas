@@ -75,7 +75,7 @@ internal static class OfficialPresetDesignTests
         }
         check("the ellipse standard has equal default dimensions and allows free proportions", library.OfficialFor(EditorTool.Ellipse).First().Parameters is
             { ConstrainAspect: false, DefaultWidth: 108, DefaultHeight: 108 } && library.Apply("official.circle") is { ConstrainAspect: false, DefaultWidth: 108, DefaultHeight: 108 });
-        check("tools without adjustable appearance have one useful standard each", new[] { EditorTool.Select, EditorTool.Eraser, EditorTool.Stamp }
+        check("tools without adjustable appearance have one useful standard each", new[] { EditorTool.Select, EditorTool.Stamp }
             .All(tool => library.OfficialFor(tool).Count == 1));
     }
 

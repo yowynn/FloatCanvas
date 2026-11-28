@@ -21,6 +21,7 @@ internal sealed class LayerTreeRow(LayersWindow owner, Guid id) : INotifyPropert
     public bool IsGroup { get; private set; }
     public bool IsInstance { get; private set; }
     public bool IsLinked { get; private set; }
+    public bool HasEraseMask { get; private set; }
     public bool IsLegacy { get; private set; }
     public ElementKind? Kind { get; private set; }
     public SymbolShape? Symbol { get; private set; }
@@ -38,13 +39,13 @@ internal sealed class LayerTreeRow(LayersWindow owner, Guid id) : INotifyPropert
     public event PropertyChangedEventHandler? PropertyChanged;
     internal void Update(string? sourceName, string name, Guid? parent, int depth, bool group, bool legacy,
         bool visible, bool locked, bool effectiveVisible, bool effectiveLocked, bool ancestorLocked, bool instance = false, bool linked = false,
-        ElementKind? kind = null, bool windowSource = false, string? hiddenAncestor = null, SymbolShape? symbol = null)
+        ElementKind? kind = null, bool windowSource = false, string? hiddenAncestor = null, SymbolShape? symbol = null, bool hasEraseMask = false)
     {
         object stamp = (L.Preference, Owner.IndependentPreview, Owner.CanWrite);
         if (Equals(presentationStamp, stamp) && SourceName == sourceName && Name == name && ParentId == parent && Depth == depth && IsGroup == group && IsLegacy == legacy &&
             Visible == visible && Locked == locked && EffectiveVisible == effectiveVisible && EffectiveLocked == effectiveLocked && AncestorLocked == ancestorLocked &&
-            IsInstance == instance && IsLinked == linked && Kind == kind && Symbol == symbol && IsWindowSource == windowSource && HiddenAncestor == hiddenAncestor) return;
-        presentationStamp = stamp; HiddenAncestor = hiddenAncestor;
+            IsInstance == instance && IsLinked == linked && Kind == kind && Symbol == symbol && IsWindowSource == windowSource && HasEraseMask == hasEraseMask && HiddenAncestor == hiddenAncestor) return;
+        presentationStamp = stamp; HasEraseMask = hasEraseMask; HiddenAncestor = hiddenAncestor;
         SourceName = sourceName; Name = name; ParentId = parent; Depth = depth; IsGroup = group; IsLegacy = legacy;
         Visible = visible; Locked = locked; EffectiveVisible = effectiveVisible; EffectiveLocked = effectiveLocked; AncestorLocked = ancestorLocked;
         IsInstance = instance; IsLinked = linked; Kind = kind; Symbol = symbol; IsWindowSource = windowSource;
@@ -161,7 +162,9 @@ internal sealed class LayerTreeRowPresenter : Grid
             kind.ToolTip = row.IsInstance ? L.Get(row.IsLinked ? "Prefab.Linked" : "Prefab.DefaultName") : row.IsGroup ? L.Get("Layers.DefaultGroup") :
                 row.IsWindowSource ? L.Get("WindowSource.DefaultName") : row.Kind is { } type ? InspectorWindow.ElementTypeName(type) : "";
             System.Windows.Automation.AutomationProperties.SetName(kind, kind.ToolTip?.ToString() ?? "");
-            legacy.Visibility = row.IsLegacy ? Visibility.Visible : Visibility.Hidden; legacy.ToolTip = L.Get("Layers.LegacyOrder");
+            legacy.Text = row.HasEraseMask ? "◩" : "↕";
+            legacy.Visibility = row.IsLegacy || row.HasEraseMask ? Visibility.Visible : Visibility.Hidden;
+            legacy.ToolTip = L.Get(row.HasEraseMask ? "Eraser.Mask" : "Layers.LegacyOrder");
             var eye = new Grid(); eye.Children.Add(LayersWindow.IconPath(row.Visible ? LayersWindow.Eye : LayersWindow.EyeOff));
             if (row.HiddenAncestor is not null) eye.Children.Add(new TextBlock { Text = "↳", FontSize = 9, FontWeight = FontWeights.Bold, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom });
             VisibleButton.Content = row.HiddenAncestor is null ? LayersWindow.IconPath(row.Visible ? LayersWindow.Eye : LayersWindow.EyeOff) : eye;

@@ -49,6 +49,21 @@ internal static class CanvasPreviewDamage
                     oldSources.TryGetValue(item.Id, out var oldSource) && newSources.TryGetValue(item.Id, out var newSource) && ReferenceEquals(oldSource, newSource) &&
                     oldLeaves.TryGetValue(item.Id, out var oldLeaf) && newLeaves.TryGetValue(item.Id, out var newLeaf) &&
                     oldLeaf.index == newLeaf.index && oldLeaf.leaf.ParentWorld == newLeaf.leaf.ParentWorld && prior.Visible == item.Visible && prior.Locked == item.Locked) continue;
+                // A commit can publish fresh DTOs even when the last interactive frame
+                // already contains the complete stroke. Check content and paint order before reuse.
+                if (before.LocalEraserActive && !after.LocalEraserActive && before.Transaction == after.Transaction &&
+                    ReferenceEquals(prior.EraseMask, item.EraseMask) && oldLeaves is not null && newLeaves is not null &&
+                    oldLeaves.TryGetValue(item.Id, out var priorLeaf) && newLeaves.TryGetValue(item.Id, out var nextLeaf) &&
+                    priorLeaf.index == nextLeaf.index && item.ContentEquals(prior)) continue;
+                // The editor owns layer geometry during this mask transaction. Compare with
+                // the last published snapshot so coalesced input and the first dab are both covered.
+                if (after.LocalEraserActive && before.Revision == after.Revision &&
+                    (before.Transaction == after.Transaction || !before.LocalEraserActive && before.Transaction + 1 == after.Transaction) &&
+                    item.EraseMask is { } current && current.TryGetBrushDelta(prior.EraseMask, out var brushArea))
+                {
+                    var mapping = CanvasMapping.Create(next).ElementToScreen(item).Compose(LayerEraseMask.UnitToLocal(item)).Compose(current.Strokes[^1].BrushToUnit);
+                    if (mapping.TryTransformBounds(brushArea, out var bounds)) { AddBounds(bounds); continue; }
+                }
                 Add(before.Document, prior);
             }
             Add(next, item);

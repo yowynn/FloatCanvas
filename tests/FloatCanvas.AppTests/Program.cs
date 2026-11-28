@@ -46,6 +46,8 @@ internal static class Program
             if (args.Contains("--canvas-preset-selection-only")) { CanvasWorkflowRegressionTests.PresetSelection(Assert, args.SkipWhile(a => a != "--canvas-preset-selection-only").Skip(1).FirstOrDefault()); return 0; }
             if (args.Contains("--project-preview-navigation-only")) { ProjectPreviewNavigationTests.Run(Assert, args.SkipWhile(a => a != "--project-preview-navigation-only").Skip(1).FirstOrDefault()); return 0; }
             if (args.Contains("--shortcut-desktop-only")) { ShortcutDesktopTests.Run(Assert); return 0; }
+            if (args.Contains("--local-eraser-only")) { LocalEraserTests.Run(Assert); LocalEraserTests.EdgeCases(Assert); return 0; }
+            if (args.Contains("--local-eraser-benchmark")) { LocalEraserTests.Benchmark(Assert); return 0; }
             if (args.Contains("--controller-contracts-only"))
             { CreationTools(); SelectionAndTransforms(); CancellationAndReplacement(); EraserTransactions(); return 0; }
             if (args.Contains("--canvas-feedback-only")) { CanvasFeedbackTests.Run(Assert); return 0; }
@@ -681,7 +683,7 @@ internal static class Program
             Task.Run(() => LiveEffectStampTests.RunAsync(Assert)).GetAwaiter().GetResult();
             Task.Run(() => StampPlacementRequestTests.RunAsync(Assert)).GetAwaiter().GetResult();
             EncodedPngImportTests.Run((name, condition) => Assert(name, condition));
-            CreationTools(); SelectionAndTransforms(); CancellationAndReplacement(); EraserTransactions();
+            CreationTools(); SelectionAndTransforms(); CancellationAndReplacement(); EraserTransactions(); LocalEraserTests.Run(Assert); LocalEraserTests.EdgeCases(Assert);
             ImageToolEligibilityTests.Run(Assert); ImageEffectsAndCrop(); DocumentRegions(); TextDoubleClick(); RasterPreviewRanges();
             PointerNoOpTests.Run((name, condition) => Assert(name, condition));
             InspectorTests.Run((name, condition) => Assert(name, condition));

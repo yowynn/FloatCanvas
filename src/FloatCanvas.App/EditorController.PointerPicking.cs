@@ -22,7 +22,7 @@ internal sealed partial class EditorController
 
     private bool PointerNeedsPicking(OverlayPointerEvent e)
     {
-        if (Tool == EditorTool.Canvas) return false;
+        if (Tool == EditorTool.Canvas || Tool == EditorTool.Eraser && Eraser.Local && !IsBorrowingSelection) return false;
         if (e.Kind is OverlayPointerKind.Down or OverlayPointerKind.DoubleClick) return true;
         if (gesture == "erase") return e.Kind is OverlayPointerKind.Move or OverlayPointerKind.Up;
         if (gesture == "move" && shiftDeselectOnClick) return e.Kind == OverlayPointerKind.Up;

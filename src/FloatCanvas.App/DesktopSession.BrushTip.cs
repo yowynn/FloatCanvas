@@ -14,8 +14,9 @@ internal sealed partial class DesktopSession
     private BrushTip? CurrentBrushTip()
     {
         var tool = _editor.InteractionTool;
-        if (tool is not (EditorTool.Freehand or EditorTool.Highlighter) || !_host.IsEditing || !_host.IsVisible ||
-            !_hasEditableCanvasOccurrence || _editor.CanvasContentHidden || _editor.HasPointerGesture ||
+        bool eraser = tool == EditorTool.Eraser && _editor.Eraser.Local;
+        if (!eraser && tool is not (EditorTool.Freehand or EditorTool.Highlighter) || !_host.IsEditing || !_host.IsVisible ||
+            !_hasEditableCanvasOccurrence || _editor.CanvasContentHidden || !eraser && _editor.HasPointerGesture ||
             _canvasNavigationSpaceHeld || _canvasCalibration.IsActive || _inlineText is not null || _eyedropper is not null ||
             _cleanCaptureDepth != 0 || DocumentOperationBusy || _host.IsReceivingDrop ||
             _projectionHoverPoint is not { } pointer || _projectionHoverSession != _host.EditingSessionVersion ||
@@ -29,7 +30,8 @@ internal sealed partial class DesktopSession
 
         var mapping = _editor.CurrentCanvasMapping;
         Projective2D placement;
-        if (_editor.BillboardMode)
+        if (eraser) placement = Projective2D.FromAffine(Affine2D.Translation(point.X, point.Y));
+        else if (_editor.BillboardMode)
         {
             var scale = _editor.UsesScreenBillboardCreation ? 1 : _editor.ActiveBillboardDepthLine?.Scale;
             if (scale is not { } depthScale) return null;
@@ -48,6 +50,7 @@ internal sealed partial class DesktopSession
             style = style.Clone();
             style.StrokeWidth = 16;
         }
+        if (eraser) style = new ElementStyle { StrokeWidth = _editor.Eraser.Size };
         if (style.StrokeWidth <= 0 || style.Opacity <= 0 || style.Foreground >> 24 == 0) return null;
         double radius = style.StrokeWidth / 2;
         var extent = kind == ElementKind.Highlighter && style.HighlighterTip == HighlighterTip.Flat
@@ -79,6 +82,15 @@ internal sealed partial class DesktopSession
         try
         {
             canvas.ClipRect(new((float)viewport.Left, (float)viewport.Top, (float)viewport.Right, (float)viewport.Bottom));
+            if (_editor.InteractionTool == EditorTool.Eraser)
+            {
+                var center = tip.Placement.TransformPoint(default);
+                using var ring = new SKPaint { IsAntialias = true, Style = SKPaintStyle.Stroke, Color = SKColors.Black.WithAlpha(180), StrokeWidth = 3 };
+                canvas.DrawCircle((float)center.X, (float)center.Y, (float)tip.Style.StrokeWidth / 2, ring);
+                ring.Color = SKColors.White; ring.StrokeWidth = 1;
+                canvas.DrawCircle((float)center.X, (float)center.Y, (float)tip.Style.StrokeWidth / 2, ring);
+                return;
+            }
             SceneRenderer.DrawStrokeTip(canvas, tip.Kind, tip.Style, tip.Placement, _editor.CanvasDisplayOpacity);
         }
         finally { canvas.RestoreToCount(saved); }

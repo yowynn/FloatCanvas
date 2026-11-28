@@ -16,6 +16,7 @@ internal static class ToolParameterIconTests
         AppTheme.Apply("light");
         PointerIconGeometryTests.Run(check);
         PatternedToolIconTests.Run(check);
+        CheckEraserIcons(check);
         foreach (var tool in new[] { EditorTool.Select, EditorTool.Eraser, EditorTool.PointerPresentation })
         {
             var bounds = InkBounds(Rasterize(ToolParameterIcon.Create(new ToolParameters { Tool = tool }, 96), 96));
@@ -392,6 +393,73 @@ internal static class ToolParameterIconTests
     }
 
     private static Imaging.BitmapSource Bitmap(ToolParameters parameters)=>(Imaging.BitmapSource)((Controls.Image)ToolParameterIcon.Create(parameters)).Source;
+    private static void CheckEraserIcons(Action<string,bool> check)
+    {
+        var library = new ToolPresetLibrary(Path.Combine(ApplicationPaths.ProfileDirectory,"eraser-icon-test.json"));
+        var presets = library.OfficialFor(EditorTool.Eraser);
+        foreach (var theme in new[] { "dark", "light" })
+        {
+            AppTheme.Apply(theme);
+            string[] choices = ["eraser-object", "eraser-local", "eraser-erase", "eraser-restore"];
+            check(theme + " eraser mode and action tabs have distinct silhouettes", choices.Select(key =>
+                Hash(Rasterize(SegmentedChoicePreviews.Icon(key),18))).Distinct().Count()==4);
+            foreach (int size in new[] {16,24})
+            {
+                var pixels = presets.Select(p=>Rasterize(ToolParameterIcon.Create(p.Parameters,size),size)).ToArray();
+                check(theme + " eraser previews are distinct and legible at " + size,
+                    pixels.Select(Hash).Distinct().Count()==4 && pixels.All(p=>InkBounds(p).Width >= size*.60));
+                bool monochrome = true;
+                foreach (var preview in pixels)
+                {
+                    var rgba = new byte[size*size*4];
+                    preview.CopyPixels(rgba,size*4,0);
+                    for (int i=0;i<rgba.Length;i+=4)
+                        monochrome &= rgba[i]==rgba[i+1] && rgba[i+1]==rgba[i+2];
+                }
+                check(theme + " eraser previews use neutral ink at " + size, monochrome);
+                var ordinary = presets.Single(p=>p.Parameters.Eraser is {Restore:true}).Parameters.Clone();
+                ordinary.Eraser = ordinary.Eraser! with { Restore=false };
+                var erase = new byte[size*size*4]; var restore = new byte[erase.Length];
+                Rasterize(ToolParameterIcon.Create(ordinary,size),size).CopyPixels(erase,size*4,0);
+                pixels[^1].CopyPixels(restore,size*4,0);
+                int added = 0; bool sameStain = true;
+                for (int y=0;y<size;y++)
+                for (int x=0;x<size;x++)
+                {
+                    int alpha=(y*size+x)*4+3;
+                    if (erase[alpha]==restore[alpha]) continue;
+                    sameStain &= x<size*.45 && y<size*.45 && erase[alpha]==0 && restore[alpha]>0;
+                    added++;
+                }
+                check(theme + " restore adds only the arrow in the clear corner at " + size, sameStain && added>=6);
+            }
+            foreach (bool restore in new[]{false,true})
+            {
+                var basis = new EraserSettings(Local:true,Restore:restore,Size:32,Hardness:60,Flow:50);
+                var variants = new[]{basis,basis with {Size=100},basis with {Hardness=100},basis with {Flow=10}};
+                check("eraser preview reflects every brush control for " + theme + " restore=" + restore,
+                    variants.Select(v => Hash(Rasterize(ToolParameterIcon.Create(new() {Tool=EditorTool.Eraser,Eraser=v},24),24))).Distinct().Count()==4);
+            }
+            if (Environment.GetEnvironmentVariable("FLOATCANVAS_TOOL_ICON_PREVIEW_DIR") is not { Length: > 0 } output) continue;
+            Directory.CreateDirectory(output);
+            var row = new Controls.StackPanel { Orientation=Controls.Orientation.Horizontal };
+            row.SetResourceReference(Controls.Panel.BackgroundProperty,"CanvasSurface");
+            void Add(Wpf.UIElement icon)
+            {
+                row.Children.Add(new Controls.Border { Width=34,Height=36,HorizontalAlignment=Wpf.HorizontalAlignment.Center,
+                    VerticalAlignment=Wpf.VerticalAlignment.Center,Child=icon });
+            }
+            foreach (var choice in choices) Add(SegmentedChoicePreviews.Icon(choice));
+            foreach (int size in new[]{16,24}) foreach (var p in presets) Add(ToolParameterIcon.Create(p.Parameters,size));
+            var bounds = new Wpf.Size(row.Children.Count*34,36);
+            row.Measure(bounds); row.Arrange(new Wpf.Rect(bounds)); row.UpdateLayout();
+            var bitmap = new Imaging.RenderTargetBitmap((int)bounds.Width,(int)bounds.Height,96,96,Media.PixelFormats.Pbgra32);
+            bitmap.Render(row);
+            var encoder = new Imaging.PngBitmapEncoder(); encoder.Frames.Add(Imaging.BitmapFrame.Create(bitmap));
+            using var file = File.Create(Path.Combine(output,"eraser-"+theme+".png")); encoder.Save(file);
+        }
+    }
+
     private static Imaging.BitmapSource Rasterize(Wpf.UIElement image,int size)
     {
         if(image is Wpf.FrameworkElement element)AppTheme.UsePopupPalette(element);

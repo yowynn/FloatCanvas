@@ -352,7 +352,7 @@ public sealed partial class EditorSession
             size += graph.Groups.Sum(group => 128L + group.Name.Length * 2L + (group.ChildOrder?.Count ?? 0) * 16L) +
                 graph.Instances.Sum(instance => 160L + instance.Name.Length * 2L) + (graph.RootOrder?.Count ?? 0) * 16L;
             foreach (var e in graph.Elements)
-                size += 512 + (e.Points.Count + (long)(e.ImageFrame?.Count ?? 0)) * 16L + e.Text.Length * 2L + (e.Name?.Length ?? 0) * 2L + e.Style.FontFamily.Length * 2L + (e.AssetId?.Length ?? 0) * 2L + e.Effects.Count * 96L +
+                size += 512 + (e.EraseMask is { } mask ? 192L * mask.Strokes.Count + 32L * mask.PointCount : 0) + (e.Points.Count + (long)(e.ImageFrame?.Count ?? 0)) * 16L + e.Text.Length * 2L + (e.Name?.Length ?? 0) * 2L + e.Style.FontFamily.Length * 2L + (e.AssetId?.Length ?? 0) * 2L + e.Effects.Count * 96L +
                     e.Style.AdditionalColors.Sum(pair => 64L + pair.Key.Length * 2L) + (e.Presentation is null ? 0 : 512L) + WindowSourceLimits.EstimateBytes(e.WindowSource);
         }
         if (document.Background is { } background) size += 512 + (background.Points.Count + (long)(background.ImageFrame?.Count ?? 0)) * 16L + (background.AssetId?.Length ?? 0) * 2L +

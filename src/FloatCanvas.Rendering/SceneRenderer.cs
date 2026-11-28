@@ -223,6 +223,18 @@ public sealed partial class SceneRenderer : IDisposable
 
     private void DrawLocalElement(SKCanvas canvas, CanvasElement element, AssetLibrary assets, bool knownHardClip = false)
     {
+        if (element.EraseMask is not null)
+        {
+            var bounds = DrawLocalBounds(element);
+            int saved = canvas.SaveLayer(ToRect(bounds), null);
+            try
+            {
+                DrawLocalElementCore(canvas, element, assets, true);
+                ApplyEraseMask(canvas, element, bounds);
+            }
+            finally { canvas.RestoreToCount(saved); }
+            return;
+        }
         double opacity = Math.Clamp(element.Style.Opacity, 0, 1);
         // Folding opacity into one primitive keeps self-intersections as one draw. Compound
         // objects still need a compositing unit so fill, outline and heads do not darken each other.
@@ -697,6 +709,8 @@ public sealed partial class SceneRenderer : IDisposable
         ReleaseElementOpacitySurface();
         presentationPlan?.Dispose(); presentationPlan = null; presentationState = null;
         windowPlan = null; windowState = null;
+        foreach (var tile in maskTiles.Values) tile.Surface?.Dispose();
+        maskTiles.Clear();
         _paint.Dispose(); _text.Dispose();
     }
 
