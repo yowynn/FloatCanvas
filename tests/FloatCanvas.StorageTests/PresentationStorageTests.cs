@@ -78,7 +78,12 @@ internal static class PresentationStorageTests
                 await Edit(emptyLayout,"scene.json",n=>Settings(n)["KeyboardLayout"]!["Keys"]=new JsonArray());
                 bool currentEmptyRejected=false;
                 try { await store.LoadAsync(emptyLayout); } catch (InvalidDataException) { currentEmptyRejected=true; }
-                check(currentEmptyRejected,"v21 rejects a zero-key layout");
+                check(currentEmptyRejected,"the current format rejects a zero-key layout");
+                await Edit(emptyLayout,"manifest.json",n=>n["Version"]=21);
+                await Edit(emptyLayout,"scene.json",n=>n["Version"]=21);
+                bool v21EmptyRejected=false;
+                try { await store.LoadAsync(emptyLayout); } catch (InvalidDataException) { v21EmptyRejected=true; }
+                check(v21EmptyRejected,"a v21 zero-key layout remains invalid after the v22 format bump");
                 await Edit(emptyLayout,"manifest.json",n=>n["Version"]=20);
                 await Edit(emptyLayout,"scene.json",n=>{n["Version"]=20;LegacyFixtureSchema.UseForegroundBackground(n);});
                 check((await store.LoadAsync(emptyLayout)).Document.Definitions[0].Graph.Elements[0].Presentation!.KeyboardLayout is null,

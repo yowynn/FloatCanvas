@@ -38,7 +38,8 @@ internal static class CanvasIndependentUiTests
                 check(locale + " perspective grid edit changes only independent spacing", canvas.Grid.PlaneCellSize == 33.125 && canvas.Projection.Matrix == matrix);
                 var hiddenColumns = Field<NumericValueField>(window, "columns"); hiddenColumns.Input.Text = "19"; Enter(hiddenColumns.Input);
                 check(locale + " hidden legacy count controls cannot publish geometry edits", counts == 0 && canvas.Projection.Matrix == matrix);
-                check(locale + " target aspect presets are confined to rectification", !Descendants(window).OfType<ComboBox>().Any());
+                check(locale + " target aspect presets are confined to rectification", !Descendants(window).OfType<ComboBox>()
+                    .SelectMany(combo => combo.Items.Cast<object>()).Any(item => item is CanvasAspectPreset or ComboBoxItem { Tag: CanvasAspectPreset }));
                 var originX = Field<NumericValueField>(window, "gridOriginX"); originX.Input.Text = "123.75"; Enter(originX.Input);
                 check(locale + " independent grid origin is editable", canvas.Grid.PlaneOrigin!.Value.X == 123.75);
                 if (evidenceDirectory is not null)

@@ -38,7 +38,7 @@
 | 鼠标演示 | 标准鼠标演示 / Standard mouse demo、点击提示 / Click effects、拖动示意 / Drag demo | 标准预设显示 30% 不透明度的黄光圈和点击环；点击提示使用半径 30 px、时长 600 ms 的点击环；拖动示意显示黄光圈与 3 px 蓝色轨迹，轨迹在 600 ms 内淡出。左、右、中键点击环分别用色板黄、蓝、紫。 |
 | 画布 | 透明画布 / Transparent canvas、讲解白板 / Presentation whiteboard、课堂黑板 / Classroom chalkboard、手写笔记 / Ruled notebook、方格制图 / Diagram grid、镜头分镜 / Storyboard、透视搭景 / Perspective layout | 依次用于屏幕标注、白板讲解、暗底板书、48 px 行距的笔记、48 px 可隐藏蓝色网格、150% 的分镜纸，以及在原画面上校准近宽远窄的透明地面。 |
 
-符号形状选择器继续使用 `Symbol.*` 双语资源，四项预设与其余普通工具内容使用 `Recipe.*` 双语资源，画布沿用 `CanvasPreset.*`。工具显示名称与官方配方名称分离，今后调整配方名不会改动工具条显示名。
+符号形状选择器继续使用 `Symbol.*` 双语资源，五项符号预设与其余普通工具内容使用 `Recipe.*` 双语资源，画布沿用 `CanvasPreset.*`。工具显示名称与官方配方名称分离，今后调整配方名不会改动工具条显示名。
 
 ## 画布与可选参数的启用规则
 

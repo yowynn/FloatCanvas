@@ -189,7 +189,8 @@ public static class SceneValidation
         var t = element.Transform;
         Require(Point(element.BillboardAnchor) && double.IsFinite(element.BillboardHeight), L.Get("Scene.InvalidElementTransform"));
         Require(Finite(t.M11, t.M12, t.M21, t.M22, t.OffsetX, t.OffsetY) && t.TryInverse(out _), L.Get("Scene.InvalidElementTransform"));
-        Require(element.Points is not null && element.Points.Count <= SceneLimits.MaximumPathPoints && element.Points.All(Point), L.Get("Scene.InvalidElementPath"));
+        Require(element.Points is not null && element.Points.Count <= SceneLimits.MaximumPathPoints && element.Points.All(Point) &&
+            element.EraseMask?.IsValid() != false, L.Get("Scene.InvalidElementPath"));
         Require(element.Style is not null && element.Text is not null && element.Text.Length <= 2_000_000, L.Get("Scene.InvalidElementContent"));
         if (element.Kind == ElementKind.Emoji) Require(EmojiCatalog.TryFind(element.Text, out _), L.Get("Emoji.Invalid"));
         var s = element.Style!;

@@ -184,7 +184,7 @@ public sealed partial class SceneDocument : SceneNodeGraph
 {
     private SceneResourceIdentity resourceIdentity = new(Guid.NewGuid());
     // File format numbers are assigned at product release, never per feature or commit.
-    public const int CurrentVersion = 21;
+    public const int CurrentVersion = 22;
     public int Version { get; set; } = CurrentVersion;
     public Guid ResourceId { get => resourceIdentity.Id; set => resourceIdentity = new(value); }
     public List<PrefabDefinition> Definitions { get; set; } = [];

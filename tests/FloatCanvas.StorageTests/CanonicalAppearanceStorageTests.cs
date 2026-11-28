@@ -117,10 +117,42 @@ internal static class CanonicalAppearanceStorageTests
         await recovery.SaveAsync(state, assets);
         check(JsonSerializer.Serialize((await recovery.LoadAsync())!.State) == JsonSerializer.Serialize(state),
             "canonical appearance survives live/capture/recoverable definition-draft graphs with independent extra colors");
+        await VerifyV21Packages(root, source, state, package, check);
         await VerifyPreviousColorFormat(root, source, state, package, check);
         await VerifyTextStyles(root, check);
         Console.WriteLine("Canonical appearance storage artifacts: " + root);
     }
+    private static async Task VerifyV21Packages(string root, SceneDocument scene, WorkspaceState state,
+        PrefabPackage prefab, Action<bool, string> check)
+    {
+        var project = JsonSerializer.SerializeToNode(scene)!.AsObject();
+        project["Version"] = 21;
+        string path = Path.Combine(root, "published-v21.floatcanvas");
+        await Write(path, "project", "scene.json", project, 21);
+        var before = await File.ReadAllBytesAsync(path);
+        var loaded = await new ProjectStore().LoadAsync(path);
+        var afterOpen = await File.ReadAllBytesAsync(path);
+        check(JsonSerializer.Serialize(loaded.Document) == JsonSerializer.Serialize(scene) &&
+            before.AsSpan().SequenceEqual(afterOpen), "opening a v21 project upgrades only its in-memory format");
+
+        var package = JsonSerializer.SerializeToNode(prefab)!.AsObject();
+        package["Version"] = 21;
+        string prefabPath = Path.Combine(root, "published-v21.floatprefab");
+        await Write(prefabPath, "prefab", "prefab.json", package, 21);
+        check(JsonSerializer.Serialize((await new PrefabStore().LoadAsync(prefabPath)).Package) == JsonSerializer.Serialize(prefab),
+            "v21 prefabs preserve definitions and placement on upgrade");
+
+        var workspace = JsonSerializer.SerializeToNode(state)!.AsObject();
+        workspace["LiveDocument"]!["Version"] = 21;
+        workspace["CaptureDocument"]!["Version"] = 21;
+        workspace["PendingPrefabEdit"]!["DraftDocument"]!["Version"] = 21;
+        var recovery = new RecoveryStore(Path.Combine(root, "v21-recovery"));
+        Directory.CreateDirectory(Path.GetDirectoryName(recovery.CurrentPath)!);
+        await Write(recovery.CurrentPath, "recovery", "workspace.json", workspace, 21);
+        check(JsonSerializer.Serialize((await recovery.LoadAsync())!.State) == JsonSerializer.Serialize(state),
+            "v21 recovery upgrades live, capture and pending prefab draft together");
+    }
+
     private static async Task VerifyPreviousColorFormat(string root, SceneDocument scene, WorkspaceState state,
         PrefabPackage prefab, Action<bool, string> check)
     {
@@ -169,7 +201,7 @@ internal static class CanonicalAppearanceStorageTests
             "clipboard writes the current schema on its first round trip");
         var badge = read.Document.Definitions[0].Graph.Elements[0];
         badge.Style.SecondaryColor = 0x7F33AA66;
-        string saved = Path.Combine(root, "edited-v21.floatcanvas");
+        string saved = Path.Combine(root, "edited-current.floatcanvas");
         await store.SaveAsync(saved, read.Document, read.Assets);
         check((await store.LoadAsync(saved)).Document.Definitions[0].Graph.Elements[0].Style.SecondaryColor == 0x7F33AA66,
             "editing and reopening a migrated ring retains its newly chosen translucent fill");
@@ -228,7 +260,7 @@ internal static class CanonicalAppearanceStorageTests
         await Write(wrongColors, "project", "scene.json", legacyInCurrentEnvelope, SceneDocument.CurrentVersion);
         bool legacyColorsRejected = false;
         try { await projects.LoadAsync(wrongColors); } catch (InvalidDataException) { legacyColorsRejected = true; }
-        check(legacyColorsRejected, "v21 requires canonical color fields even if all elements carry published v20 names");
+        check(legacyColorsRejected, "the current format requires canonical color fields even if all elements carry published v20 names");
         var oldEmoji = released.DeepClone().AsObject();
         var oldElements = oldEmoji["Elements"]!.AsArray();
         foreach (var item in oldElements) item!["Style"]!["FontFamily"] = "Segoe UI Emoji";
@@ -289,7 +321,7 @@ internal static class CanonicalAppearanceStorageTests
         bool invalidEmoji=false;
         try { await projects.SaveAsync(newPath,emojiRoundtrip,new()); } catch (InvalidDataException) { invalidEmoji=true; }
         check(invalidEmoji && (await projects.LoadAsync(newPath)).Document.Elements[0].Text=="👩🏽‍🎨","an invalid emoji cannot replace the saved project");
-        foreach (int version in new[] { 4, 5, 7, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 22 })
+        foreach (int version in new[] { 4, 5, 7, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, SceneDocument.CurrentVersion + 1 })
         {
             released["Version"] = version;
             string draft = Path.Combine(root, "unsupported-" + version + ".floatcanvas");

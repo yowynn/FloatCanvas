@@ -21,8 +21,12 @@ internal static class Preview4CanvasTests
         foreach (var preset in library.Official)
         {
             var result = library.Apply(preset.Id, new() { Projection = custom }, viewport, viewport);
-            check(preset.Id + " resets the disabled perspective plane to the default screen geometry", !result.Projection.Enabled &&
-                result.Projection.Quad.SequenceEqual(initial.Quad) && result.Projection.Matrix == Projective2D.Identity);
+            if (preset.Id == "official.canvas-perspective")
+                check("perspective stage applies its own enabled perspective ground", result.Projection.Enabled &&
+                    result.Projection.Matrix != Projective2D.Identity && !result.Projection.Quad.SequenceEqual(custom.Quad));
+            else
+                check(preset.Id + " resets the disabled perspective plane to the default screen geometry", !result.Projection.Enabled &&
+                    result.Projection.Quad.SequenceEqual(initial.Quad) && result.Projection.Matrix == Projective2D.Identity);
         }
         _ = Application.Current ?? new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
         AppTheme.Apply("light");

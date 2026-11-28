@@ -22,6 +22,16 @@ internal static class PrefabStorageTests
         await prefabStore.SaveAsync(prefabPath, package, assets); var loaded = await prefabStore.LoadAsync(prefabPath);
         check(package.ResourceIdentityPersistent && packageSnapshot.ResourceIdentityPersistent && loaded.Package.ResourceIdentityPersistent &&
             JsonSerializer.Serialize(loaded.Package) == original && loaded.Assets.Resources.Select(resource => resource.Id).SequenceEqual([imageId]), "prefab package roundtrip preserves shared closure, source flags, bytes and stable accepted identity");
+        var masked = package.Clone();
+        var maskedLayer = masked.Definitions.Single(d => d.Id == definition.Id).Graph.Elements.Single();
+        maskedLayer.EraseMask = new LayerEraseMask([new EraseMaskStroke(Projective2D.Identity, 12, .7, .5, false, [new(2, 3)])]);
+        string maskPath = Path.Combine(root, "masked.floatprefab");
+        await prefabStore.SaveAsync(maskPath, masked, assets);
+        maskedLayer.EraseMask = new LayerEraseMask([]);
+        bool rejectedMask = false;
+        try { await prefabStore.SaveAsync(maskPath, masked, assets); } catch (InvalidDataException) { rejectedMask = true; }
+        var retainedMask = (await prefabStore.LoadAsync(maskPath)).Package.Definitions.Single(d => d.Id == definition.Id).Graph.Elements.Single().EraseMask;
+        check(rejectedMask && retainedMask?.Strokes.Count == 1, "prefab saves preserve valid eraser masks and reject empty stroke lists before replacing a file");
         using (var zip = ZipFile.OpenRead(prefabPath))
         {
             var manifest = await Read(zip, "manifest.json");

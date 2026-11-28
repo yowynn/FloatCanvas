@@ -9,8 +9,8 @@ namespace FloatCanvas.Storage;
 /// <summary>Upgrades a source-validated, owned document without recalibrating its content.</summary>
 internal static class SceneFormatMigration
 {
-    internal static bool Supports(int version) => version == SceneDocument.CurrentVersion || version is 1 or 2 or 3 or 6 or 8 or 19 or 20;
-    internal static bool SupportsPrefab(int version) => version == SceneDocument.CurrentVersion || version is 19 or 20;
+    internal static bool Supports(int version) => version == SceneDocument.CurrentVersion || version is 1 or 2 or 3 or 6 or 8 or 19 or 20 or 21;
+    internal static bool SupportsPrefab(int version) => version == SceneDocument.CurrentVersion || version is 19 or 20 or 21;
 
     // Install the converter only on an old input payload. The serializer traverses every
     // element, including nested definitions, preview backgrounds and recovery drafts.
@@ -23,7 +23,7 @@ internal static class SceneFormatMigration
             options.Converters.Insert(0, new HistoricalElementReader(version, currentOptions));
         }
         var value = json.Deserialize<T>(options) ?? throw new InvalidDataException(L.Get("Project.EmptyContent"));
-        if (version < SceneDocument.CurrentVersion) NormalizePresentationLayouts(value);
+        if (version <= 20) NormalizePresentationLayouts(value);
         return value;
     }
 

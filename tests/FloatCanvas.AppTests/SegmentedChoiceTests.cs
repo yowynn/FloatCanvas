@@ -131,7 +131,7 @@ internal static class SegmentedChoiceTests
         };
         SegmentedChoicePreviews.UpdateColorStyle(choices[1].Choice, EditorTool.Ellipse);
         var numberStyles = new SegmentedChoice(); SegmentedChoicePreviews.AddVariants(numberStyles, ElementKind.Number);
-        choices.Add((L.Get("Tool.Number"), numberStyles));
+        choices.Add((ToolDisplayName.Get(EditorTool.Number), numberStyles));
         Add("Inspector.StrokePattern", Enum.GetValues<StrokePattern>().Select(value => (L.Get("Inspector.Pattern" + value), (object)value)));
         Add("Inspector.EndArrow", Enum.GetValues<ArrowHeadStyle>().Select(value => (L.Get(value switch { ArrowHeadStyle.FilledTriangle => "Inspector.ArrowFilledTriangle", ArrowHeadStyle.Open => "Inspector.ArrowOpen", ArrowHeadStyle.Diamond => "Inspector.ArrowDiamond", _ => "Inspector.ArrowNone" }), (object)value)));
         Add("Snapshot.Shape", Enum.GetValues<CaptureShape>().Select(value => (L.Get("Snapshot.Shape." + value), (object)value)));

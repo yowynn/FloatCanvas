@@ -5,6 +5,65 @@ Major user-facing changes, with explicit language and category markers. See the 
 
 ## [Unreleased]
 
+## [0.4.3] - 2026-11-28
+
+<!-- floatcanvas-notes:1 -->
+### 简体中文
+<!-- lang:zh-CN -->
+
+#### 新功能
+<!-- category:feature -->
+- **局部擦除与恢复。** 橡皮擦可调大小、硬度和流量，支持擦去图层的一部分，再用恢复笔刷刷回。每笔都可撤销，保存工程后仍可恢复擦去的内容。
+- **画布材质与自定义背景。** 新增 16 种内置材质，也可导入自己的图片，调整铺放方式、缩放、染色和透明度。自定义纹理可随工程和个人画布预设保存。
+- **从图层取用工具参数。** 在画布上调好图层后，可将参数应用到对应工具，或以图层名新建个人预设。两种操作都保留当前工具和选区。
+- **图层翻转。** 在「位置与尺寸」中可水平或垂直翻转图层。多选时可镜像整个排列，也可让每个图层原地翻转。
+
+#### 改进
+<!-- category:improvement -->
+- **工具与画布预设。** 按标注用途重整官方预设，新增横线手写纸、方格制图、镜头分镜等画布配置。
+- **表情与序号。** 表情支持调整描边颜色和宽度，并提供「庆祝贴纸」预设。自定义序号可显示彩色表情。
+- **键盘演示。** 键盘图层可在输入文字时隐藏按键，支持复制同一按键的键帽、超过 128 个键位的布局，以及手柄左右扳机（LT/RT）。
+- **图层与印章管理。** 在属性面板可直接显隐、锁定或定位选中的图层。印章库会随窗口宽度调整列数，较长的名称可分两行显示。
+- **纹理画布与透视绘图。** 在带纹理的画布上连续绘制和缩放后落笔更流畅。开启笔迹修整时，透视画布上的线条可沿所在位置的网格方向吸附。
+
+#### 修复
+<!-- category:fix -->
+- **荧光笔长笔画卡顿。** 修复圆头和扁头荧光笔绘制虚线、点划线时，笔画越长越卡的问题。
+- **输入焦点与工具切换。** 修复 Windows 表情面板打开后搜索输入被浮绘截走，以及取色或画布校准被其他工具打断后仍响应点击的问题。
+
+#### 兼容性
+<!-- category:compatibility -->
+- **工程格式升级至 v22。** 旧版 v21 工程、预制体和恢复包可直接读取。新保存的文件需要支持 v22 的浮绘；需要与旧版交换文件时，请保留原件。
+<!-- /lang -->
+
+### English
+<!-- lang:en -->
+
+#### Features
+<!-- category:feature -->
+- **Local erase and restore.** Adjust eraser size, hardness and flow to remove part of a layer or brush it back. Each stroke is undoable, and erased content can still be restored after saving the project.
+- **Canvas materials and custom backgrounds.** Choose from 16 built-in materials or import an image. Adjust placement, scale, tint and opacity. Custom textures travel with projects and personal canvas presets.
+- **Use settings from a layer.** After adjusting a layer on the canvas, apply its settings to the corresponding tool or create a personal preset named after the layer. Both actions preserve the active tool and selection.
+- **Flip layers.** Flip horizontally or vertically in Position and size. With multiple layers selected, mirror their arrangement or flip each layer around its own center.
+
+#### Improvements
+<!-- category:improvement -->
+- **Tool and canvas presets.** Official presets are organized around common annotation tasks, with canvas options for ruled notes, grid drawings and storyboards.
+- **Emoji and number badges.** Adjust emoji outline color and width, or start with the Celebration sticker preset. Custom numbering sequences can display color emoji.
+- **Keyboard demos.** Keyboard layers can hide keystrokes while typing. Layouts support duplicate keycaps for one input, more than 128 keys and the left and right gamepad triggers (LT/RT).
+- **Managing layers and stamps.** Show, hide, lock or locate selected layers directly from Properties. The stamp library adapts its column count to the window width and shows longer names on two lines.
+- **Drawing on textured and perspective canvases.** Continuous drawing and starting a stroke after zooming are smoother on textured canvases. On a perspective canvas, stroke correction can snap to the local grid direction.
+
+#### Fixes
+<!-- category:fix -->
+- **Long highlighter strokes.** Fixed increasing lag when drawing long dashed or dash-dot strokes with either the round or chisel tip.
+- **Input focus and tool switching.** Fixed FloatCanvas intercepting search input in the Windows emoji panel. Color picking and canvas calibration now stop handling clicks when interrupted by another tool.
+
+#### Compatibility
+<!-- category:compatibility -->
+- **Scene format advances to v22.** Existing v21 projects, prefabs and recovery files open directly. Newly saved files require a version of FloatCanvas that supports v22. Keep originals when exchanging files with older versions.
+<!-- /lang -->
+
 ## [0.4.2] - 2026-11-27
 
 <!-- floatcanvas-notes:1 -->
