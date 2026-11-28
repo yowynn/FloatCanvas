@@ -69,12 +69,12 @@ internal static class ToolCompatibilityTests
         var officialBaseline = library.Apply("official.triangle");
         controller.Tool = EditorTool.Symbol; controller.Symbol = SymbolKind.Heart; controller.ConstrainAspect = true;
         official.RaiseEvent(new Wpf.RoutedEventArgs(Controls.Button.ClickEvent));
-        check("the official triangle recipe restores its baseline shape and paint", controller.Tool == EditorTool.Symbol && controller.Symbol == SymbolKind.Triangle &&
+        check("the standard symbol preset restores its star shape and paint", controller.Tool == EditorTool.Symbol && controller.Symbol == SymbolKind.Star &&
             controller.ConstrainAspect && controller.Style.Stroke == officialBaseline.Style.Stroke && controller.Style.Fill == officialBaseline.Style.Fill &&
             Field<Dictionary<string, Wpf.FrameworkElement>>(panel, "rows")["Symbols"].Visibility == Wpf.Visibility.Visible);
         var gallery = Field<System.Windows.Controls.Primitives.UniformGrid>(panel, "symbolGallery");
-        gallery.Children.OfType<Controls.Button>().Single(button => Equals(button.Tag, SymbolKind.Star)).RaiseEvent(new Wpf.RoutedEventArgs(Controls.Button.ClickEvent));
-        check("the gallery remains usable after either triangle preset", controller.Tool == EditorTool.Symbol && controller.Symbol == SymbolKind.Star);
+        gallery.Children.OfType<Controls.Button>().Single(button => Equals(button.Tag, SymbolKind.Triangle)).RaiseEvent(new Wpf.RoutedEventArgs(Controls.Button.ClickEvent));
+        check("the gallery still allows choosing triangle after the standard preset", controller.Tool == EditorTool.Symbol && controller.Symbol == SymbolKind.Triangle);
 
         var oldElement = new CanvasElement { Kind = ElementKind.Triangle, Width = 120, Height = 60,
             Transform = Affine2D.Translation(30, 40), Style = new() { Fill = 0xFF336699 } };

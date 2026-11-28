@@ -10,6 +10,7 @@ namespace FloatCanvas.App;
 /// <summary>Selectable native document content. HTML and remote images are never executed.</summary>
 internal sealed class MarkdownView : FlowDocumentScrollViewer
 {
+    private readonly bool compact;
     private string text = "";
     internal Action<string> OpenLink { get; set; } = ExternalLink.Open;
     internal string Text
@@ -18,18 +19,21 @@ internal sealed class MarkdownView : FlowDocumentScrollViewer
         set { text = value ?? ""; Document = Render(text); }
     }
 
-    internal MarkdownView()
+    internal MarkdownView(bool compact = false)
     {
+        this.compact = compact;
         IsToolBarVisible = false; VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
         HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled;
-        SetResourceReference(BackgroundProperty, "CanvasInput");
+        SetResourceReference(BackgroundProperty, compact ? "CanvasSurface" : "CanvasInput");
         SetResourceReference(ForegroundProperty, "CanvasText");
         Document = Render("");
     }
 
     private FlowDocument Render(string source)
     {
-        var document = new FlowDocument { FontFamily = PropertyPanelLayout.LabelFontFamily, FontSize = 14, PagePadding = new Thickness(14), ColumnWidth = double.PositiveInfinity };
+        var document = new FlowDocument { FontFamily = PropertyPanelLayout.LabelFontFamily,
+            FontSize = compact ? 13 : 14, PagePadding = compact ? new Thickness(0, 0, 4, 0) : new Thickness(14), ColumnWidth = double.PositiveInfinity };
+        if (compact) document.TextAlignment = TextAlignment.Left;
         document.SetResourceReference(TextElement.ForegroundProperty, "CanvasText");
         string[] lines = source.Replace("\r\n", "\n").Split('\n');
         bool code = false;
@@ -44,11 +48,20 @@ internal sealed class MarkdownView : FlowDocumentScrollViewer
             }
             if (code) { codeLines.Add(line); continue; }
             if (string.IsNullOrWhiteSpace(line)) continue;
+            int figure = compact && line.StartsWith("![", StringComparison.Ordinal) ? line.IndexOf("](help:", StringComparison.Ordinal) : -1;
+            if (figure > 1 && line.EndsWith(')') && CaptionHelpFigure.Create(line[(figure + 7)..^1], line[2..figure]) is { } image)
+            {
+                document.Blocks.Add(new BlockUIContainer(image) { Margin = new Thickness(0, 2, 0, 8) });
+                continue;
+            }
             if (i + 1 < lines.Length && line.TrimStart().StartsWith('|') && IsTableDivider(lines[i + 1]))
             {
-                var table = new Table { CellSpacing = 0, Margin = new Thickness(0, 6, 0, 14) };
+                var table = new Table { CellSpacing = 0, Margin = compact ? new Thickness(0, 4, 0, 8) : new Thickness(0, 6, 0, 14) };
                 string[] headers = Cells(line);
-                foreach (var _ in headers) table.Columns.Add(new TableColumn());
+                for (int column = 0; column < headers.Length; column++)
+                    table.Columns.Add(compact && headers.Length == 2
+                        ? new TableColumn { Width = new GridLength(column == 0 ? 1 : 2, GridUnitType.Star) }
+                        : new TableColumn());
                 var group = new TableRowGroup(); table.RowGroups.Add(group);
                 AddTableRow(headers, true); i++;
                 while (i + 1 < lines.Length && lines[i + 1].TrimStart().StartsWith('|')) AddTableRow(Cells(lines[++i]), false);
@@ -60,7 +73,7 @@ internal sealed class MarkdownView : FlowDocumentScrollViewer
                     {
                         var paragraph = Paragraph(column < values.Length ? values[column] : "");
                         paragraph.Margin = new Thickness(0);
-                        var cell = new TableCell(paragraph) { Padding = new Thickness(8), BorderThickness = new Thickness(.5) };
+                        var cell = new TableCell(paragraph) { Padding = new Thickness(compact ? 5 : 8), BorderThickness = new Thickness(.5) };
                         cell.SetResourceReference(TableCell.BorderBrushProperty, "CanvasBorder");
                         if (heading) { cell.FontWeight = FontWeights.SemiBold; cell.SetResourceReference(TextElement.BackgroundProperty, "CanvasButton"); }
                         row.Cells.Add(cell);
@@ -72,8 +85,10 @@ internal sealed class MarkdownView : FlowDocumentScrollViewer
             if (headingLength is >= 1 and <= 6 && trimmed.Length > headingLength && trimmed[headingLength] == ' ')
             {
                 var paragraph = Paragraph(trimmed[(headingLength + 1)..]);
-                paragraph.FontSize = headingLength == 1 ? 23 : headingLength == 2 ? 19 : 16;
-                paragraph.FontWeight = FontWeights.SemiBold; paragraph.Margin = new Thickness(0, 12, 0, 8);
+                paragraph.FontSize = compact ? 14 : headingLength == 1 ? 23 : headingLength == 2 ? 19 : 16;
+                paragraph.FontWeight = FontWeights.SemiBold;
+                paragraph.Margin = compact ? new Thickness(0, 8, 0, 4) : new Thickness(0, 12, 0, 8);
+                if (compact) System.Windows.Automation.AutomationProperties.SetHeadingLevel(paragraph, System.Windows.Automation.AutomationHeadingLevel.Level2);
                 document.Blocks.Add(paragraph);
             }
             else if (trimmed is "---" or "***")
@@ -103,7 +118,7 @@ internal sealed class MarkdownView : FlowDocumentScrollViewer
 
     private Paragraph Paragraph(string value)
     {
-        var paragraph = new Paragraph { Margin = new Thickness(0, 0, 0, 8), LineHeight = 22 };
+        var paragraph = new Paragraph { Margin = new Thickness(0, 0, 0, compact ? 5 : 8), LineHeight = compact ? 19 : 22 };
         const string pattern = @"(``.+?``|`[^`]+`|\*\*[^*]+\*\*|\[[^\]]+\]\(https?://[^\s)]+\))";
         foreach (string part in Regex.Split(value, pattern, RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1)))
         {

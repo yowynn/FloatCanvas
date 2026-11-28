@@ -136,6 +136,7 @@ internal sealed class SessionWindowCoordinator : IDisposable
     }
 
     internal static nint CurrentForeground => GetForegroundWindow();
+    internal static nint CurrentKeyboardFocus => GetFocus();
 
     // Enhanced input can belong to this app while another process remains the
     // Win32 foreground. Only a direct user request may transfer it to a normal
@@ -184,6 +185,7 @@ internal sealed class SessionWindowCoordinator : IDisposable
 
     internal static bool? ShowModal(Window window)
     {
+        CaptionHelpPopup.CloseActive();
         OverlayWindowScope.Prepare(window);
         WindowTitles.Apply(window);
         var coordinator = Find(window);
@@ -456,18 +458,38 @@ internal sealed class SessionWindowCoordinator : IDisposable
         finally { IsSuspendingWindows = false; }
     }
 
-    internal void HideTemporarily(IEnumerable<Window> targets)
+    internal bool TryHideTemporarilyForCanvas(IReadOnlyList<Window> targets, Action? prepare = null)
     {
+        if (disposed || !host.IsEditing || HasModalInput || ComponentDispatcher.IsThreadModal) return false;
+        long version = host.EditingSessionVersion;
         using var intent = DirectTransfer(WindowDismissReason.CanvasPress);
-        using var transition = BeginTransition();
-        bool previous = IsSuspendingWindows;
-        IsSuspendingWindows = true;
-        try
+        using (BeginTransition())
         {
-            foreach (var window in targets)
-                if (window.IsVisible) Hide(window, WindowDismissReason.CanvasPress);
+            if (!CurrentSession()) return false;
+
+            // Hiding the active HWND lets Windows choose the next foreground. Transfer
+            // to the editable canvas while both the source and the input lease are alive.
+            nint foreground = GetForegroundWindow(), focus = GetFocus(), activeWindow = GetActiveWindow();
+            if (targets.Any(window => window.IsVisible && (ContainsNativeWindow(window, foreground) ||
+                ContainsNativeWindow(window, focus) || ContainsNativeWindow(window, activeWindow))) &&
+                (!host.TryFocusEditingCanvas() || !CurrentSession())) return false;
+
+            bool previous = IsSuspendingWindows;
+            IsSuspendingWindows = true;
+            try
+            {
+                prepare?.Invoke();
+                foreach (var window in targets)
+                {
+                    if (!CurrentSession()) return false;
+                    if (window.IsVisible) window.Hide();
+                }
+            }
+            finally { IsSuspendingWindows = previous; }
         }
-        finally { IsSuspendingWindows = previous; }
+        return CurrentSession();
+
+        bool CurrentSession() => !disposed && host.IsEditing && host.EditingSessionVersion == version;
     }
 
     internal void RememberPinnedForResume(IEnumerable<Window> targets)
@@ -635,11 +657,14 @@ internal sealed class SessionWindowCoordinator : IDisposable
         return foreground != 0 && GetWindowThreadProcessId(foreground, out var process) != 0 && process == Environment.ProcessId;
     }
 
-    private bool ContainsForeground(Window source)
+    private bool ContainsForeground(Window source) =>
+        ContainsNativeWindow(source, host.UsesSystemInput ? GetFocus() : GetForegroundWindow());
+
+    private static bool ContainsNativeWindow(Window source, nint destination)
     {
         var sourceHandle = new WindowInteropHelper(source).Handle;
-        if (sourceHandle == 0) return false;
-        for (var handle = host.UsesSystemInput?GetFocus():GetForegroundWindow(); handle != 0; handle = GetWindow(handle, 4))
+        if (sourceHandle == 0 || destination == 0) return false;
+        for (var handle = GetAncestor(destination, 2); handle != 0; handle = GetWindow(handle, 4))
             if (handle == sourceHandle) return true;
         return false;
     }
@@ -708,6 +733,7 @@ internal sealed class SessionWindowCoordinator : IDisposable
     [DllImport("user32.dll")] private static extern nint WindowFromPhysicalPoint(PixelPoint point);
     [DllImport("user32.dll")] private static extern nint GetAncestor(nint handle, uint flags);
     [DllImport("user32.dll")] private static extern nint GetForegroundWindow();
+    [DllImport("user32.dll")] private static extern nint GetActiveWindow();
     [DllImport("user32.dll")] private static extern bool SetForegroundWindow(nint window);
     [DllImport("user32.dll")] private static extern nint SetFocus(nint window);
     [DllImport("user32.dll")] private static extern bool AttachThreadInput(uint first, uint second, bool attach);

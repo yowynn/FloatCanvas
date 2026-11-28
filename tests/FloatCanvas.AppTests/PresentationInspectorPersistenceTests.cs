@@ -39,11 +39,18 @@ internal static class PresentationInspectorPersistenceTests
             check("redoing position preserves committed typography", session.Redo() && Current().Style.FontFamily == "Consolas" && Current().Style.FontSize == 53);
             edit.Window.PrepareForShow(); edit.Set("FontSize", "0");
             check("invalid presentation size cannot overwrite valid typography", Current().Style.FontSize == 53 && Current().Style.FontFamily == "Consolas");
+            edit.Window.PrepareForShow();
+            var settings = (PresentationSettingsPanel)typeof(InspectorWindow).GetField("presentationSettings", Hidden)!.GetValue(edit.Window)!;
+            var entries = (System.Collections.IDictionary)typeof(PresentationSettingsPanel).GetField("entries", Hidden)!.GetValue(settings)!;
+            var entry = entries["HideWhileTyping"]!;
+            var typing = (CheckBox)entry.GetType().GetProperty("Control")!.GetValue(entry)!;
+            typing.IsChecked = true; typing.RaiseEvent(new RoutedEventArgs(CheckBox.ClickEvent)); edit.Window.CompletePendingEdit();
         }
         string path = Path.Combine(folder, "typography.floatcanvas");
         Task.Run(() => new ProjectStore().SaveAsync(path, session.Document, session.Assets)).GetAwaiter().GetResult();
         var reopened = Task.Run(() => new ProjectStore().LoadAsync(path)).GetAwaiter().GetResult();
         check("presentation family and size survive a real project save and reopen", reopened.Document.Elements.Single().Style is { FontFamily: "Consolas", FontSize: 53 });
+        check("typing filter survives a real project save and reopen", reopened.Document.Elements.Single().Presentation!.HideWhileTyping);
 
         var first = Layer("Consolas", 33, 20); var second = Layer("Segoe UI Emoji", 47, 450);
         var multiple = new EditorSession(new() { Elements = [first, second], Viewport = new(0, 0, 1200, 900) });

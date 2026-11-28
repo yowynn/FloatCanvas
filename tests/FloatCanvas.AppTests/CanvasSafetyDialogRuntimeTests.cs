@@ -133,7 +133,7 @@ internal static class CanvasSafetyDialogRuntimeTests
         check(name + " lays out the complete emphasized count without splitting or clipping digits", !countStart.IsEmpty && !countEnd.IsEmpty &&
             Math.Abs(countStart.Top - countEnd.Top) <= 1 && countStart.Left >= -1 && countEnd.Right <= body.ActualWidth + 1 &&
             countStart.Top >= -1 && countEnd.Bottom <= body.ActualHeight + 1);
-        check(name + " presents the localized layer count and all four explicit decisions", window.Title == L.Get("Canvas.SafetyTitle") && body.Text.Contains(expectedBody, StringComparison.Ordinal) &&
+        check(name + " presents the localized layer count and all four explicit decisions", window.Title == WindowTitles.Format(L.Get("Canvas.SafetyTitle"), OverlayWindowScope.IsRegularWindow(window)) && body.Text.Contains(expectedBody, StringComparison.Ordinal) &&
             buttons.Length == 4 && Equals(buttons[0].Content, L.Get("Canvas.ApplyRelocate")) && Equals(buttons[1].Content, L.Get("Canvas.ApplyDelete")) &&
             Equals(buttons[2].Content, L.Get("Canvas.ApplyKeep")) && Equals(buttons[3].Content, L.Get("Canvas.CancelAdjustment")));
         check(name + " explains an unavailable relocation and disables only that action", buttons[0].IsEnabled == canRelocate && buttons.Skip(1).All(button => button.IsEnabled) &&
@@ -166,7 +166,6 @@ internal static class CanvasSafetyDialogRuntimeTests
     {
         var help = (Button)window.Template.FindName("Help", window);
         var close = (Button)window.Template.FindName("Close", window);
-        var popup = (Popup)window.Template.FindName("HelpPopup", window);
         var caption = (StackPanel)help.Parent;
         if (!window.IsVisible)
         {
@@ -176,13 +175,15 @@ internal static class CanvasSafetyDialogRuntimeTests
         double gap = close.TranslatePoint(new Point(), caption).X - help.TranslatePoint(new Point(), caption).X - help.ActualWidth;
         check(name + " uses the existing question mark immediately beside Close", help.Visibility == Visibility.Visible &&
             ReferenceEquals(close.Parent, caption) && caption.Children.IndexOf(close) == caption.Children.IndexOf(help) + 1 &&
-            help.ActualWidth == 28 && close.ActualWidth == 28 && gap is >= 0 and <= 4 &&
+            help.ActualWidth == 28 && close.ActualWidth == 28 && Math.Abs(gap - help.Margin.Right - close.Margin.Left) <= 1 &&
             Equals(AutomationProperties.GetName(help), L.Get("Canvas.SafetyHelpTitle")));
-        var text = (TextBlock)((StackPanel)((Border)popup.Child).Child).Children[1];
+        var text = (string)window.Resources["CanvasWindowHelpText"];
         string expected = L.Get("Canvas.SafetyHelpText") + (canRelocate ? "" : "\n\n" + L.Get("Canvas.RelocateFailed"));
-        check(name + " places every option explanation and relocation failure only in existing help", text.Text == expected &&
+        var document = new MarkdownView(compact: true) { Text = text }.Document;
+        check(name + " organizes the four choices as a table with the relocation explanation when needed",
+            document.Blocks.OfType<Table>().SingleOrDefault()?.RowGroups[0].Rows.Count == 5 && text == expected &&
             new[] { "Canvas.CancelAdjustment", "Canvas.ApplyRelocate", "Canvas.ApplyDelete", "Canvas.ApplyKeep" }
-                .All(key => text.Text.Contains(L.Get(key), StringComparison.Ordinal)));
+                .All(key => text.Contains(L.Get(key), StringComparison.Ordinal)));
     }
 
     private static void VerifyHelpInteraction(Action<string, bool> check, string name, Window window, PresentationSource source)

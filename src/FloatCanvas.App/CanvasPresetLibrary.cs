@@ -121,8 +121,8 @@ internal sealed class CanvasPresetLibrary
     [
         OfficialPreset("transparent", new() { GridColor = ColorLibrary.ForegroundRed }),
         OfficialPreset("whiteboard", new() { BackgroundColor = 0xFFFFFFFF, GridColor = ColorLibrary.ForegroundRed }),
-        OfficialPreset("blackboard", new() { BackgroundColor = 0xFF20242C, GridColor = ColorLibrary.ForegroundRed }),
-        OfficialPreset("graph", new() { BackgroundColor = 0xFFF4F8FF, GridVisible = true, GridColor = 0x705A84C8 }),
+        OfficialPreset("blackboard", new() { BackgroundColor = BuiltInColors.Black, GridColor = ColorLibrary.ForegroundRed }),
+        OfficialPreset("graph", new() { BackgroundColor = 0xFFFFFFFF, GridVisible = true, GridColor = 0x70000000 | (BuiltInColors.Blue & 0x00FFFFFF) }),
         OfficialPreset("dots", new() { GridVisible = true, GridColor = ColorLibrary.ForegroundRed, GridPattern = StrokePattern.Dotted })
     ];
     internal IReadOnlyList<CanvasPreset> User => presets.Select(p => p.Clone()).ToArray();

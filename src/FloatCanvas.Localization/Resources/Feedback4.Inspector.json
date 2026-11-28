@@ -1,5 +1,8 @@
 {
-  "Feedback4.Inspector.MultipleHeader": { "zh": "选中多图层", "en": "Multiple layers" },
+  "Inspector.LayerActions": { "zh": "更多图层操作", "en": "More layer actions" },
+  "Inspector.LocateLayers": { "zh": "在图层窗口定位", "en": "Locate in Layers" },
+  "Inspector.SelectionAncestorLocked": { "zh": "上级组合「{0}」已锁定，需先解锁。", "en": "Parent group “{0}” is locked. Unlock it first." },
+  "Feedback4.Inspector.MultipleHeader": { "zh": "已选 {0} 项", "en": "{0} selected" },
   "Feedback4.Inspector.LiveHint": {
     "zh": "修改立即生效，可撤销。",
     "en": "Changes apply immediately and can be undone."

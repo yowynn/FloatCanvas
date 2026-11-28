@@ -57,12 +57,22 @@ internal static class PresentationInputTapTests
         foreach (uint message in new uint[] { 0x201, 0x202, 0x204, 0x205, 0x207, 0x208 })
             tap.Pointer(message, -120, 480, 30, true);
         tap.TryDrain(generation, out var mouse);
-        check(mouse!.Changes.Count == 6 && mouse.Changes.Select(input => input.Button).SequenceEqual(new[] { 0, 0, 1, 1, 2, 2 }),
+        check(mouse!.Changes.Count == 6 && mouse.Changes.All(input => input.DeviceKind == PresentationDeviceKind.Mouse) &&
+            mouse.Changes.Select(input => input.Button).SequenceEqual(new[] { 0, 0, 1, 1, 2, 2 }),
             "Editing mouse tap keeps separate left right and middle button pairs");
         check(mouse.Changes.All(input => input.HasPosition && input.X == -120 && input.Y == 480) &&
             mouse.Changes.Where((_, index) => index % 2 == 0).All(input => input.Kind == PresentationObservedKind.ButtonDown) &&
             mouse.Changes.Where((_, index) => index % 2 == 1).All(input => input.Kind == PresentationObservedKind.ButtonUp),
             "Editing mouse transitions retain physical screen positions and matching releases");
+        foreach (uint xButton in new uint[] { 1, 2 })
+        {
+            tap.Pointer(0x20B, 1, 2, 31, true, xButton << 16);
+            tap.Pointer(0x20C, 1, 2, 32, true, xButton << 16);
+            check(tap.TryDrain(generation, out var side) && side!.Changes is [
+                { Kind: PresentationObservedKind.ButtonDown } down, { Kind: PresentationObservedKind.ButtonUp } up] &&
+                down.Button == 2 + xButton && up.Button == down.Button && up.DeviceKind == PresentationDeviceKind.Mouse,
+                "Editing mouse tap pairs the side-button press and release " + xButton);
+        }
         check(tap.Keyboard(0x43, 46, 0, false, 40, false) == 0 && tap.Pointer(0x201, 1, 2, 40, false) == 0 &&
             !tap.TryDrain(generation, out _), "An inactive editing lease cannot collect keyboard or pointer data");
         check(tap.Keyboard(255, 46, 0, false, 40, true) == 0 && tap.Keyboard(0x43, 255, 0, false, 40, true) == 0 &&

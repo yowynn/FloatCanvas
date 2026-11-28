@@ -5,7 +5,8 @@ namespace FloatCanvas.Rendering;
 
 public sealed partial class SceneRenderer
 {
-    private static SKColor HighlighterInk(SKColor color) => color.WithAlpha((byte)Math.Round(color.Alpha * .35));
+    internal static byte HighlighterInkAlpha(byte alpha) => (byte)Math.Round(alpha * .35);
+    private static SKColor HighlighterInk(SKColor color) => color.WithAlpha(HighlighterInkAlpha(color.Alpha));
 
     internal static void DrawStrokeTip(SKCanvas canvas, ElementKind kind, ElementStyle style,
         Projective2D placement, double layerOpacity)

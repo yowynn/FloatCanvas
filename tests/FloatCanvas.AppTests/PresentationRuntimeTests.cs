@@ -73,7 +73,8 @@ internal static class PresentationRuntimeTests
             timeline.Capture(1, 3, Ms(20)).PressedKeys.Single().DeviceType == PresentationKeyDevice.Keyboard);
         timeline.Apply(Batch(mouse, gamepad), demand, Ms(30));
         timeline.SetKeyboardSuppressed(true);
-        check("privacy suppression clears all live keycaps", timeline.Capture(1, 4, Ms(30)).PressedKeys.Count == 0);
+        check("text privacy hides keyboard input independently of captured mouse clicks",
+            timeline.Capture(1, 4, Ms(30)).PressedKeys is [{ DeviceType: PresentationKeyDevice.Mouse }]);
     }
 
     private static void DeviceButtonRoutes(Dispatcher dispatcher, Action<string, bool> check)
@@ -81,24 +82,66 @@ internal static class PresentationRuntimeTests
         var factory = new FakeFactory();
         ushort gamepad = 0;
         using var broker = new PresentationRuntimeBroker(dispatcher, () => { }, factory.Start,
-            readGamepad: slot => slot == 0 ? gamepad : (ushort)0);
+            readGamepad: (slot, _) => slot == 0 ? gamepad : (ushort)0);
         var demand = new PresentationRuntimeDemand(true, false, false, false, true, 900, 450, 800)
             { MouseButtons = true, GamepadButtons = true, ScopedKeyboard = true };
         broker.Configure(demand, true, new object(), "paused");
         broker.Toggle();
         check("a mouse keycap subscribes to raw buttons with mouse effects disabled",
-            factory.Requests.Single() is { Keyboard: true, Pointer: true } && broker.PointerFrame is null);
+            factory.Requests.Single() is { Keyboard: true, Pointer: true } && broker.NeedsPointerTap && broker.PointerFrame is null);
         broker.ConfigureEditingInput(true);
         long now = Environment.TickCount64;
+        void EditingMouse(PresentationObservedKind kind, int code)
+        {
+            broker.ObserveHookInput(new(broker.InputEpoch, [new(kind, Environment.TickCount64,
+                Device: PresentationMouseSource.EditingHook, Button: code - 1, DeviceKind: PresentationDeviceKind.Mouse, HasPosition: true)], null, false));
+        }
+        foreach (int code in Enumerable.Range(1, 5))
+        {
+            broker.AwaitKeyboardFocus();
+            EditingMouse(PresentationObservedKind.ButtonDown, code);
+            check("editing mouse keycap receives its button with pointer effects off: " + code,
+                broker.Frame.PressedKeys.Any(key => key.DeviceType == PresentationKeyDevice.Mouse && key.VirtualKey == code) &&
+                broker.Frame.Clicks.Count == 0);
+            broker.SuppressKeyboard(false);
+            EditingMouse(PresentationObservedKind.ButtonUp, code);
+            check("editing mouse keycap releases: " + code, broker.Frame.PressedKeys.Count == 0);
+        }
+        foreach (int code in new[] { 6, 7 })
+        {
+            EditingMouse(PresentationObservedKind.Wheel, code);
+            check("editing wheel pulse lights its assigned keycap with mouse effects off: " + code,
+                broker.Frame.PressedKeys is [{ DeviceType: PresentationKeyDevice.Mouse } wheel] && wheel.VirtualKey == code &&
+                broker.Frame.ForKeyboardScope(PresentationKeyboardScope.OutsideFloatCanvas).PressedKeys.Count == 1 && broker.Frame.Clicks.Count == 0);
+            PumpUntil(dispatcher, () => broker.Frame.PressedKeys.Count == 0);
+        }
         var mouse = new PresentationObservedInput(PresentationObservedKind.ButtonDown, now, Device: 17, Button: 4,
             HasPosition: true, X: 50, Y: 50, DeviceKind: PresentationDeviceKind.Mouse);
+        EditingMouse(PresentationObservedKind.ButtonDown, 5);
         factory.Requests[0].Source.Queue([mouse]); Pump(dispatcher);
-        check("a mouse side button reaches both live and appropriate scoped keycaps in editing mode",
+        EditingMouse(PresentationObservedKind.ButtonUp, 5);
+        check("raw and hook mouse edges share one live and scoped keycap until the device releases",
             broker.Frame.PressedKeys is [{ DeviceType: PresentationKeyDevice.Mouse, VirtualKey: 5 }] &&
             broker.Frame.ForKeyboardScope(PresentationKeyboardScope.OutsideFloatCanvas).PressedKeys.Count == 1 &&
             broker.Frame.Clicks.Count == 0);
         gamepad = 1 << ((int)PresentationGamepadButton.A - 1);
         PumpUntil(dispatcher, () => broker.Frame.PressedKeys.Any(cap => cap.DeviceType == PresentationKeyDevice.Gamepad));
+        gamepad = PresentationDeviceButtons.GamepadButtons(0x1000, 120, 255);
+        int[] gamepadKeys() => broker.Frame.PressedKeys.Where(key => key.DeviceType == PresentationKeyDevice.Gamepad)
+            .Select(key => key.VirtualKey).Order().ToArray();
+        PumpUntil(dispatcher, () => gamepadKeys().Length == 3);
+        check("A, LT and RT can light three independent keycaps", gamepadKeys().SequenceEqual(new[] {
+            (int)PresentationGamepadButton.A, (int)PresentationGamepadButton.LeftTrigger, (int)PresentationGamepadButton.RightTrigger }));
+        broker.AwaitKeyboardFocus(); broker.SuppressKeyboard(false);
+        PumpUntil(dispatcher, () => gamepadKeys().Length == 3);
+        check("ordinary focus confirmation restores still-held controller buttons", gamepadKeys().Contains((int)PresentationGamepadButton.LeftTrigger));
+        ushort heldTriggers = PresentationDeviceButtons.GamepadButtons(0,31,31);
+        check("both triggers resist threshold jitter and can release independently",
+            PresentationDeviceButtons.GamepadButtons(0,29,30,heldTriggers) == heldTriggers &&
+            PresentationDeviceButtons.GamepadButtons(0,20,30,heldTriggers) == 0x8000);
+        gamepad = PresentationDeviceButtons.GamepadButtons(0, 20, 31, gamepad);
+        PumpUntil(dispatcher, () => gamepadKeys().Length == 1);
+        check("releasing LT at threshold leaves RT held above threshold", gamepadKeys().Single() == (int)PresentationGamepadButton.RightTrigger);
         gamepad = 0;
         PumpUntil(dispatcher, () => broker.Frame.PressedKeys.All(cap => cap.DeviceType != PresentationKeyDevice.Gamepad));
         factory.Requests[0].Source.Queue([mouse with { Kind = PresentationObservedKind.ButtonUp }]); Pump(dispatcher);

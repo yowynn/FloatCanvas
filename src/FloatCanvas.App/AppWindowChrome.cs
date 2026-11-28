@@ -16,28 +16,38 @@ internal static class AppWindowChrome
 {
     internal const double CaptionHeight = 36;
     internal const double PanelCornerRadius = 12;
+    internal const double CaptionButtonSize = 28;
+    internal const double CaptionButtonGap = 6;
+    internal static readonly Thickness CaptionActionMargin = new(CaptionButtonGap / 2, 0, CaptionButtonGap / 2, 0);
+    internal static double CaptionActionWidth(int slots) => slots * (CaptionButtonSize + CaptionButtonGap) - CaptionButtonGap;
     private static readonly DependencyProperty AppliedProperty = DependencyProperty.RegisterAttached(
         "Applied", typeof(bool), typeof(AppWindowChrome), new PropertyMetadata(false));
     private static ControlTemplate? template, layeredTemplate;
 
     public static void Apply(Window window) => ApplyCore(window);
     public static void ApplyDialog(Window window) => ApplyCore(window);
-    public static void SetHeaderDetail(Window window, string detail, bool besideTitle = false)
+    public static void SetHeaderDetail(Window window, string detail)
     {
-        var resources = window.Resources;
-        SetIfChanged("CanvasWindowDetail", detail);
-        SetIfChanged("CanvasWindowDetailDock", besideTitle ? Dock.Left : Dock.Right);
-        SetIfChanged("CanvasWindowDetailMaximum", besideTitle ? 300d : 160d);
-        SetIfChanged("CanvasWindowHeaderHitTesting", besideTitle);
-
-        void SetIfChanged(string key, object value)
+        if (!Equals(window.Resources["CanvasWindowDetail"], detail)) window.Resources["CanvasWindowDetail"] = detail;
+    }
+    public static void SetHeaderActions(Window window, FrameworkElement? actions)
+    {
+        if (actions is null) window.Resources.Remove("CanvasWindowActions");
+        else
         {
-            if (!Equals(resources[key], value)) resources[key] = value;
+            WindowChrome.SetIsHitTestVisibleInChrome(actions, true);
+            window.Resources["CanvasWindowActions"] = actions;
         }
     }
-    public static void SetHeaderActions(Window window, FrameworkElement actions) => window.Resources["CanvasWindowActions"] = actions;
+    public static void SetHeaderPin(Window window, Button pin)
+    {
+        WindowChrome.SetIsHitTestVisibleInChrome(pin, true);
+        window.Resources["CanvasWindowPin"] = pin;
+    }
     public static void SetHelp(Window window, string title, string text)
     {
+        if (!Equals(window.Resources["CanvasWindowHelpTitle"], title) ||
+            !Equals(window.Resources["CanvasWindowHelpText"], text)) CaptionHelpPopup.CloseFor(window);
         window.Resources["CanvasWindowHelpTitle"] = title;
         window.Resources["CanvasWindowHelpText"] = text;
         window.Resources["CanvasWindowHelpVisibility"] = string.IsNullOrWhiteSpace(text) ? Visibility.Collapsed : Visibility.Visible;
@@ -79,24 +89,22 @@ internal static class AppWindowChrome
         window.CommandBindings.Add(new CommandBinding(SystemCommands.MaximizeWindowCommand, BlockCommand, DisableCommand));
         window.AddHandler(ButtonBase.ClickEvent, new RoutedEventHandler((_, e) =>
         {
-            if (!ReferenceEquals(e.OriginalSource, window.Template.FindName("Help", window))) return;
-            var popup = PopupHandle.For((Popup)window.Template.FindName("HelpPopup", window));
-            popup.CustomPopupPlacementCallback = (size, target, _) =>
-            [
-                new(new Point(target.Width - size.Width, target.Height + 4), PopupPrimaryAxis.Vertical),
-                new(new Point(target.Width - size.Width, -size.Height - 4), PopupPrimaryAxis.Vertical)
-            ];
-            popup.IsOpen = !popup.IsOpen;
+            if (e.OriginalSource is not Button button || !ReferenceEquals(button, window.Template.FindName("Help", window))) return;
+            CaptionHelpPopup.Toggle(window, button, (Popup)window.Template.FindName("HelpPopup", window));
             e.Handled = true;
         }));
         window.MouseLeftButtonDown += (_, e) =>
         {
             if (ReferenceEquals(e.OriginalSource, window.Template.FindName("HeaderDetail", window)) && Mouse.LeftButton == MouseButtonState.Pressed)
-            { window.DragMove(); e.Handled = true; }
+            {
+                TryCloseHelp(window);
+                if (!OverlayWindowDrag.TryStart(window)) window.DragMove();
+                e.Handled = true;
+            }
         };
         window.PreviewKeyDown += (_, e) =>
         {
-            if (e.Key == Key.Escape && TryCloseHelp(window)) e.Handled = true;
+            if (e.Key == Key.Escape && (AppInputPolicy.IsRepeat(e) || TryCloseHelp(window))) e.Handled = true;
         };
         window.StateChanged += (_, _) =>
         {
@@ -107,7 +115,7 @@ internal static class AppWindowChrome
         window.IsVisibleChanged += (_, _) =>
         {
             if (window.IsVisible) window.Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () => EnsureVisibleBounds(window));
-            else if (window.Template.FindName("HelpPopup", window) is Popup popup) PopupHandle.For(popup).IsOpen = false;
+            else TryCloseHelp(window);
         };
         if (new WindowInteropHelper(window).Handle != 0) AttachWindowBounds(window);
         else window.SourceInitialized += (_, _) => AttachWindowBounds(window);
@@ -115,10 +123,7 @@ internal static class AppWindowChrome
 
     internal static bool TryCloseHelp(Window window)
     {
-        if (window.Template?.FindName("HelpPopup", window) is not Popup popup) return false;
-        var display=PopupHandle.For(popup);
-        if(!display.IsOpen)return false;
-        display.IsOpen=false;return true;
+        return CaptionHelpPopup.CloseFor(window);
     }
 
     private static ControlTemplate CreateTemplate(bool nativeFrame)
@@ -140,6 +145,8 @@ internal static class AppWindowChrome
         nint handle = new WindowInteropHelper(window).Handle;
         HwndSource.FromHwnd(handle)?.AddHook((nint hwnd, int message, nint wParam, nint lParam, ref bool handled) =>
         {
+            if (message == 0x0231 || message == 0x00A1 && (wParam == 2 || wParam is >= 10 and <= 17))
+                TryCloseHelp(window);
             if (message is 0x0231 or 0x0216 or 0x0214 or 0x0232)
                 SessionWindowCoordinator.Find(window)?.NotifyNativeInputProgress();
             return PanelWindowProc(hwnd, message, wParam, lParam, ref handled);
@@ -231,13 +238,14 @@ internal static class AppWindowChrome
               <Grid.RowDefinitions><RowDefinition Height="36"/><RowDefinition Height="*"/></Grid.RowDefinitions>
               <Grid x:Name="TitleBar" Margin="12,0,6,0" TextElement.Foreground="{TemplateBinding Foreground}">
                 <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                <DockPanel Margin="0,0,4,0" IsHitTestVisible="{DynamicResource CanvasWindowHeaderHitTesting}">
-                  <TextBlock x:Name="LeadingTitle" DockPanel.Dock="Left" Text="{TemplateBinding Title}" MaxWidth="240" VerticalAlignment="Center" FontSize="13" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" Visibility="Collapsed"/>
-                  <TextBlock x:Name="HeaderDetail" shell:WindowChrome.IsHitTestVisibleInChrome="True" DockPanel.Dock="{DynamicResource CanvasWindowDetailDock}" MaxWidth="{DynamicResource CanvasWindowDetailMaximum}" HorizontalAlignment="Left" Text="{DynamicResource CanvasWindowDetail}" ToolTip="{DynamicResource CanvasWindowDetail}" Margin="8,0,0,0" FontSize="11" Foreground="{DynamicResource CanvasMuted}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
-                  <TextBlock x:Name="TrailingTitle" Text="{TemplateBinding Title}" VerticalAlignment="Center" FontSize="13" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                <DockPanel Margin="0,0,4,0">
+                  <TextBlock x:Name="LeadingTitle" DockPanel.Dock="Left" Text="{TemplateBinding Title}" MaxWidth="240" VerticalAlignment="Center" FontSize="13" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                  <TextBlock x:Name="HeaderDetail" shell:WindowChrome.IsHitTestVisibleInChrome="True" MaxWidth="300" HorizontalAlignment="Left" Text="{DynamicResource CanvasWindowDetail}" ToolTip="{DynamicResource CanvasWindowDetail}" Margin="8,0,0,0" FontSize="11" Foreground="{DynamicResource CanvasMuted}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
                 </DockPanel>
                 <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                  <ContentPresenter Content="{DynamicResource CanvasWindowActions}" shell:WindowChrome.IsHitTestVisibleInChrome="True"/>
+                  <ContentPresenter x:Name="HeaderActions" Content="{DynamicResource CanvasWindowActions}" shell:WindowChrome.IsHitTestVisibleInChrome="True"/>
+                  <Border x:Name="HeaderActionsSeparator" Style="{DynamicResource CanvasToolbarSeparator}"/>
+                  <ContentPresenter x:Name="HeaderPin" Content="{DynamicResource CanvasWindowPin}" shell:WindowChrome.IsHitTestVisibleInChrome="True"/>
                   <Button x:Name="Help" Style="{DynamicResource CanvasCaptionButton}" Width="28" Height="28" MinWidth="0" MinHeight="0" Padding="0" Margin="3,0" BorderThickness="0" shell:WindowChrome.IsHitTestVisibleInChrome="True"
                           Visibility="{DynamicResource CanvasWindowHelpVisibility}" ToolTip="{DynamicResource CanvasWindowHelpTitle}" AutomationProperties.Name="{DynamicResource CanvasWindowHelpTitle}">
                     <Path Width="16" Height="16" Data="M 8,1 A 7,7 0 1 1 8,15 A 7,7 0 1 1 8,1 M 6,5.5 C 6,3.5 10,3.5 10,5.5 C 10,7 8,7 8,9 M 8,11.5 L 8,11.6" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
@@ -252,24 +260,28 @@ internal static class AppWindowChrome
               <Border x:Name="ResizeGrip" Grid.RowSpan="2" Width="20" Height="20" Background="Transparent" HorizontalAlignment="Right" VerticalAlignment="Bottom" Cursor="SizeNWSE" shell:WindowChrome.ResizeGripDirection="BottomRight">
                 <Path Data="M 1,11 L 11,1 M 6,11 L 11,6" Width="12" Height="12" Margin="0,0,3,3" HorizontalAlignment="Right" VerticalAlignment="Bottom" IsHitTestVisible="False" Stroke="{DynamicResource CanvasMuted}" StrokeThickness="1" Opacity="0.65"/>
               </Border>
-              <Popup x:Name="HelpPopup" Placement="Custom" PlacementTarget="{Binding ElementName=Help}" AllowsTransparency="True" StaysOpen="False" Focusable="False">
-                <ui:RoundedSurfaceBorder Background="{DynamicResource CanvasSurface}" BorderBrush="{DynamicResource CanvasBorder}" BorderThickness="1" CornerRadius="10" Padding="12" MaxWidth="280">
-                  <StackPanel>
-                    <TextBlock Text="{DynamicResource CanvasWindowHelpTitle}" FontWeight="SemiBold" FontSize="13" Foreground="{DynamicResource CanvasText}" Margin="0,0,0,8"/>
-                    <TextBlock Text="{DynamicResource CanvasWindowHelpText}" FontSize="12" Foreground="{DynamicResource CanvasText}" TextWrapping="Wrap"/>
-                  </StackPanel>
-                </ui:RoundedSurfaceBorder>
-              </Popup>
+              <Popup x:Name="HelpPopup" Placement="Custom" PlacementTarget="{Binding ElementName=Help}" AllowsTransparency="True" StaysOpen="True" Focusable="False"/>
             </Grid>
           </ui:RoundedSurfaceBorder>
           <ControlTemplate.Triggers>
             <Trigger Property="ResizeMode" Value="NoResize"><Setter TargetName="ResizeGrip" Property="Visibility" Value="Collapsed"/></Trigger>
             <Trigger Property="ResizeMode" Value="CanMinimize"><Setter TargetName="ResizeGrip" Property="Visibility" Value="Collapsed"/></Trigger>
             <Trigger Property="IsActive" Value="False"><Setter TargetName="TitleBar" Property="TextElement.Foreground" Value="{DynamicResource CanvasMuted}"/></Trigger>
+            <Trigger SourceName="HeaderActions" Property="Content" Value="{x:Null}">
+              <Setter TargetName="HeaderActions" Property="Visibility" Value="Collapsed"/>
+              <Setter TargetName="HeaderActionsSeparator" Property="Visibility" Value="Collapsed"/>
+            </Trigger>
+            <Trigger SourceName="HeaderPin" Property="Content" Value="{x:Null}">
+              <Setter TargetName="HeaderPin" Property="Visibility" Value="Collapsed"/>
+            </Trigger>
 
-            <Trigger SourceName="HeaderDetail" Property="DockPanel.Dock" Value="Left">
-              <Setter TargetName="LeadingTitle" Property="Visibility" Value="Visible"/>
-              <Setter TargetName="TrailingTitle" Property="Visibility" Value="Collapsed"/>
+            <Trigger SourceName="HeaderDetail" Property="Text" Value="">
+              <Setter TargetName="HeaderDetail" Property="Visibility" Value="Collapsed"/>
+              <Setter TargetName="LeadingTitle" Property="MaxWidth" Value="Infinity"/>
+            </Trigger>
+            <Trigger SourceName="Help" Property="Tag" Value="HelpOpen">
+              <Setter TargetName="Help" Property="Background" Value="{DynamicResource CanvasPressed}"/>
+              <Setter TargetName="Help" Property="Foreground" Value="{DynamicResource CanvasAccent}"/>
             </Trigger>
           </ControlTemplate.Triggers>
         </ControlTemplate>

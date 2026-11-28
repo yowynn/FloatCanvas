@@ -14,6 +14,81 @@ internal static class CanvasAnchorCaptureTests
 {
     private const BindingFlags Private = BindingFlags.Instance | BindingFlags.NonPublic;
 
+    internal static void CanvasContextProperties(Action<string, bool> check)
+    {
+        var app = Application.Current ?? new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+        string profile = Path.Combine(Path.GetTempPath(), "FloatCanvas-context-properties-" + Guid.NewGuid().ToString("N"));
+        ApplicationPaths.Configure(["--profile", profile, "--primary-screen"]);
+        using var fixture = new Fixture(app, offscreenMonitor: true);
+        var session = fixture.Editor.Session;
+        session.SetSelection([]);
+        string label = L.Get("ToolbarV2.Properties");
+        OverlayContextMenu Menu() => (OverlayContextMenu)fixture.Invoke("CreateCanvasContextMenu")!;
+        bool IsProperties(object item) => item is System.Windows.Controls.MenuItem entry && Equals(entry.Header, label);
+        check("empty canvas menu has no selected object properties", !Menu().Items.Cast<object>().Any(IsProperties));
+        var layer = new CanvasElement { Kind = ElementKind.Rectangle, Width = 100, Height = 80 };
+        session.Add(layer);
+        var item = (System.Windows.Controls.MenuItem)Menu().Items[0];
+        check("selected layer canvas menu starts with the same properties gesture as Enter",
+            IsProperties(item) && item.IsEnabled && item.InputGestureText == EditorCommandCatalog.Hint("Selection.Properties"));
+        item.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.MenuItem.ClickEvent));
+        Pump();
+        var inspector = Field<InspectorWindow>(fixture.Session, "_inspector");
+        check("canvas menu opens properties for the current selection", inspector.IsVisible && session.Selection.SetEquals([layer.Id]));
+        item.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.MenuItem.ClickEvent));
+        Pump();
+        check("canvas menu keeps an already open inspector visible", inspector.IsVisible);
+        var second = new CanvasElement { Kind = ElementKind.Rectangle, Width = 50, Height = 30 };
+        session.Add(second);
+        session.SetSelection([layer.Id, second.Id]);
+        inspector.PrepareForShow();
+        var actions = (System.Windows.Controls.StackPanel)inspector.Resources["CanvasWindowActions"];
+        var more = (System.Windows.Controls.Button)actions.Children[2];
+        void RunMenuItem(string key)
+        {
+            var action = more.ContextMenu.Items.OfType<System.Windows.Controls.MenuItem>().Single(entry => Equals(entry.Header, L.Get(key)));
+            action.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.MenuItem.ClickEvent));
+        }
+        int undoBeforeGroup = session.UndoCount;
+        RunMenuItem("Layers.Group");
+        check("grouping from properties uses the shared command and keeps the inspector open",
+            session.Document.Groups.Count == 1 && session.Selection.SetEquals([session.Document.Groups.Single().Id]) &&
+            session.UndoCount == undoBeforeGroup + 1 && inspector.IsVisible);
+        RunMenuItem("Layers.Ungroup");
+        check("ungrouping from properties restores the two selected layers",
+            session.Document.Groups.Count == 0 && session.Selection.SetEquals([layer.Id, second.Id]) &&
+            session.UndoCount == undoBeforeGroup + 2 && inspector.IsVisible);
+        inspector.Dismiss();
+    }
+
+    internal static void CanvasPanelHandoff(Action<string, bool> check)
+    {
+        var app = Application.Current ?? new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+        string profile = Path.Combine(Path.GetTempPath(), "FloatCanvas-panel-handoff-" + Guid.NewGuid().ToString("N"));
+        ApplicationPaths.Configure(["--profile", profile, "--primary-screen"]);
+        foreach (string command in new[] { "BeginCanvasGridCalibration", "BeginCanvasFourLines", "BeginCanvasFourPoints", "BeginEyedropper" })
+        {
+            using var fixture = new Fixture(app, offscreenMonitor: true);
+            fixture.Editor.Session.Document.Canvas.Projection.Enabled = true;
+            nint panel = new WindowInteropHelper(fixture.Panel).Handle;
+            SetActiveWindow(panel);
+            SetFocus(panel);
+            Pump();
+            check(command + " is invoked with real native focus on the still-visible parameter panel",
+                GetFocus() == panel && fixture.Panel.IsVisible && fixture.Host.IsEditing);
+            check(command + " fixture has no visible canvas input destination",
+                fixture.Host.Diagnostics.All(output => !output.InputVisible));
+            if (command == "BeginEyedropper") fixture.Invoke(command, Field<ColorField>(fixture.Canvas, "background"));
+            else fixture.Invoke(command);
+            check(command + " keeps the focused panel and other windows visible when canvas input cannot be acquired",
+                fixture.Panel.IsVisible && fixture.Secondary.IsVisible && GetFocus() == panel && fixture.Host.IsEditing);
+            check(command + " does not leave an active sampling or placement operation after a refused handoff",
+                typeof(DesktopSession).GetField("_canvasPlacementSession", Private)!.GetValue(fixture.Session) is null &&
+                typeof(DesktopSession).GetField("_canvasGridCalibrationSession", Private)!.GetValue(fixture.Session) is null &&
+                typeof(DesktopSession).GetField("_eyedropper", Private)!.GetValue(fixture.Session) is null && !fixture.Calibration.IsPlacing);
+        }
+    }
+
     internal static void Run(Action<string, bool> check, bool geometryOnly = false)
     {
         var previousContext = SynchronizationContext.Current;
@@ -61,7 +136,7 @@ internal static class CanvasAnchorCaptureTests
         var session = fixture.Editor.Session;
         session.Document.Canvas.Projection.Enabled = true; CanvasProjectionGeometry.InitializePlane(session.Document.Canvas);
         int undo = session.UndoCount;
-        fixture.Invoke("BeginCanvasFourLines");
+        fixture.StartCanvasOperation("BeginCanvasFourLines");
         check("four-line capture hides previously visible panels without altering history", !fixture.Panel.IsVisible && !fixture.Secondary.IsVisible && session.UndoCount == undo);
         PointD[][] segments = [[new(200, 200), new(500, 200)], [new(200, 500), new(500, 500)], [new(200, 200), new(200, 500)], [new(500, 200), new(500, 500)]];
         foreach (var pair in segments) { fixture.Pointer(OverlayPointerKind.Down, pair[0]); fixture.Pointer(OverlayPointerKind.Move, pair[1]); fixture.Pointer(OverlayPointerKind.Up, pair[1]); }
@@ -84,7 +159,7 @@ internal static class CanvasAnchorCaptureTests
         session.Document.Canvas.Grid.Visible = false;
         session.Document.Canvas.Grid.Color = 0xFFFF0000;
         typeof(DesktopSession).GetField("_canvasGuideOpacity", Private)!.SetValue(fixture.Session, 0d);
-        fixture.Invoke("BeginCanvasGridCalibration");
+        fixture.StartCanvasOperation("BeginCanvasGridCalibration");
         fixture.Pointer(OverlayPointerKind.Down, new(230, 230)); fixture.Pointer(OverlayPointerKind.Move, new(350, 380));
         Dispatcher.CurrentDispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(() =>
         {
@@ -132,7 +207,7 @@ internal static class CanvasAnchorCaptureTests
         check("sample application preserves authored red and reference opacity", session.Document.Canvas.Grid.Color == 0xFFFF0000 && Field<double>(fixture.Session,"_canvasGuideOpacity") == 0);
         check("calibration undo and redo remain single steps", session.Undo() && session.Redo());
         fixture.Panel.Show(); fixture.Secondary.Show();
-        fixture.Invoke("BeginCanvasGridCalibration"); fixture.Editor.Tool = EditorTool.Select; fixture.Invoke("SynchronizeCanvasTool");
+        fixture.StartCanvasOperation("BeginCanvasGridCalibration"); fixture.Editor.Tool = EditorTool.Select; fixture.Invoke("SynchronizeCanvasTool");
         Console.WriteLine($"SAMPLE_TOOL_EXIT active={typeof(DesktopSession).GetField("_canvasGridCalibrationSession", Private)!.GetValue(fixture.Session) is not null} panel={fixture.Panel.IsVisible} secondary={fixture.Secondary.IsVisible} tool={fixture.Editor.Tool}");
         check("switching away from Canvas cancels sampling and restores previous panels", typeof(DesktopSession).GetField("_canvasGridCalibrationSession", Private)!.GetValue(fixture.Session) is null && fixture.Panel.IsVisible);
         fixture.AssertNoDesktopInput(check);
@@ -170,7 +245,7 @@ internal static class CanvasAnchorCaptureTests
         typeof(OverlayHost).GetProperty(nameof(OverlayHost.IsEditing))!.SetValue(fixture.Host, true);
         check("leaving and re-entering editing cannot revive a pending rectification result", modeRequest.Cancelled && !modeRequest.MatchesContent(target));
         SetField("_canvasRectificationRequest", null);
-        fixture.Invoke("BeginCanvasGridCalibration");
+        fixture.StartCanvasOperation("BeginCanvasGridCalibration");
         check("known-cell calibration starts with the exact editor session and no document mutation", ReferenceEquals(Field<EditorSession>(fixture.Session, "_canvasGridCalibrationSession"), target) && target.UndoCount == undo);
         // This fixture sends plain Escape. Never borrow Alt/Ctrl state left by
         // an earlier HWND/input fixture; restore the exact thread state afterward.
@@ -178,16 +253,16 @@ internal static class CanvasAnchorCaptureTests
         if (typeof(DesktopSession).GetField("_canvasGridCalibrationSession", Private)!.GetValue(fixture.Session) is not null)
             Console.WriteLine($"CALIBRATION_ESCAPE modal={SessionKeyboardRouter.IsModal} modifiers={OverlayHost.CurrentModifiers} focus={System.Windows.Input.Keyboard.FocusedElement} focusVisible={(System.Windows.Input.Keyboard.FocusedElement as UIElement)?.IsVisible}");
         check("Escape clears known-cell state without a history entry", typeof(DesktopSession).GetField("_canvasGridCalibrationSession", Private)!.GetValue(fixture.Session) is null && target.UndoCount == undo);
-        fixture.Invoke("BeginCanvasGridCalibration");
+        fixture.StartCanvasOperation("BeginCanvasGridCalibration");
         var cancelledTarget = Field<CanvasSettingsTarget>(fixture.Session, "_canvasGridCalibrationTarget");
         fixture.Invoke("EndCanvasCalibration", false, true);
         fixture.Invoke("FinishCanvasGridCalibration", cancelledTarget);
         check("late known-cell completion after cancellation never opens a dialog or commits a fit", typeof(DesktopSession).GetField("_canvasGridCalibrationSession", Private)!.GetValue(fixture.Session) is null && target.UndoCount == undo);
-        fixture.Invoke("BeginCanvasGridCalibration");
+        fixture.StartCanvasOperation("BeginCanvasGridCalibration");
         var staleTarget = Field<CanvasSettingsTarget>(fixture.Session, "_canvasGridCalibrationTarget");
         fixture.Invoke("EndCanvasCalibration", false, true);
         fixture.Invoke("SetGroupCanvasMode", GroupCanvasMode.Temporary);
-        fixture.Invoke("BeginCanvasGridCalibration");
+        fixture.StartCanvasOperation("BeginCanvasGridCalibration");
         var freshTarget = Field<CanvasSettingsTarget>(fixture.Session, "_canvasGridCalibrationTarget");
         long revision = target.SceneRevision;
         fixture.Invoke("FinishCanvasGridCalibration", staleTarget);
@@ -201,10 +276,10 @@ internal static class CanvasAnchorCaptureTests
             target.ChangeEditingSubprojectCanvas("prepare calibration canvas", header => header.Canvas.Projection = target.Document.Canvas.Projection.Clone());
         }
         fixture.Invoke("SetGroupCanvasMode", GroupCanvasMode.Temporary); target.SetRootCanvas(RootCanvasKind.Foreground);
-        fixture.Invoke("BeginCanvasGridCalibration");
+        fixture.StartCanvasOperation("BeginCanvasGridCalibration");
         var oldRootTarget = Field<CanvasSettingsTarget>(fixture.Session, "_canvasGridCalibrationTarget");
         fixture.Invoke("EndCanvasCalibration", false, true); target.SetRootCanvas(RootCanvasKind.Background);
-        fixture.Invoke("BeginCanvasGridCalibration");
+        fixture.StartCanvasOperation("BeginCanvasGridCalibration");
         var newRootTarget = Field<CanvasSettingsTarget>(fixture.Session, "_canvasGridCalibrationTarget");
         revision = target.SceneRevision; undo = target.UndoCount;
         fixture.Invoke("FinishCanvasGridCalibration", oldRootTarget);
@@ -398,7 +473,18 @@ internal static class CanvasAnchorCaptureTests
             Panel.Show(); Secondary.Show();
         }
 
-        internal void Begin() => Invoke("BeginCanvasFourPoints");
+        internal void Begin() => StartCanvasOperation("BeginCanvasFourPoints");
+
+        internal void StartCanvasOperation(string command, params object[] arguments)
+        {
+            // These geometry fixtures keep canvas HWNDs and the input lease disabled.
+            // Model a surviving toolbar destination rather than hiding a focused pane
+            // with no real canvas input window to receive the focus.
+            nint toolbar = new WindowInteropHelper(Toolbar).Handle;
+            SetActiveWindow(toolbar);
+            SetFocus(toolbar);
+            Invoke(command, arguments);
+        }
         internal LayersWindow AttachLayers()
         {
             var layers = new LayersWindow(() => Editor.Session, () => true) { Owner = Toolbar };
@@ -450,4 +536,7 @@ internal static class CanvasAnchorCaptureTests
     }
     [DllImport("user32.dll")] private static extern bool IsWindowVisible(nint window);
     [DllImport("user32.dll")] private static extern nint GetForegroundWindow();
+    [DllImport("user32.dll")] private static extern nint GetFocus();
+    [DllImport("user32.dll")] private static extern nint SetFocus(nint window);
+    [DllImport("user32.dll")] private static extern nint SetActiveWindow(nint window);
 }

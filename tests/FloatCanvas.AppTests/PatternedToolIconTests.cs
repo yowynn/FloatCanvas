@@ -9,10 +9,12 @@ internal static class PatternedToolIconTests
     internal static void Run(Action<string, bool> check)
     {
         check("minimum highlighter dots stay substantially wider than maximum pen dots",
-            LongestInkRun(Pixels(EditorTool.Highlighter, StrokePattern.Dotted, 16)) >= LongestInkRun(Pixels(EditorTool.Freehand, StrokePattern.Dotted, 1024)) * 1.35);
+            LongestInkRun(Pixels(EditorTool.Highlighter, StrokePattern.Dotted, 16), ToolParameterIcon.HighlighterPreviewAlpha(100)) >=
+            LongestInkRun(Pixels(EditorTool.Freehand, StrokePattern.Dotted, 1024), 100) * 1.35);
         foreach (var tool in new[] { EditorTool.Freehand, EditorTool.Highlighter })
         {
             double[] widths = tool == EditorTool.Freehand ? [2, 6, 15.216, 24, 60] : [16, 24, 32, 64, 128];
+            int outsideTolerance = tool == EditorTool.Highlighter ? ToolParameterIcon.HighlighterPreviewAlpha(40) : 40;
             foreach (var pattern in new[] { StrokePattern.Solid, StrokePattern.Dashed, StrokePattern.Dotted })
             {
                 long previous = 0;
@@ -21,7 +23,7 @@ internal static class PatternedToolIconTests
                     byte[] sample = Pixels(tool, pattern, width), solid = Pixels(tool, StrokePattern.Solid, width);
                     long ink = 0; int outside = 0;
                     for (int i = 3; i < sample.Length; i += 4)
-                    { ink += sample[i]; if (sample[i] > solid[i] + 40) outside++; }
+                    { ink += sample[i]; if (sample[i] > solid[i] + outsideTolerance) outside++; }
                     check($"{tool} {pattern} width={width} visibly grows with stroke width", ink > previous * 1.05);
                     check($"{tool} {pattern} width={width} follows the same solid centerline", outside <= 8);
                     previous = ink;
@@ -37,11 +39,12 @@ internal static class PatternedToolIconTests
             var bitmap = new FormatConvertedBitmap((BitmapSource)((Image)ToolParameterIcon.Create(parameters)).Source, PixelFormats.Pbgra32, null, 0);
             int w = bitmap.PixelWidth, h = bitmap.PixelHeight;
             var pixels = new byte[w * h * 4]; bitmap.CopyPixels(pixels, w * 4, 0);
+            int minimumAlpha = tool == EditorTool.Highlighter ? ToolParameterIcon.HighlighterPreviewAlpha(100) : 100;
             var visited = new bool[w * h];
             var components = new List<(int Width, int Height, int Count)>();
             for (int start = 0; start < visited.Length; start++)
             {
-                if (visited[start] || pixels[start * 4 + 3] < 100) continue;
+                if (visited[start] || pixels[start * 4 + 3] < minimumAlpha) continue;
                 var queue = new Queue<int>(); queue.Enqueue(start); visited[start] = true;
                 int left = w, right = 0, top = h, bottom = 0, count = 0;
                 while (queue.TryDequeue(out int current))
@@ -54,7 +57,7 @@ internal static class PatternedToolIconTests
                         int nx = x + dx, ny = y + dy;
                         if (nx < 0 || nx >= w || ny < 0 || ny >= h) continue;
                         int next = ny * w + nx;
-                        if (visited[next] || pixels[next * 4 + 3] < 100) continue;
+                        if (visited[next] || pixels[next * 4 + 3] < minimumAlpha) continue;
                         visited[next] = true; queue.Enqueue(next);
                     }
                 }
@@ -65,7 +68,7 @@ internal static class PatternedToolIconTests
             check(name + " leaves drawing parameters unchanged", before == System.Text.Json.JsonSerializer.Serialize(parameters));
         }
     }
-    private static int LongestInkRun(byte[] pixels)
+    private static int LongestInkRun(byte[] pixels, int minimumAlpha)
     {
         int longest = 0;
         for (int x = 0; x < 96; x++)
@@ -73,7 +76,7 @@ internal static class PatternedToolIconTests
             int run = 0;
             for (int y = 0; y < 96; y++)
             {
-                run = pixels[(y * 96 + x) * 4 + 3] >= 100 ? run + 1 : 0;
+                run = pixels[(y * 96 + x) * 4 + 3] >= minimumAlpha ? run + 1 : 0;
                 longest = Math.Max(longest, run);
             }
         }

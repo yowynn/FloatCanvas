@@ -5,7 +5,8 @@ namespace FloatCanvas.Core;
 /// <summary>Closed vector contours shared by hit testing and rendering.</summary>
 public static class SymbolGeometry
 {
-    public static IReadOnlyList<SymbolKind> BuiltIns { get; } = Array.AsReadOnly(Enum.GetValues<SymbolKind>().Where(k => k != SymbolKind.Custom).ToArray());
+    public static IReadOnlyList<SymbolKind> BuiltIns { get; } = Array.AsReadOnly<SymbolKind>(
+        [SymbolKind.Star, .. Enum.GetValues<SymbolKind>().Where(kind => kind is not (SymbolKind.Star or SymbolKind.Custom))]);
     private static readonly IReadOnlyDictionary<SymbolKind, SymbolShape> shapes = BuiltIns.ToDictionary(k => k, Build);
     public static SymbolShape Shape(SymbolKind kind, SymbolShape? custom = null) => kind == SymbolKind.Custom
         ? custom ?? throw new ArgumentException("A custom symbol requires a saved outline.", nameof(custom)) : shapes[kind];

@@ -13,6 +13,7 @@ internal static class StyleVariantRenderingTests
         byte[] Render(CanvasElement element) => renderer.ExportPng(new() { Viewport = new(0, 0, 120, 120), Elements = [element] }, assets, true);
         ToolColorPartitionTests.Run(renderer, check);
         TextStyleRenderingTests.Run(renderer, check, output);
+        if (OperatingSystem.IsWindows()) NumberEmoji(renderer, assets, check, output);
         byte[] filledBytes = Render(badge);
         using var filled = SKBitmap.Decode(filledBytes);
         ElementAppearance.SetVariant(badge, ElementAppearance.NumberOutline);
@@ -55,6 +56,65 @@ internal static class StyleVariantRenderingTests
             Directory.CreateDirectory(output);
             File.WriteAllBytes(Path.Combine(output, "number-filled.png"), filledBytes);
             File.WriteAllBytes(Path.Combine(output, "number-outline.png"), outlineBytes);
+        }
+    }
+
+    private static void NumberEmoji(SceneRenderer renderer, AssetLibrary assets, Action<string, bool> check, string? output)
+    {
+        var badge = new CanvasElement { Kind = ElementKind.Number, NumberFormat = NumberFormat.Custom, Text = "🎉",
+            NumberTextSizeMode = NumberTextSizeMode.FitBadge,
+            Width = 128, Height = 128, Transform = Affine2D.Translation(8, 8),
+            Style = new() { Variant = ElementAppearance.NumberOutline, PrimaryColor = 0xFF9F6B53, SecondaryColor = 0xFF448361 } };
+        byte[] Render() => renderer.ExportPng(new() { Viewport = new(0, 0, 144, 144), Elements = [badge] }, assets, true);
+        using var opaque = SKBitmap.Decode(Render());
+        badge.Style.SecondaryColor = 0x80448361;
+        byte[] translucent = Render();
+        using var withEmoji = SKBitmap.Decode(translucent);
+        badge.Text = "";
+        using var withoutEmoji = SKBitmap.Decode(Render());
+        if (output is not null)
+        {
+            Directory.CreateDirectory(output);
+            File.WriteAllBytes(Path.Combine(output, "number-emoji-translucent.png"), translucent);
+        }
+
+        var opaqueBody = new SKColor(0xFF448361);
+        int unchanged = 0, artifacts = 0;
+        for (int y = 38; y < 106; y++)
+        for (int x = 38; x < 106; x++)
+        {
+            if (opaque.GetPixel(x, y) != opaqueBody) continue;
+            if (withEmoji.GetPixel(x, y) == withoutEmoji.GetPixel(x, y)) unchanged++;
+            else artifacts++;
+        }
+        check($"translucent number background shows through every clear emoji pixel ({artifacts} affected pixels)", unchanged > 100 && artifacts == 0);
+        check("the translucent badge retains the colorful party popper", withEmoji.Pixels.Any(pixel => pixel.Alpha == 255 && pixel.Red > 190 && pixel.Blue > 100 && pixel.Green < 100));
+
+        badge.Text = "🎉";
+        badge.Style.SecondaryColor = 0;
+        using var glyph = SKBitmap.Decode(Render());
+        badge.Style.SecondaryColor = 0x80448361;
+        foreach (uint alpha in new uint[] { 0x80, 0 })
+        {
+            badge.Style.PrimaryColor = (alpha << 24) | 0x009F6B53;
+            using var result = SKBitmap.Decode(Render());
+            int preserved = 0, replaced = 0, mismatches = 0;
+            for (int y = 38; y < 106; y++)
+            for (int x = 38; x < 106; x++)
+            {
+                var sample = glyph.GetPixel(x, y);
+                if (sample.Alpha == 0)
+                {
+                    if (result.GetPixel(x, y) == withoutEmoji.GetPixel(x, y)) preserved++;
+                    else mismatches++;
+                }
+                else if (sample.Alpha == 255)
+                {
+                    if (result.GetPixel(x, y).Alpha == alpha) replaced++;
+                    else mismatches++;
+                }
+            }
+            check($"emoji ink alpha {alpha} replaces only actual glyph pixels ({mismatches} mismatches)", preserved > 100 && replaced > 10 && mismatches == 0);
         }
     }
 }

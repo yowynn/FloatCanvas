@@ -9,9 +9,14 @@ namespace FloatCanvas.App;
 
 internal sealed partial class CanvasToolOptions
 {
+    private static readonly Geometry DepthPriorityGlyph = CreateDepthPriorityGlyph();
     private readonly StackPanel headerActions = new() { Orientation = Orientation.Horizontal };
     private readonly CaptionModeSwitch depthPriorityOcclusion = new(DepthIcon);
-    private readonly ToolbarOpacitySlider guideOpacity = new() { Width = 62, Height = 28, Margin = new(3, 0, 3, 0) };
+    private readonly ToolbarOpacitySlider guideOpacity = new()
+    {
+        Width = AppWindowChrome.CaptionActionWidth(2), Height = AppWindowChrome.CaptionButtonSize,
+        Margin = AppWindowChrome.CaptionActionMargin
+    };
     private bool depthPreview, previewAllowed = true;
 
     private void InitializePreviewControls()
@@ -67,12 +72,46 @@ internal sealed partial class CanvasToolOptions
 
     private static FrameworkElement DepthIcon(bool layers, string foreground)
     {
-        var icon = CommandGlyphs.Create(layers
-            ? "M1,5 L8,1 L15,5 L8,9 Z M1,8 L8,12 L15,8 M1,11 L8,15 L15,11"
-            : "M1,14 L5,8 H11 L15,14 Z M4,10 V5 H8 V10 Z M9,7 V1 H13 V7 Z");
+        if (!layers)
+        {
+            var silhouette = new System.Windows.Shapes.Path { Data = DepthPriorityGlyph };
+            silhouette.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, foreground);
+            var artwork = new Canvas { Width = 24, Height = 24, Children = { silhouette } };
+            return new Viewbox { Width = 16, Height = 16, IsHitTestVisible = false, Child = artwork };
+        }
+
+        var icon = CommandGlyphs.Create("M1,5 L8,1 L15,5 L8,9 Z M1,8 L8,12 L15,8 M1,11 L8,15 L15,11");
         icon.Width = icon.Height = 16;
         var path = ((Canvas)((Viewbox)icon).Child).Children.OfType<System.Windows.Shapes.Path>().Single();
         path.StrokeThickness = 1.3; path.SetResourceReference(System.Windows.Shapes.Shape.StrokeProperty, foreground);
         return icon;
+    }
+
+    private static Geometry CreateDepthPriorityGlyph()
+    {
+        var near = new RectangleGeometry(new Rect(4.5, 7.5, 8.5, 10.2), 1.4, 1.4);
+        var far = new RectangleGeometry(new Rect(11.5, 3.5, 6.5, 8), 1.2, 1.2);
+        var floor = Geometry.Parse("M6.2,14 H17.8 L21.2,20.2 H2.8 Z");
+        var ink = new Pen(Brushes.Black, 2) { LineJoin = PenLineJoin.Round };
+        var clearance = new Pen(Brushes.Black, 5) { LineJoin = PenLineJoin.Round };
+
+        // Cut a transparent gap around each nearer object before coloring the glyph.
+        Geometry Mask(Geometry shape) =>
+            new CombinedGeometry(GeometryCombineMode.Union, shape, shape.GetWidenedPathGeometry(clearance));
+
+        var nearMask = Mask(near);
+        var bothMasks = new CombinedGeometry(GeometryCombineMode.Union, nearMask, Mask(far));
+        var glyph = new GeometryGroup
+        {
+            FillRule = FillRule.Nonzero,
+            Children =
+            {
+                new CombinedGeometry(GeometryCombineMode.Exclude, floor.GetWidenedPathGeometry(ink), bothMasks),
+                new CombinedGeometry(GeometryCombineMode.Exclude, far.GetWidenedPathGeometry(ink), nearMask),
+                near.GetWidenedPathGeometry(ink)
+            }
+        };
+        glyph.Freeze();
+        return glyph;
     }
 }

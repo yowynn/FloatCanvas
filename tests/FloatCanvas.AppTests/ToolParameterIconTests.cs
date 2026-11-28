@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.IO;
 using FloatCanvas.App;
 using FloatCanvas.Core;
+using FloatCanvas.Rendering;
 using Controls=System.Windows.Controls;
 using Media=System.Windows.Media;
 using Imaging=System.Windows.Media.Imaging;
@@ -124,7 +125,9 @@ internal static class ToolParameterIconTests
             check(tool+" locked preset preview preserves configured ratio "+ratio,Math.Abs((double)bounds.Width/bounds.Height-ratio)<.06);
         }
         var highlighter=new ToolParameters {Tool=EditorTool.Highlighter,Style=new ElementStyle {Stroke=0x8053C7D3,Opacity=.5,StrokeWidth=24}};
-        check("highlighter preview describes its selected alpha and opacity",MaxAlpha(Bitmap(highlighter)) is > 30 and < 110);
+        int highlighterPreviewAlpha = MaxAlpha(Bitmap(highlighter));
+        check("highlighter preview is deeper than one pass while retaining the selected color alpha and stroke opacity",
+            highlighterPreviewAlpha is >= 28 and <= 30 && highlighterPreviewAlpha > SceneRenderer.HighlighterInkAlpha(128) * .5);
         highlighter.Style = new() { Foreground = ColorLibrary.ForegroundYellow, HighlighterTip = HighlighterTip.Flat, StrokeWidth = 32 };
         foreach (double angle in new[] { -90d, -35d, 0d, 35d, 90d })
         foreach (int size in new[] { 16, 24 })
@@ -135,7 +138,8 @@ internal static class ToolParameterIconTests
             highlighter.Style.StrokePattern = StrokePattern.Dashed;
             var dashedTip = Rasterize(ToolParameterIcon.Create(highlighter, size), size);
             check($"flat highlighter separates dashed and solid at {angle}° and {size} DIP",
-                InkCount(solid) - InkCount(dashedTip) >= 6 && InkCount(dashedTip) >= 12);
+                InkCount(solid, ToolParameterIcon.HighlighterPreviewAlpha(96)) - InkCount(dashedTip, ToolParameterIcon.HighlighterPreviewAlpha(96)) >= 6 &&
+                InkCount(dashedTip, ToolParameterIcon.HighlighterPreviewAlpha(96)) >= 12);
         }
         var symbols=new ToolParameters {Tool=EditorTool.Symbol,Symbol=SymbolKind.Heart};string heart=Hash(Bitmap(symbols));symbols.Symbol=SymbolKind.Hexagon;
         check("symbol preset previews retain distinct actual outlines",heart!=Hash(Bitmap(symbols)));
@@ -144,7 +148,7 @@ internal static class ToolParameterIconTests
         {
             var image=ToolParameterIcon.Create(new ToolParameters {Tool=tool});
             var pixels=Rasterize(image,16);
-            var bounds=InkBounds(pixels);
+            var bounds=InkBounds(pixels, tool == EditorTool.Highlighter ? ToolParameterIcon.HighlighterPreviewAlpha(32) : 32);
             Console.WriteLine($"ICON INK {tool}: {bounds.Width}x{bounds.Height} at 16 DIP");
             check(tool+" artwork fills a readable portion of the actual 16-DIP toolbar icon",Math.Max(bounds.Width,bounds.Height)>=13&&Math.Max(bounds.Width,bounds.Height)<=16);
         }
@@ -295,7 +299,8 @@ internal static class ToolParameterIconTests
                 return icon;
             }).ToArray();
             check($"{label} toolbar renders four distinct line patterns at {size} DIP",
-                icons.All(icon => InkCount(icon) >= 8) && icons.Select(Hash).Distinct().Count() == patterns.Length);
+                icons.All(icon => InkCount(icon, tool == EditorTool.Highlighter ? ToolParameterIcon.HighlighterPreviewAlpha(96) : 96) >= 8) &&
+                icons.Select(Hash).Distinct().Count() == patterns.Length);
         }
 
         var gridIcons = patterns.Select(pattern =>
@@ -321,9 +326,8 @@ internal static class ToolParameterIconTests
     private static void CheckMatchingArrowheads(IReadOnlyList<ToolPreset> presets, Action<string, bool> check)
     {
         var single = presets.Single(p => p.Id == "official.arrow").Parameters;
-        var both = presets.Single(p => p.Id == "official.double-arrow").Parameters;
-        check("official arrows use the same stroke width and automatic head size",
-            single.Style.StrokeWidth == both.Style.StrokeWidth && single.Style.ArrowHeadSize == 0 && both.Style.ArrowHeadSize == 0);
+        var both = single.Clone();
+        both.Style.StartArrowHead = single.Style.EndArrowHead;
         // The gallery renders at 24 DIP. Isolate its actual artwork from the checkerboard.
         static Imaging.BitmapSource GalleryInk(ToolParameters p)
         {
@@ -346,19 +350,38 @@ internal static class ToolParameterIconTests
             check($"{name}: same endpoint coverage at 24 DIP ({singleInk:F2} vs {doubleInk:F2} px)",
                 singleInk > 3 && Math.Abs(singleInk - doubleInk) < 1);
         }
-        Compare(single, both, "official single and double arrows");
+        Compare(single, both, "single and double arrows with matching head configuration");
         double smallSingle = EndInk(Rasterize(ToolParameterIcon.Create(single, 16), 16));
         double smallDouble = EndInk(Rasterize(ToolParameterIcon.Create(both, 16), 16));
-        check($"official arrows keep the common head at toolbar size ({smallSingle:F2} vs {smallDouble:F2} px)",
+        check($"matching arrows keep the common head at toolbar size ({smallSingle:F2} vs {smallDouble:F2} px)",
             smallSingle > 3 && Math.Abs(smallSingle - smallDouble) < 1);
         var curved = single.Clone(); curved.Style.LineArcBulge = ElementGeometry.DefaultLineArcBulge;
         var curvedPair = curved.Clone(); curvedPair.Style.StartArrowHead = ArrowHeadStyle.Diamond;
         Compare(curved, curvedPair, "curved line with a different opposite head");
         check("curved preview includes the entire arrow artwork", HasTransparentEdges(Bitmap(curved)) && HasTransparentEdges(Bitmap(curvedPair)));
+        var openArc = presets.Single(p => p.Id == "official.arc-arrow").Parameters;
+        var arcPreview = Bitmap(openArc);
+        var pixels = new byte[arcPreview.PixelWidth * arcPreview.PixelHeight * 4];
+        arcPreview.CopyPixels(pixels, arcPreview.PixelWidth * 4, 0);
+        int firstTipPixel = -1;
+        for (int index = 3; index < pixels.Length; index += 4)
+            if (pixels[index] >= 100) { firstTipPixel = index / 4; break; }
+        check("the official open arc's tip points to the upper-right end of the thumbnail",
+            firstTipPixel >= 0 && firstTipPixel % arcPreview.PixelWidth > arcPreview.PixelWidth * 5 / 6 &&
+            HasTransparentEdges(arcPreview));
         var scaled = both.Clone(); scaled.Style.ArrowHeadSize = 8;
         double narrow = EndInk(GalleryInk(scaled));
         scaled.Style.ArrowHeadSize = 16;
         check("explicit head size is visible on a double-arrow preset", EndInk(GalleryInk(scaled)) > narrow + 3);
+        var widths = presets.Single(p => p.Id == "official.line").Parameters.Clone();
+        widths.Style.StrokeWidth = 2;
+        double thin = EndInk(GalleryInk(widths));
+        widths.Style.StrokeWidth = 4;
+        double standard = EndInk(GalleryInk(widths));
+        widths.Style.StrokeWidth = 6;
+        double bold = EndInk(GalleryInk(widths));
+        check($"2, 4 and 6 pixel lines show different ink coverage at gallery size ({thin:F2}, {standard:F2}, {bold:F2})",
+            standard > thin + 2 && bold > standard + 2);
         foreach (var head in new[] { ArrowHeadStyle.FilledTriangle, ArrowHeadStyle.Open, ArrowHeadStyle.Diamond })
         {
             var first = single.Clone(); first.Style.ArrowHeadSize = 13;
@@ -375,16 +398,16 @@ internal static class ToolParameterIconTests
         image.Measure(new Wpf.Size(size,size));image.Arrange(new Wpf.Rect(0,0,size,size));image.UpdateLayout();
         var pixels=new Imaging.RenderTargetBitmap(size,size,96,96,Media.PixelFormats.Pbgra32);pixels.Render(image);return pixels;
     }
-    private static Wpf.Int32Rect InkBounds(Imaging.BitmapSource bitmap)
+    private static Wpf.Int32Rect InkBounds(Imaging.BitmapSource bitmap, int minimumAlpha = 32)
     {
         byte[] bytes=new byte[bitmap.PixelWidth*bitmap.PixelHeight*4];bitmap.CopyPixels(bytes,bitmap.PixelWidth*4,0);
         int left=bitmap.PixelWidth,top=bitmap.PixelHeight,right=-1,bottom=-1;
-        for(int y=0;y<bitmap.PixelHeight;y++)for(int x=0;x<bitmap.PixelWidth;x++)if(bytes[(y*bitmap.PixelWidth+x)*4+3]>=32)
+        for(int y=0;y<bitmap.PixelHeight;y++)for(int x=0;x<bitmap.PixelWidth;x++)if(bytes[(y*bitmap.PixelWidth+x)*4+3]>=minimumAlpha)
         {left=Math.Min(left,x);top=Math.Min(top,y);right=Math.Max(right,x);bottom=Math.Max(bottom,y);}
         return right<left?Wpf.Int32Rect.Empty:new(left,top,right-left+1,bottom-top+1);
     }
-    private static int InkCount(Imaging.BitmapSource bitmap)
-    {byte[] bytes=new byte[bitmap.PixelWidth*bitmap.PixelHeight*4];bitmap.CopyPixels(bytes,bitmap.PixelWidth*4,0);int count=0;for(int i=3;i<bytes.Length;i+=4)if(bytes[i]>=96)count++;return count;}
+    private static int InkCount(Imaging.BitmapSource bitmap, int minimumAlpha = 96)
+    {byte[] bytes=new byte[bitmap.PixelWidth*bitmap.PixelHeight*4];bitmap.CopyPixels(bytes,bitmap.PixelWidth*4,0);int count=0;for(int i=3;i<bytes.Length;i+=4)if(bytes[i]>=minimumAlpha)count++;return count;}
     private static bool HasTaperedTip(Imaging.BitmapSource bitmap)
     {
         byte[] bytes=new byte[bitmap.PixelWidth*bitmap.PixelHeight*4];bitmap.CopyPixels(bytes,bitmap.PixelWidth*4,0);

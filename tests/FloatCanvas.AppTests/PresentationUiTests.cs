@@ -33,9 +33,14 @@ internal static class PresentationUiTests
         var library = new ToolPresetLibrary(Path.Combine(folder, "official.json"));
         var presets = library.OfficialFor(EditorTool.Presentation);
         check("presentation appends its enum without renumbering existing tool and element IDs", (int)EditorTool.Canvas == 22 && (int)EditorTool.Presentation == 23 && (int)ElementKind.LiveBlur == 14 && (int)ElementKind.Presentation == 15);
-        check("keyboard and mouse tools each provide three official recipes in the curated catalog", library.Official.Count == 57 && presets.Select(preset => preset.Id).SequenceEqual(new[] { "official.presentation-keys", "official.presentation-keycaps", "official.presentation-keyboard" }) && library.OfficialFor(EditorTool.PointerPresentation).Count == 3);
+        check("keyboard and mouse tools each provide three official recipes in the curated catalog", presets.Select(preset => preset.Id).SequenceEqual(new[] { "official.presentation-keys", "official.presentation-keycaps", "official.presentation-keyboard" }) && library.OfficialFor(EditorTool.PointerPresentation).Count == 3);
         var keys = library.Apply("official.presentation-keys"); var pointer = LegacyPointer(keys);
-        check("key panel preset has bounded geometry canonical appearance and all-key recording", keys.DefaultWidth == 360 && keys.DefaultHeight == 120 && keys.Presentation is { Modules: PresentationModules.Keys, KeyDisplay: PresentationKeyDisplayMode.AllPhysicalKeys } && keys.Style.Foreground == 0xfff8fafc && keys.Style.Background == 0xdd20252f && keys.IsValid());
+        check("standard key panel records two recent shortcuts with a longer fade", keys.DefaultWidth == 360 && keys.DefaultHeight == 120 &&
+            keys.Presentation is { Modules: PresentationModules.Keys, DisplayStyle: PresentationDisplayStyle.Log,
+                KeyDisplay: PresentationKeyDisplayMode.ShortcutChords, RecentChordLimit: 2, KeyHoldMilliseconds: 1500 } && keys.IsValid());
+        check("key practice records three recent entries in the all-key keycap view", library.Apply("official.presentation-keycaps").Presentation is
+            { DisplayStyle: PresentationDisplayStyle.Keycaps, KeyDisplay: PresentationKeyDisplayMode.AllPhysicalKeys,
+                RecentChordLimit: 3, KeyHoldMilliseconds: 1200 });
         var keyboardPreset = library.Apply("official.presentation-keyboard");
         var presetKeys = keyboardPreset.Presentation!.KeyboardLayout?.Keys ?? PresentationKeyboardLayout.CreateDefault().Keys;
         check("the official live keyboard preset starts with every lock indicator disabled",
@@ -75,8 +80,8 @@ internal static class PresentationUiTests
         var created = session.Document.Elements.Single();
         check("presentation click creates one selectable ordinary authored region", created.Kind == ElementKind.Presentation && created.Presentation?.Modules == PresentationModules.Keys && Math.Abs(created.Width - created.Style.FontSize * PresentationLayout.LogWidthPerFontSize) < 1e-8 && ElementGeometry.PreservesAspect(created) && session.Selection.SetEquals([created.Id]) && session.UndoCount == 1);
         controller.Presentation!.KeyHoldMilliseconds = 1900;
-        check("created presentation settings do not alias future tool settings", created.Presentation!.KeyHoldMilliseconds == 900);
-        check("presentation creation is a single reversible transaction", session.Undo() && session.Document.Elements.Count == 0 && session.Redo() && session.Document.Elements.Single().Presentation!.KeyHoldMilliseconds == 900);
+        check("created presentation settings do not alias future tool settings", created.Presentation!.KeyHoldMilliseconds == 1500);
+        check("presentation creation is a single reversible transaction", session.Undo() && session.Document.Elements.Count == 0 && session.Redo() && session.Document.Elements.Single().Presentation!.KeyHoldMilliseconds == 1500);
         controller.Tool = EditorTool.Presentation;
         controller.Pointer(new(OverlayPointerKind.Down, new(600, 300), OverlayMouseButton.Left, OverlayModifiers.Control));
         controller.Pointer(new(OverlayPointerKind.Move, new(860, 470), OverlayMouseButton.Left, OverlayModifiers.Control));
@@ -145,12 +150,16 @@ internal static class PresentationUiTests
         var panel = new ToolOptionsPanel(controller, new(Path.Combine(folder, "tool-recipes.json")), new(Path.Combine(folder, "colors.json"))); panel.PrepareForShow();
         var settings = Field<PresentationSettingsPanel>(panel, "presentationSettings"); string document = JsonSerializer.Serialize(session.Document);
         panel.SetPresentationRuntimeUi(_ => new(true, true, false, "Presentation.Status.Running"));
-        check("keyboard tool has no recording checkbox and preserves authored data", !Descendants(settings).OfType<CheckBox>().Any() && controller.Presentation is { Modules: PresentationModules.Keys } && JsonSerializer.Serialize(session.Document) == document && session.UndoCount == 0);
+        var typing = Find<CheckBox>(settings, "Presentation.HideWhileTyping");
+        check("keyboard tool offers a default-off typing filter with no recording switch", Descendants(settings).OfType<CheckBox>().Single() == typing &&
+            typing.IsChecked == false && controller.Presentation is { Modules: PresentationModules.Keys, HideWhileTyping: false });
+        typing.IsChecked = true; typing.RaiseEvent(new RoutedEventArgs(CheckBox.ClickEvent));
+        check("tool typing filter applies to future keyboard layers", controller.Presentation!.HideWhileTyping && JsonSerializer.Serialize(session.Document) == document && session.UndoCount == 0);
         var hold = Find<TextBox>(settings, "Presentation.KeyHold"); hold.Text = "42";
-        check("out-of-range presentation text drafts cannot publish tool values", controller.Presentation!.KeyHoldMilliseconds == 900 && Field<TextBlock>(panel, "status").Visibility == Visibility.Visible && Field<TextBlock>(panel, "status").Text.StartsWith("⚠ ", StringComparison.Ordinal));
+        check("out-of-range presentation text drafts cannot publish tool values", controller.Presentation!.KeyHoldMilliseconds == 1500 && Field<TextBlock>(panel, "status").Visibility == Visibility.Visible && Field<TextBlock>(panel, "status").Text.StartsWith("⚠ ", StringComparison.Ordinal));
         panel.RefreshPresentationRuntimeUi();
-        check("runtime-only tool refresh preserves a local numeric draft and leaves source history untouched", hold.Text == "42" && controller.Presentation.KeyHoldMilliseconds == 900 && session.UndoCount == 0 && JsonSerializer.Serialize(session.Document) == document);
-        hold.Text = "1800"; panel.PrepareForShow(); check("valid presentation values publish without changing hidden module parameters", controller.Presentation.KeyHoldMilliseconds == 1800 && controller.Presentation.TrailMilliseconds == 800 && controller.Presentation.KeyDisplay == PresentationKeyDisplayMode.AllPhysicalKeys);
+        check("runtime-only tool refresh preserves a local numeric draft and leaves source history untouched", hold.Text == "42" && controller.Presentation.KeyHoldMilliseconds == 1500 && session.UndoCount == 0 && JsonSerializer.Serialize(session.Document) == document);
+        hold.Text = "1800"; panel.PrepareForShow(); check("valid presentation values publish without changing hidden module parameters", controller.Presentation.KeyHoldMilliseconds == 1800 && controller.Presentation.TrailMilliseconds == 800 && controller.Presentation.KeyDisplay == PresentationKeyDisplayMode.ShortcutChords);
     }
     private static void Inspector(Action<string, bool> check)
     {
@@ -163,7 +172,7 @@ internal static class PresentationUiTests
         check("legacy maximum width is not exposed as a keyboard setting", !Descendants(settings).OfType<TextBox>().Any(box => AutomationProperties.GetName(box) == L.Get("Presentation.PanelWidth")));
         var hold = Find<TextBox>(settings, "Presentation.KeyHold"); hold.Text = "1500"; inspector.CompletePendingEdit();
         check("multi-keyboard edits preserve each source's hidden legacy settings in one undo", session.Document.Elements.All(element => element.Presentation!.KeyHoldMilliseconds == 1500) && session.Document.Elements.Select(element => element.Presentation!.CursorRadiusPixels).SequenceEqual(new[] { 18d, 42d }) && session.Document.Elements.Select(element => element.Presentation!.KeyPanelMaximumWidth).SequenceEqual(new[] { 250d, 480d }) && session.UndoCount == 1);
-        check("keyboard Inspector has no recording or layer-owned pointer switches", !Descendants(settings).OfType<CheckBox>().Any());
+        check("keyboard Inspector offers the typing filter without recording or pointer switches", Descendants(settings).OfType<CheckBox>().Single() == Find<CheckBox>(settings, "Presentation.HideWhileTyping"));
         check("presentation Inspector undo restores the exact owned source snapshot", session.Undo() && JsonSerializer.Serialize(session.Document) == original);
         inspector.PrepareForShow(); string unchanged = JsonSerializer.Serialize(session.Document); session.BeginTransaction("foreign");
         hold = Find<TextBox>(settings, "Presentation.KeyHold"); hold.Text = "1775";

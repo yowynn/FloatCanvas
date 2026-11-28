@@ -36,6 +36,7 @@ internal static class PresentationKeyboardStylesTests
         KeyAppearance(check);
         OverlapOrder(check);
         DeviceButtons(check);
+        DuplicateBindings(check);
         var unitKey = new PresentationKeyboardKey();
         var wideKey = new PresentationKeyboardKey { Width = 4 };
         var largeKey = new PresentationKeyboardKey { Width = 4, Height = 4 };
@@ -53,6 +54,13 @@ internal static class PresentationKeyboardStylesTests
         using var alternateAlignment = Render(renderer, scene);
         check("physical keyboard does not depend on log panel alignment", alternateAlignment.Pixels.SequenceEqual(idle.Pixels));
         layer.Presentation.KeyPanelAlignment = PresentationPanelAlignment.BottomLeft;
+        var escape = new PresentationKeyCap(0x1B, "Esc", ScanCode: 1);
+        renderer.PresentationFrame = new(1, 4, TimeSpan.FromSeconds(1), pressedKeys: [escape]);
+        using var heldEscape = Render(renderer, scene);
+        renderer.PresentationFrame = new(1, 5, TimeSpan.FromSeconds(1), pressedKeys: [escape], keyboardSuppressed: true, showPreviousChords: true);
+        using var pendingEscape = Render(renderer, scene);
+        check("focus reclassification leaves the already-held Escape keycap visually unchanged",
+            !idle.Pixels.SequenceEqual(heldEscape.Pixels) && heldEscape.Pixels.SequenceEqual(pendingEscape.Pixels));
         renderer.PresentationFrame = new(1, 4, TimeSpan.FromSeconds(1), pressedKeys: [new(0xA2, "Ctrl", true, 0x1D, false)]);
         using var leftCtrl = Render(renderer, scene);
         renderer.PresentationFrame = new(1, 5, TimeSpan.FromSeconds(1), pressedKeys: [new(0xA3, "Ctrl", true, 0x1D, true)]);
@@ -167,7 +175,9 @@ internal static class PresentationKeyboardStylesTests
             Keys = [
                 new() { VirtualKey = 0x41, Label = "A" },
                 new() { DeviceType = PresentationKeyDevice.Mouse, VirtualKey = 1, Label = "Mouse", X = 1 },
-                new() { DeviceType = PresentationKeyDevice.Gamepad, VirtualKey = (int)PresentationGamepadButton.A, Label = "A", X = 2 }
+                new() { DeviceType = PresentationKeyDevice.Gamepad, VirtualKey = (int)PresentationGamepadButton.A, Label = "A", X = 2 },
+                new() { DeviceType = PresentationKeyDevice.Mouse, VirtualKey = 6, Label = "Wheel ↑", X = 3 },
+                new() { DeviceType = PresentationKeyDevice.Mouse, VirtualKey = 7, Label = "Wheel ↓", X = 4 }
             ]
         };
         var scene = Scene(layer);
@@ -176,6 +186,15 @@ internal static class PresentationKeyboardStylesTests
         using var key = RenderHeld(new(0x41, "A"));
         using var mouse = RenderHeld(new(1, "Mouse", DeviceType: PresentationKeyDevice.Mouse));
         using var controller = RenderHeld(new((int)PresentationGamepadButton.A, "A", DeviceType: PresentationKeyDevice.Gamepad));
+        using var wheelUp = RenderHeld(new(6, "Wheel ↑", DeviceType: PresentationKeyDevice.Mouse));
+        using var wheelDown = RenderHeld(new(7, "Wheel ↓", DeviceType: PresentationKeyDevice.Mouse));
+        check("vertical wheel directions light distinct authored mouse keycaps",
+            !wheelUp.Pixels.SequenceEqual(idle.Pixels) && !wheelDown.Pixels.SequenceEqual(idle.Pixels) &&
+            !wheelUp.Pixels.SequenceEqual(wheelDown.Pixels));
+        renderer.PresentationFrame = new(1, 2, TimeSpan.Zero, pressedKeys: [new(1, "Mouse", DeviceType: PresentationKeyDevice.Mouse)],
+            keyboardSuppressed: true);
+        using var mouseDuringFocusCheck = Render(renderer, scene);
+        check("checking keyboard focus preserves the mouse keycap pixels", mouse.Pixels.SequenceEqual(mouseDuringFocusCheck.Pixels));
         check("keyboard, mouse and controller input light different cells", !key.Pixels.SequenceEqual(idle.Pixels) &&
             !mouse.Pixels.SequenceEqual(idle.Pixels) && !controller.Pixels.SequenceEqual(idle.Pixels) &&
             !key.Pixels.SequenceEqual(controller.Pixels) && !mouse.Pixels.SequenceEqual(controller.Pixels) &&
@@ -188,6 +207,30 @@ internal static class PresentationKeyboardStylesTests
         }
     }
 
+    private static void DuplicateBindings(Action<string, bool> check)
+    {
+        var layer = Layer();
+        layer.Presentation!.DisplayStyle = PresentationDisplayStyle.Keyboard;
+        var original = new PresentationKeyboardKey { VirtualKey = 0x41, ScanCode = 30, Label = "A" };
+        var copy = original.Clone();
+        copy.X = 2; copy.CustomId = "key:" + Guid.NewGuid().ToString("N");
+        layer.Presentation.KeyboardLayout = new() { Keys = [original, copy] };
+        var scene = Scene(layer);
+        using var renderer = new SceneRenderer();
+        using var idle = Render(renderer, scene);
+        renderer.PresentationFrame = new(1, 1, TimeSpan.Zero, pressedKeys: [new(0x41, "A", ScanCode: 30)]);
+        using var pressed = Render(renderer, scene);
+        bool left = false, right = false;
+        for (int y = 0; y < idle.Height; y++)
+        for (int x = 0; x < idle.Width; x++)
+        {
+            if (idle.GetPixel(x, y) == pressed.GetPixel(x, y)) continue;
+            if (x < 475) left = true; else right = true;
+        }
+        renderer.PresentationFrame = PresentationFrame.Empty;
+        using var released = Render(renderer, scene);
+        check("one press lights both copies and release restores both keycaps", left && right && released.Pixels.SequenceEqual(idle.Pixels));
+    }
     private static void DualLabels(Action<string, bool> check)
     {
         var layer = Layer(); layer.Width = 260; layer.Height = 260; layer.Style.FontSize = 48;

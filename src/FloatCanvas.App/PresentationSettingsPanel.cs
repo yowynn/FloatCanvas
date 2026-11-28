@@ -42,6 +42,11 @@ internal sealed class PresentationSettingsPanel : StackPanel
         var options = new StackPanel(); options.Children.Add(recordOptions); options.Children.Add(keyboardOptions);
         modeOptions = new(options); Children.Add(modeOptions);
         Choice(this, "KeyboardScope", "Presentation.KeyboardScope", Enum.GetValues<PresentationKeyboardScope>().Select(value => (L.Get("Presentation.Scope." + value), (object)value)));
+        var hideWhileTyping = new CheckBox();
+        var typingRow = PropertyPanelLayout.BooleanRow(L.Get("Presentation.HideWhileTyping"), hideWhileTyping);
+        entries.Add("HideWhileTyping", new(hideWhileTyping, value => hideWhileTyping.IsChecked = (bool?)value));
+        rows.Add("HideWhileTyping", typingRow); Children.Add(typingRow);
+        hideWhileTyping.Click += (_, _) => Commit("HideWhileTyping", hideWhileTyping.IsChecked == true);
         Choice(this, "KeyPanelAlignment", "Presentation.Alignment", Enum.GetValues<PresentationPanelAlignment>().Select(value => (L.Get("Presentation.Alignment." + value), (object)value)));
         var hint = new TextBlock { Text = L.Get("Presentation.RegionHint"), FontSize = 11, TextWrapping = TextWrapping.Wrap, Margin = new(0, 6, 0, 4) };
         hint.SetResourceReference(TextBlock.ForegroundProperty, "CanvasMuted"); Children.Add(hint);
@@ -160,6 +165,7 @@ internal sealed class PresentationSettingsPanel : StackPanel
     }
     private static object? Get(PresentationSettings value, string key) => key switch
     {
+        "HideWhileTyping" => value.HideWhileTyping,
         "KeyboardLayout" => value.KeyboardLayout, "KeyDisplay" => value.KeyDisplay, "KeyboardScope" => value.KeyboardScope, "KeyPanelAlignment" => value.KeyPanelAlignment,
         "RecentChordLimit" => value.RecentChordLimit, "KeyHoldMilliseconds" => value.KeyHoldMilliseconds, "KeyPanelMaximumWidth" => value.KeyPanelMaximumWidth,
         _ => throw new ArgumentOutOfRangeException(nameof(key))
@@ -168,6 +174,7 @@ internal sealed class PresentationSettingsPanel : StackPanel
     {
         switch (key)
         {
+            case "HideWhileTyping": target.HideWhileTyping = (bool)value!; break;
             case "DisplayStyle": target.DisplayStyle = (PresentationDisplayStyle)value!; break;
             case "KeyboardLayout": target.KeyboardLayout = (value as PresentationKeyboardLayout)?.Clone(); break;
             case "KeyDisplay": target.KeyDisplay = (PresentationKeyDisplayMode)value!; break;

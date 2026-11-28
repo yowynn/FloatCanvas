@@ -55,7 +55,7 @@ internal sealed partial class CanvasToolOptions : UserControl, IToolOptionsConte
     public FrameworkElement Parameters => this;
     public FrameworkElement Presets => presets;
     public ToolOptionsHeader Header => new(L.Get("Tool.Canvas"), TargetLabel, L.Get("Canvas.Help"),
-        L.Get("Canvas.HelpText") + "\n\n" + L.Get("Canvas.PinHelp") + "\n\n" + L.Get("Canvas.MultiMonitorHelp") + "\n\n" + L.Get("CanvasPreset.Scope"), headerActions);
+        L.Get("Canvas.HelpText"), headerActions);
     internal void NotifyHeaderChanged() => HeaderChanged?.Invoke();
     private void BindTextGesture(NumericValueField field, string invalidMessageKey = "ToolOptions.InvalidNumber")
     {

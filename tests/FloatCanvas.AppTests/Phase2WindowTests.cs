@@ -48,8 +48,11 @@ internal static class Phase2WindowTests
         canvas.Close(); Invoke("OpenCanvasSettings"); Pump();
         check("manually closed canvas settings reopen unpinned", canvas.IsVisible && !Field<bool>(session, "_toolOptionsPinned"));
         var help = (Button)canvas.Template.FindName("Help", canvas);
-        var actions = (FrameworkElement)canvas.Resources["CanvasWindowActions"];
-        check("canvas caption shares the standard pin-before-help order", actions.TranslatePoint(new(), canvas).X < help.TranslatePoint(new(), canvas).X);
+        var pin = Field<Button>(session, "_toolOptionsPin");
+        var separator = (Border)canvas.Template.FindName("HeaderActionsSeparator", canvas);
+        check("canvas caption separates its preview controls from its standard pin and help",
+            separator.Visibility == Visibility.Visible && separator.TranslatePoint(new(), canvas).X < pin.TranslatePoint(new(), canvas).X &&
+            pin.TranslatePoint(new(), canvas).X < help.TranslatePoint(new(), canvas).X);
 
         object? Invoke(string method, params object[] args) => typeof(DesktopSession).GetMethod(method, Private)!.Invoke(session, args);
     }

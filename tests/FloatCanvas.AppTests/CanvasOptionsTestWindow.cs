@@ -18,10 +18,8 @@ internal sealed class CanvasOptionsTestWindow : Window
         AppWindowChrome.Apply(this);
         Pin = ActionIconButton.Create(PanelActionIcon.Pin, "Pin", () => SetPinned(!IsPinned));
         Pin.Width = Pin.Height = 28; Pin.Style = (Style)FindResource("CanvasCaptionButton"); Pin.Margin = new(3, 0, 3, 0);
-        var custom = new System.Windows.Controls.ContentControl();
-        var actions = new System.Windows.Controls.StackPanel { Orientation = System.Windows.Controls.Orientation.Horizontal };
-        actions.Children.Add(custom); actions.Children.Add(Pin); AppWindowChrome.SetHeaderActions(this, actions);
-        Panel.HeaderChanged += () => { var header = Panel.Header; custom.Content = header.Actions; Title = header.Title; AppWindowChrome.SetHeaderDetail(this, header.Target, true); AppWindowChrome.SetHelp(this, header.HelpTitle, header.HelpText); };
+        AppWindowChrome.SetHeaderPin(this, Pin);
+        Panel.HeaderChanged += () => { var header = Panel.Header; AppWindowChrome.SetHeaderActions(this, header.Actions); Title = header.Title; AppWindowChrome.SetHeaderDetail(this, header.Target); AppWindowChrome.SetHelp(this, header.HelpTitle, header.HelpText); };
         ToolOptionsKeyboardRoute.Attach(this, () => { if (Options.TryCloseColorPicker()) return true; if (IsPinned) return false; Hide(); Dismissed?.Invoke(); return true; }, key => CommandKey?.Invoke(key));
         Closed += (_, _) => Options.CancelEditing();
     }

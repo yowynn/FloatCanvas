@@ -20,7 +20,8 @@ internal class CaptionModeSwitch : Button
     internal CaptionModeSwitch(Func<bool, string, FrameworkElement> icon)
     {
         this.icon = icon;
-        Width = 62; Height = 28; MinWidth = MinHeight = 0; Padding = new(2); Margin = new(3,0,3,0);
+        Width = AppWindowChrome.CaptionActionWidth(2); Height = AppWindowChrome.CaptionButtonSize;
+        MinWidth = MinHeight = 0; Padding = new(2); Margin = AppWindowChrome.CaptionActionMargin;
         SetResourceReference(StyleProperty, "CanvasCaptionButton");
         BorderThickness = new(1); SetResourceReference(BorderBrushProperty, "CanvasBorder");
         UseLayoutRounding = true;

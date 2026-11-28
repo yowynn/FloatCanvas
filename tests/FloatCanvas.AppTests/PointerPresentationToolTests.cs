@@ -49,8 +49,17 @@ internal static class PointerPresentationToolTests
     {
         string path = Path.Combine(folder, "presets.json"); var library = new ToolPresetLibrary(path);
         var official = library.OfficialFor(EditorTool.PointerPresentation);
-        check("official mouse presets are independent halo click and trail recipes", official.Select(p => p.Id).SequenceEqual(new[] { "official.presentation-pointer-halo", "official.presentation-pointer-clicks", "official.presentation-pointer-trail" }) && official.All(p => p.Parameters.IsValid() && p.Parameters.PointerPresentation is { Enabled: false, ColorAlphaVersion: 1 }));
-        check("mouse recipes enable their named effects with distinct complete configurations", official[0].Parameters.PointerPresentation is { CursorEnabled: true, ClicksEnabled: false, TrailEnabled: false } && official[1].Parameters.PointerPresentation is { CursorEnabled: false, ClicksEnabled: true, TrailEnabled: false } && official[2].Parameters.PointerPresentation is { CursorEnabled: true, ClicksEnabled: false, TrailEnabled: true });
+        check("official mouse presets are independent standard click and drag recipes", official.Select(p => p.Id).SequenceEqual(new[] { "official.presentation-pointer-halo", "official.presentation-pointer-clicks", "official.presentation-pointer-trail" }) && official.All(p => p.Parameters.IsValid() && p.Parameters.PointerPresentation is { Enabled: false, ColorAlphaVersion: 1 }));
+        check("standard mouse demo combines a halo with the original quick click rings", library.Apply(official[0].Id).PointerPresentation is
+            { CursorEnabled: true, ClicksEnabled: true, TrailEnabled: false, CursorRadiusPixels: 18 } standard &&
+            new[] { standard.LeftClick, standard.RightClick, standard.MiddleClick }.All(click => click is
+                { Shape: PresentationClickShape.Ring, RadiusPixels: 24, StrokeWidthPixels: 2, DurationMilliseconds: 450 }));
+        check("click demo shows only the larger slower click rings", library.Apply(official[1].Id).PointerPresentation is
+            { CursorEnabled: false, ClicksEnabled: true, TrailEnabled: false } clicks &&
+            new[] { clicks.LeftClick, clicks.RightClick, clicks.MiddleClick }.All(click => click is
+                { Shape: PresentationClickShape.Ring, RadiusPixels: 30, DurationMilliseconds: 600 }));
+        check("drag demo combines a halo with a short blue trail", library.Apply(official[2].Id).PointerPresentation is
+            { CursorEnabled: true, ClicksEnabled: false, TrailEnabled: true, TrailWidthPixels: 3, TrailMilliseconds: 600 });
         var applied = library.Apply(official[1].Id); applied.PointerPresentation!.LeftClick.Color = 0;
         check("applying or editing one recipe cannot rewrite an official mouse definition", library.Apply(official[1].Id).PointerPresentation!.LeftClick.Color != 0);
         var source = new ToolParameters { Tool = EditorTool.PointerPresentation, PointerPresentation = new() { Enabled = true, CursorColor = 0x77112233, TrailEnabled = true, LeftClick = new() { Color = 0x55445566, Shape = PresentationClickShape.Disc } } };

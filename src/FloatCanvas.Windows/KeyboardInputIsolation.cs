@@ -401,7 +401,7 @@ public sealed class KeyboardInputIsolation : IDisposable
     private nint OnPointer(int code, nuint message, nint data)
     {
         if (code == 0 && Volatile.Read(ref stopped) == 0 &&
-            (IsCapturePointerInteraction(message) || message is 0x202 or 0x205 or 0x208))
+            (IsCapturePointerInteraction(message) || message is 0x202 or 0x205 or 0x208 or 0x20C))
         {
             try
             {
@@ -436,7 +436,7 @@ public sealed class KeyboardInputIsolation : IDisposable
                     try
                     {
                         NotifyPresentationInputLocked(presentationInput.Pointer((uint)message, press.X, press.Y, now,
-                            own && state.IsActive && now - Volatile.Read(ref lastHeartbeat) <= heartbeatMilliseconds));
+                            own && state.IsActive && now - Volatile.Read(ref lastHeartbeat) <= heartbeatMilliseconds, press.Data));
                     }
                     catch { presentationInput.Clear(); } // Keep the original pointer stream unchanged.
                 }

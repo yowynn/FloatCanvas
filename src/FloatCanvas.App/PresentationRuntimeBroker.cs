@@ -15,11 +15,14 @@ internal sealed class PresentationRuntimeBroker : IDisposable
     private readonly Func<bool> keyboardAvailable;
     private readonly PresentationTimeline timeline = new();
     private readonly PresentationTimeline outsideTimeline = new(), insideTimeline = new();
+    private readonly PresentationTimeline filtered = new(), filteredOutside = new(), filteredInside = new();
+    private bool textInput = true, awaitingFocus;
     private bool? observedInternalInput;
     private readonly DispatcherTimer animation;
     private readonly DispatcherTimer heldKeyWatch;
     private readonly ushort[] gamepadState = new ushort[PresentationDeviceButtons.GamepadSlots];
-    private readonly Func<int, ushort> readGamepad;
+    private readonly Func<int, ushort, ushort> readGamepad;
+    private bool refreshGamepadHolds;
     private IPresentationInputSource? input;
     private CancellationTokenSource? starting;
     private PresentationRuntimeDemand demand = PresentationRuntimeDemand.Empty;
@@ -37,9 +40,13 @@ internal sealed class PresentationRuntimeBroker : IDisposable
     internal bool Armed { get; private set; }
     internal bool Observing => input?.IsRunning == true && allowed && Armed;
     internal bool HasKeyboardDemand => demand.Keyboard;
+    internal bool NeedsPointerTap => Observing && (demand.Pointer || demand.MouseButtons);
     internal bool ObservingKeyboard => Observing && demand.Keyboard && KeyboardScopeAllowsInput();
     internal bool HasKeyboardAnimation => Enum.GetValues<PresentationKeyboardScope>()
-        .Any(scope => Frame.ForKeyboardScope(scope).RecentChords.Any(chord => !chord.IsHeld));
+        .Any(scope => HasFadingChord(Frame.ForKeyboardScope(scope)) ||
+            demand.FilterTextInput && HasFadingChord(Frame.ForKeyboardScope(scope, true)));
+    private static bool HasFadingChord(PresentationFrame frame) =>
+        frame.RecentChords.Any(chord => !chord.IsHeld) || frame.ShortcutChords.Any(chord => !chord.IsHeld);
     internal long InputEpoch => input?.Epoch ?? -1;
     internal string StatusKey => !Armed ? "Presentation.Status.Stopped" : faulted ? "Presentation.Status.Unavailable" : !allowed ? pausedStatus :
         !demand.Any ? "Presentation.Status.NoLayers" : starting is not null ? "Presentation.Status.Starting" :
@@ -56,7 +63,7 @@ internal sealed class PresentationRuntimeBroker : IDisposable
 
     internal PresentationRuntimeBroker(Dispatcher dispatcher, Action changed,
         Func<long, bool, bool, CancellationToken, Task<IPresentationInputSource>>? start = null, Func<TimeSpan>? clock = null,
-        Func<bool>? isInternalInput = null, Func<bool>? keyboardAvailable = null, Func<int, ushort>? readGamepad = null)
+        Func<bool>? isInternalInput = null, Func<bool>? keyboardAvailable = null, Func<int, ushort, ushort>? readGamepad = null)
     {
         this.dispatcher = dispatcher; this.changed = changed;
         this.start = start ?? (async (id, keyboard, pointer, token) => await PresentationInputObserver.StartAsync(id, keyboard, pointer, token));
@@ -91,12 +98,14 @@ internal sealed class PresentationRuntimeBroker : IDisposable
             Stop(retainTrail: false, preservePointer: preservePointer, preserveKeyboardSuppression: true);
             faulted = false; context = identity;
         }
+        bool filterChanged = demand.FilterTextInput != next.FilterTextInput;
+        if (filterChanged) { filtered.Clear(); filteredOutside.Clear(); filteredInside.Clear(); refreshGamepadHolds = true; }
         demand = next; pausedStatus = pauseStatus;
         if (allowed && !canObserve) Stop(retainTrail: true);
         allowed = canObserve;
         if (!canObserve || !next.Any) { if (input is not null || starting is not null) Stop(retainTrail: false); }
         else Reconcile();
-        if (Observing && RefreshKeyboardScope()) Publish(force: true);
+        if (Observing && (RefreshKeyboardScope() || filterChanged)) Publish(force: true);
         Schedule();
     }
     internal void ConfigureKeyboardScope(PresentationKeyboardScope scope)
@@ -121,7 +130,12 @@ internal sealed class PresentationRuntimeBroker : IDisposable
             finally { changingInputRoute = false; }
             if (disposed || !Observing) return;
         }
-        else rawTransitionCutoff = clock().Ticks / TimeSpan.TicksPerMillisecond;
+        else
+        {
+            rawTransitionCutoff = clock().Ticks / TimeSpan.TicksPerMillisecond;
+            timeline.ReleaseEditingMouse(); outsideTimeline.ReleaseEditingMouse(); insideTimeline.ReleaseEditingMouse();
+            filtered.ReleaseEditingMouse(); filteredOutside.ReleaseEditingMouse(); filteredInside.ReleaseEditingMouse();
+        }
         editingInput = enabled;
         // Editing changes the pointer route, not keyboard ownership or held-key state.
         Publish(force: true); Schedule();
@@ -144,9 +158,17 @@ internal sealed class PresentationRuntimeBroker : IDisposable
     }
     internal void SuppressKeyboard(bool protectedInput)
     {
-        dispatcher.VerifyAccess(); if (timeline.KeyboardSuppressed == protectedInput) return;
+        dispatcher.VerifyAccess();
+        bool wasPending = awaitingFocus; awaitingFocus = false;
+        if (!protectedInput && (wasPending || timeline.KeyboardSuppressed)) refreshGamepadHolds = true;
+        if (timeline.KeyboardSuppressed == protectedInput)
+        {
+            if (wasPending) Publish(force: true);
+            return;
+        }
         timeline.SetKeyboardSuppressed(protectedInput); outsideTimeline.SetKeyboardSuppressed(protectedInput);
         insideTimeline.SetKeyboardSuppressed(protectedInput);
+        if (protectedInput) { filtered.ClearKeyboard(); filteredOutside.ClearKeyboard(); filteredInside.ClearKeyboard(); }
         // Retire a composited frame immediately when it may still contain key
         // history. A protected or input-free frame is safe to keep on screen.
         if (protectedInput && keyboardPixelsMayBeRetained)
@@ -155,6 +177,23 @@ internal sealed class PresentationRuntimeBroker : IDisposable
             keyboardPixelsMayBeRetained = false;
         }
         NewLifetime(); Publish(force: true);
+    }
+    internal void AwaitKeyboardFocus()
+    {
+        dispatcher.VerifyAccess();
+        if (awaitingFocus) return;
+        awaitingFocus = true; RetainFocusNavigationKeys(clock()); Publish(force: true); Schedule();
+    }
+    internal void SetTextInput(bool value)
+    {
+        dispatcher.VerifyAccess();
+        if (textInput == value) return;
+        textInput = value;
+        if (!value) refreshGamepadHolds = true;
+        if (!demand.FilterTextInput) return;
+        var now = clock();
+        filtered.ReleaseHeldKeys(now); filteredOutside.ReleaseHeldKeys(now); filteredInside.ReleaseHeldKeys(now);
+        Publish(force: true); Schedule();
     }
     internal void ClearKeyboardForFocusChange()
     { dispatcher.VerifyAccess(); ResetKeyboardState(); keyboardScopeAllowed = KeyboardScopeAllowsInput(); PixelContinuity = new(); NewLifetime(); Publish(force: true); Schedule(); }
@@ -247,14 +286,15 @@ internal sealed class PresentationRuntimeBroker : IDisposable
         if (editingInput)
         {
             // Keep raw mouse edges for keycaps, while the hook owns editing-mode
-            // click effects. Side buttons are reported only by the raw source.
+            // click effects. Raw device identities take precedence over hook keycaps.
             batch = new(batch.Epoch, batch.Changes
-                .Where(value => value.Kind is PresentationObservedKind.DeviceRemoved or PresentationObservedKind.LockStateChanged ||
+                .Where(value => value.Kind is PresentationObservedKind.DeviceRemoved or PresentationObservedKind.LockStateChanged or
+                    PresentationObservedKind.RawKeyDown or PresentationObservedKind.RawKeyUp ||
                     demand.MouseButtons && value.DeviceKind == PresentationDeviceKind.Mouse)
                 .Select(value => value.DeviceKind == PresentationDeviceKind.Mouse &&
                     value.Kind is PresentationObservedKind.ButtonDown or PresentationObservedKind.ButtonUp
                     ? value with { HasPosition = false } : value),
-                batch.Cursor, demand.MouseButtons && batch.Overflowed);
+                batch.Cursor, batch.Overflowed);
         }
         else if (rawTransitionCutoff >= 0)
             batch = new(batch.Epoch, batch.Changes.Where(value => value.Kind is PresentationObservedKind.DeviceRemoved or PresentationObservedKind.LockStateChanged ||
@@ -268,12 +308,18 @@ internal sealed class PresentationRuntimeBroker : IDisposable
         RefreshKeyboardScope();
         if (batch.Overflowed) NewLifetime();
         var now = clock();
-        timeline.Apply(batch, demand with { Keyboard = demand.Keyboard && keyboardScopeAllowed }, now);
-        var keyboardDemand = demand with { Pointer = false, Clicks = false, Trail = false, Keyboard = demand.Keyboard && keyboardScopeAllowed };
+        bool record = demand.Keyboard && keyboardScopeAllowed && !awaitingFocus;
+        var currentDemand = demand with { Keyboard = record, MouseButtons = demand.MouseButtons && demand.Keyboard && keyboardScopeAllowed };
+        timeline.Apply(batch, currentDemand, now);
+        var keyboardDemand = currentDemand with { Pointer = false, Clicks = false, Trail = false };
+        bool acceptTextFiltered = record && !textInput && !timeline.KeyboardSuppressed;
+        var filteredDemand = keyboardDemand with { Keyboard = acceptTextFiltered, MouseButtons = keyboardDemand.MouseButtons && acceptTextFiltered };
+        if (demand.FilterTextInput) filtered.Apply(batch, filteredDemand, now);
         if (batch.Overflowed)
         {
             var overflow = new PresentationObservedBatch(batch.Epoch, [], null, true);
             outsideTimeline.Apply(overflow, keyboardDemand, now); insideTimeline.Apply(overflow, keyboardDemand, now);
+            if (demand.FilterTextInput) { filteredOutside.Apply(overflow, filteredDemand, now); filteredInside.Apply(overflow, filteredDemand, now); }
             observedInternalInput = null;
         }
         // Keep native batches bounded without allocating a new input batch for every repeated key.
@@ -282,7 +328,9 @@ internal sealed class PresentationRuntimeBroker : IDisposable
         {
             if (pending.Count == 0 || observedInternalInput is not { } inside) return;
             var scoped = new PresentationObservedBatch(batch.Epoch, pending, null, false);
-            (inside ? insideTimeline : outsideTimeline).Apply(scoped, keyboardDemand, now); pending.Clear();
+            (inside ? insideTimeline : outsideTimeline).Apply(scoped, keyboardDemand, now);
+            if (demand.FilterTextInput) (inside ? filteredInside : filteredOutside).Apply(scoped, filteredDemand, now);
+            pending.Clear();
         }
         bool? fallbackOwner = null; bool sampledOwner = false;
         foreach (var value in batch.Changes)
@@ -292,6 +340,7 @@ internal sealed class PresentationRuntimeBroker : IDisposable
                 FlushScopedKeys();
                 var removed = new PresentationObservedBatch(batch.Epoch, [value], null, false);
                 outsideTimeline.Apply(removed, keyboardDemand, now); insideTimeline.Apply(removed, keyboardDemand, now);
+                if (demand.FilterTextInput) { filteredOutside.Apply(removed, filteredDemand, now); filteredInside.Apply(removed, filteredDemand, now); }
                 continue;
             }
             if (value.Kind == PresentationObservedKind.LockStateChanged)
@@ -299,9 +348,11 @@ internal sealed class PresentationRuntimeBroker : IDisposable
                 FlushScopedKeys();
                 var locks = new PresentationObservedBatch(batch.Epoch, [value], null, false);
                 outsideTimeline.Apply(locks, keyboardDemand, now); insideTimeline.Apply(locks, keyboardDemand, now);
+                if (demand.FilterTextInput) { filteredOutside.Apply(locks, filteredDemand, now); filteredInside.Apply(locks, filteredDemand, now); }
                 continue;
             }
-            if (value.Kind is not (PresentationObservedKind.KeyDown or PresentationObservedKind.KeyUp) &&
+            if (value.Kind is not (PresentationObservedKind.KeyDown or PresentationObservedKind.KeyUp or
+                PresentationObservedKind.RawKeyDown or PresentationObservedKind.RawKeyUp) &&
                 !(value.Kind is PresentationObservedKind.ButtonDown or PresentationObservedKind.ButtonUp or PresentationObservedKind.Wheel &&
                   value.DeviceKind is PresentationDeviceKind.Mouse or PresentationDeviceKind.Gamepad)) continue;
             if (value.InputOwner == PresentationInputOwner.Unspecified && !sampledOwner) { fallbackOwner = CurrentInternalInput(); sampledOwner = true; }
@@ -333,6 +384,7 @@ internal sealed class PresentationRuntimeBroker : IDisposable
         bool transient = HasTransients; var now = clock();
         if (demand.ScopedKeyboard) scopeChanged |= TransitionScopedOwner(CurrentInternalInput(), now);
         timeline.Trim(now, demand); outsideTimeline.Trim(now, demand); insideTimeline.Trim(now, demand);
+        if (demand.FilterTextInput) { filtered.Trim(now, demand); filteredOutside.Trim(now, demand); filteredInside.Trim(now, demand); }
         if (scopeChanged || transient) Publish(force: true);
         Schedule();
     }
@@ -352,12 +404,15 @@ internal sealed class PresentationRuntimeBroker : IDisposable
     private void PollGamepads()
     {
         List<PresentationObservedInput>? transitions = null;
+        bool refresh = refreshGamepadHolds;
+        refreshGamepadHolds = false;
         long timestamp = clock().Ticks / TimeSpan.TicksPerMillisecond;
         for (int slot = 0; slot < gamepadState.Length; slot++)
         {
-            ushort previous = gamepadState[slot], current = readGamepad(slot);
+            ushort previous = gamepadState[slot], current = readGamepad(slot, previous);
             gamepadState[slot] = current;
             uint changedButtons = (uint)(previous ^ current);
+            if (refresh) changedButtons |= current;
             while (changedButtons != 0)
             {
                 int button = System.Numerics.BitOperations.TrailingZeroCount(changedButtons);
@@ -369,24 +424,31 @@ internal sealed class PresentationRuntimeBroker : IDisposable
         }
         if (transitions is not null) ApplyObservedInput(new(InputEpoch, transitions, null, false));
     }
-    private long Revision => timeline.Revision + outsideTimeline.Revision + insideTimeline.Revision;
-    private bool HasTransients => timeline.HasTransients || outsideTimeline.HasTransients || insideTimeline.HasTransients;
+    private long Revision => timeline.Revision + outsideTimeline.Revision + insideTimeline.Revision + filtered.Revision + filteredOutside.Revision + filteredInside.Revision;
+    private bool HasTransients => timeline.HasTransients || outsideTimeline.HasTransients || insideTimeline.HasTransients ||
+        filtered.HasTransients || filteredOutside.HasTransients || filteredInside.HasTransients;
     private bool? CurrentInternalInput()
     { try { return isInternalInput(); } catch { return null; } }
     private bool TransitionScopedOwner(bool? inside, TimeSpan now)
     {
         if (observedInternalInput == inside) return false;
         observedInternalInput = inside;
+        refreshGamepadHolds = true;
         long revision = Revision;
         outsideTimeline.ReleaseHeldKeys(now); insideTimeline.ReleaseHeldKeys(now);
+        filteredOutside.ReleaseHeldKeys(now); filteredInside.ReleaseHeldKeys(now);
         return Revision != revision;
     }
-    private void ReleaseHeldKeys(TimeSpan now)
-    { timeline.ReleaseHeldKeys(now); outsideTimeline.ReleaseHeldKeys(now); insideTimeline.ReleaseHeldKeys(now); }
+    private void RetainFocusNavigationKeys(TimeSpan now)
+    {
+        timeline.ReleaseHeldKeys(now, true); outsideTimeline.ReleaseHeldKeys(now, true); insideTimeline.ReleaseHeldKeys(now, true);
+        filtered.ReleaseHeldKeys(now, true); filteredOutside.ReleaseHeldKeys(now, true); filteredInside.ReleaseHeldKeys(now, true);
+    }
     private void ClearTimelines(bool preserveKeyboardSuppression = false)
     {
         bool suppressed = preserveKeyboardSuppression && timeline.KeyboardSuppressed;
         timeline.Clear(); outsideTimeline.Clear(); insideTimeline.Clear(); observedInternalInput = null;
+        filtered.Clear(); filteredOutside.Clear(); filteredInside.Clear(); awaitingFocus = false; textInput = true;
         if (!suppressed) return;
         timeline.SetKeyboardSuppressed(true);
         outsideTimeline.SetKeyboardSuppressed(true);
@@ -410,8 +472,10 @@ internal sealed class PresentationRuntimeBroker : IDisposable
     }
     private void ResetKeyboardState()
     {
+        refreshGamepadHolds = true;
         bool suppressed = timeline.KeyboardSuppressed;
         timeline.ClearKeyboard(); outsideTimeline.ClearKeyboard(); insideTimeline.ClearKeyboard(); observedInternalInput = null;
+        filtered.ClearKeyboard(); filteredOutside.ClearKeyboard(); filteredInside.ClearKeyboard();
         if (suppressed)
         { timeline.SetKeyboardSuppressed(true); outsideTimeline.SetKeyboardSuppressed(true); insideTimeline.SetKeyboardSuppressed(true); }
     }
@@ -419,13 +483,16 @@ internal sealed class PresentationRuntimeBroker : IDisposable
     {
         if (!force) return;
         var now = clock(); sequence++;
-        var all = timeline.Capture(epoch, sequence, now);
-        var outside = outsideTimeline.Capture(epoch, sequence, now);
-        var inside = insideTimeline.Capture(epoch, sequence, now);
+        var all = timeline.Capture(epoch, sequence, now, awaitingFocus);
+        var outside = outsideTimeline.Capture(epoch, sequence, now, awaitingFocus);
+        var inside = insideTimeline.Capture(epoch, sequence, now, awaitingFocus);
+        bool hideFiltered = awaitingFocus || timeline.KeyboardSuppressed || textInput;
+        var textFiltered = demand.FilterTextInput ? PresentationFrame.WithKeyboardScopes(filtered.Capture(epoch, sequence, now, hideFiltered, hideMouse: hideFiltered),
+            filteredOutside.Capture(epoch, sequence, now, hideFiltered, hideMouse: hideFiltered), filteredInside.Capture(epoch, sequence, now, hideFiltered, hideMouse: hideFiltered)) : null;
         keyboardPixelsMayBeRetained |= HasKeyboardInput(all) || HasKeyboardInput(outside) || HasKeyboardInput(inside);
-        Frame = PresentationFrame.WithKeyboardScopes(all, outside, inside); NotifyChanged();
+        Frame = PresentationFrame.WithKeyboardScopes(all, outside, inside, textFiltered); NotifyChanged();
     }
-    private static bool HasKeyboardInput(PresentationFrame frame) => frame.PressedKeys.Count > 0 || frame.RecentChords.Count > 0;
+    private static bool HasKeyboardInput(PresentationFrame frame) => frame.PressedKeys.Count > 0 || frame.RecentChords.Count > 0 || frame.ShortcutChords.Count > 0;
     private void Stop(bool retainTrail, bool preservePointer = false, bool preserveKeyboardSuppression = false)
     {
         editingInput = false;

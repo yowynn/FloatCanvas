@@ -1,4 +1,5 @@
 using System.IO;
+using System.Reflection;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -8,11 +9,92 @@ using FloatCanvas.App;
 using FloatCanvas.Core;
 using FloatCanvas.Rendering;
 using FloatCanvas.Storage;
+using FloatCanvas.Windows;
 using SkiaSharp;
 using L = FloatCanvas.Localization.AppText;
 
 internal static class EmojiFontDownloadTests
 {
+    internal static void ManagedTextFonts(Action<string, bool> check, string source, string output)
+    {
+        const string family = "Blobmoji", mixed = "🎉 A1 汉字";
+        const string fontId = EmojiFontIds.BlobmojiColor;
+        Directory.CreateDirectory(output);
+        string profile = Path.Combine(output, Guid.NewGuid().ToString("N"));
+        EmojiFontSources.Configure(profile);
+        _ = Application.Current ?? new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+        AppTheme.Apply("light");
+        var session = new EditorSession(new SceneDocument { Viewport = new(0, 0, 240, 240) });
+        var editor = new EditorController(session);
+        var parameters = ToolPresetLibrary.OfficialDefault(EditorTool.Number);
+        parameters.Style.FontSize = 200;
+        parameters.Numbering = new() { Format = NumberFormat.Custom, Items = [mixed] };
+        editor.ApplyParameters(parameters);
+        var panel = new ToolOptionsPanel(editor, new ToolPresetLibrary(Path.Combine(profile, "presets.json")),
+            new ColorLibrary(Path.Combine(profile, "colors.json")));
+        panel.PrepareForShow();
+        var picker = (FontPickerControl)typeof(ToolOptionsPanel).GetField("fontFamily", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(panel)!;
+        var owner = new Window { Content = panel, Width = 520, Height = 640, Left = -20000, Top = -20000,
+            WindowStartupLocation = WindowStartupLocation.Manual, Opacity = 0, ShowActivated = false, ShowInTaskbar = false };
+        owner.Show();
+        try
+        {
+            FontPickerControl.FontChoice? BlobmojiChoice() => picker.Items.OfType<FontPickerControl.FontChoice>()
+                .FirstOrDefault(choice => choice.EmojiFontId == fontId);
+            check("a missing app font is not offered in the number font picker", BlobmojiChoice() is null);
+            var point = new OverlayPoint(120, 120);
+            editor.Pointer(new(OverlayPointerKind.Down, point, OverlayMouseButton.Left, OverlayModifiers.None));
+            editor.Pointer(new(OverlayPointerKind.Up, point, OverlayMouseButton.Left, OverlayModifiers.None));
+            var savedBadge = session.Document.Elements.Single().Clone();
+            savedBadge.Style.FontFamily = family;
+            using var renderer = new SceneRenderer();
+            byte[] Render(CanvasElement badge) => renderer.ExportPng(new SceneDocument
+                { Viewport = session.Document.Viewport, Elements = [badge] }, session.Assets, transparent: true);
+            byte[] missing = Render(savedBadge);
+
+            string destination = EmojiFontSources.PathFor(fontId);
+            Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+            File.Copy(source, destination);
+            EmojiFontSources.Refresh();
+            PumpUntil(() => BlobmojiChoice() is not null);
+            picker.SelectedItem = BlobmojiChoice();
+            check("the downloaded face appears in the existing picker and commits to number parameters", editor.Style.FontFamily == family);
+            session.Document.NextNumber = 1;
+            session.SetSelection([]);
+            editor.Pointer(new(OverlayPointerKind.Down, point, OverlayMouseButton.Left, OverlayModifiers.None));
+            editor.Pointer(new(OverlayPointerKind.Up, point, OverlayMouseButton.Left, OverlayModifiers.None));
+            var inserted = session.Document.Elements.Last().Clone();
+            var withFont = Render(inserted);
+            check("a placed badge stores both the font family and the mixed label", inserted.Style.FontFamily == family && inserted.Text == mixed);
+            check("a previously rendered badge uses the newly available font without replacing the renderer", !missing.SequenceEqual(Render(savedBadge)) &&
+                withFont.SequenceEqual(Render(savedBadge)));
+            File.WriteAllBytes(Path.Combine(output, "blobmoji-number.png"), withFont);
+
+            inserted.Text = "🎉";
+            byte[] blobmoji = Render(inserted);
+            inserted.Style.FontFamily = EmojiFontSources.SystemFamilyName;
+            using var colored = SKBitmap.Decode(blobmoji);
+            check("the party popper retains color and uses different artwork from Windows", !blobmoji.SequenceEqual(Render(inserted)) &&
+                colored.Pixels.Count(pixel => pixel.Alpha > 200 && pixel.Blue > pixel.Red + 30) > 10);
+            inserted.Text = "A1 汉字";
+            inserted.Style.FontFamily = family;
+            byte[] ordinary = Render(inserted);
+            inserted.Style.FontFamily = new ElementStyle().FontFamily;
+            check("normal Latin, digits and Chinese match the standard text fallback exactly", ordinary.SequenceEqual(Render(inserted)));
+            using var ordinaryImage = SKBitmap.Decode(ordinary);
+            check("ordinary characters still draw visible white badge ink", ordinaryImage.Pixels.Count(pixel => pixel == SKColors.White) > 30);
+
+            var store = new ProjectStore();
+            string project = Path.Combine(output, "Blobmoji序号.floatcanvas");
+            store.SaveAsync(project, new SceneDocument { Viewport = session.Document.Viewport, Elements = [savedBadge] }, session.Assets).GetAwaiter().GetResult();
+            EmojiFontSources.Configure(Path.Combine(profile, "without-font"));
+            var reopened = store.LoadAsync(project).GetAwaiter().GetResult();
+            check("a missing downloaded font falls back after reopening while retaining the saved family", reopened.Document.Elements.Single().Style.FontFamily == family &&
+                missing.SequenceEqual(Render(reopened.Document.Elements.Single())));
+        }
+        finally { owner.Close(); }
+    }
+
     internal static void Run(Action<string, bool> check, string source)
     {
         string output = Environment.GetEnvironmentVariable("FLOATCANVAS_EMOJI_DOWNLOAD_TEST_DIR") ??

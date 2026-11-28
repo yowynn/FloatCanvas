@@ -27,7 +27,7 @@ internal sealed partial class LayersWindow
         locateSelection.IsEnabled = canMutate() && !session.IsTransactionActive;
     }
 
-    private void LocateSelection()
+    internal void LocateSelection()
     {
         var session = getSession();
         if (!canMutate() || session.IsTransactionActive || session.Selection.Count == 0) return;

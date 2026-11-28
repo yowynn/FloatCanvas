@@ -17,6 +17,8 @@ public sealed class PresentationSettings
     public PresentationKeyDisplayMode KeyDisplay { get; set; } = PresentationKeyDisplayMode.AllPhysicalKeys;
     /// <summary>Authored input scope for this keyboard layer, independent of other layers.</summary>
     public PresentationKeyboardScope KeyboardScope { get; set; } = PresentationKeyboardScope.AllApplications;
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool HideWhileTyping { get; set; }
     public PresentationDisplayStyle DisplayStyle { get; set; } = PresentationDisplayStyle.Log;
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public PresentationKeyboardLayout? KeyboardLayout { get; set; }

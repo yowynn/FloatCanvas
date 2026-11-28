@@ -34,7 +34,9 @@ internal sealed class PresentationKeyboardPrivacyGate : IDisposable
         this.foreground = foreground ?? GetForegroundWindow;
         this.isCanvasInput = isCanvasInput ?? (_ => false);
         this.milliseconds = milliseconds ?? (() => Environment.TickCount64);
-        probe = createProbe?.Invoke(Completed) ?? new(Completed);
+        probe = createProbe?.Invoke((id, hwnd, password) => Completed(id, hwnd, password switch
+            { true => PresentationFocusKind.Password, false => PresentationFocusKind.Ordinary, _ => null }))
+            ?? new(Completed, PresentationKeyboardPrivacyProbe.ClassifyFocus);
         timer = new(DispatcherPriority.Input, dispatcher) { Interval = TimeSpan.FromSeconds(1) };
         timer.Tick += (_, _) => Observe();
         winEventProcedure = OnWinEvent;
@@ -73,7 +75,12 @@ internal sealed class PresentationKeyboardPrivacyGate : IDisposable
         {
             sourceEpoch = runtime.InputEpoch; window = current; canvasInput = knownCanvas;
             ++requestId; pendingId = 0; requestedAt = long.MinValue; requestedLifetime = null;
-            runtime.SuppressKeyboard(!knownCanvas);
+            if (knownCanvas)
+            {
+                runtime.SetTextInput(false);
+                runtime.SuppressKeyboard(false);
+            }
+            else runtime.AwaitKeyboardFocus();
             runtime.RefreshKeyboardForFocusChange();
         }
         if (knownCanvas) return;
@@ -96,21 +103,23 @@ internal sealed class PresentationKeyboardPrivacyGate : IDisposable
         catch (InvalidOperationException) { Volatile.Write(ref focusEventPending, 0); }
     }
 
-    private void Completed(long id, nint expectedWindow, bool? password)
+    private void Completed(long id, nint expectedWindow, PresentationFocusKind? kind)
     {
         if (dispatcher.HasShutdownStarted || dispatcher.HasShutdownFinished) return;
-        try { dispatcher.BeginInvoke(DispatcherPriority.Input, new Action(() => Accept(id, expectedWindow, password))); }
+        try { dispatcher.BeginInvoke(DispatcherPriority.Input, new Action(() => Accept(id, expectedWindow, kind))); }
         catch (InvalidOperationException) { }
     }
 
-    private void Accept(long id, nint expectedWindow, bool? password)
+    private void Accept(long id, nint expectedWindow, PresentationFocusKind? kind)
     {
         if (disposed || !active || id != pendingId || id != requestId || !runtime.ObservingKeyboard ||
             Volatile.Read(ref focusEventPending) != 0 ||
             sourceEpoch != runtime.InputEpoch || window != expectedWindow || foreground() != expectedWindow ||
             !ReferenceEquals(requestedLifetime, runtime.Lifetime)) return;
         pendingId = 0; requestedLifetime = null;
-        if (password is { } known) runtime.SuppressKeyboard(known || !externalEventsReliable);
+        if (kind is not { } known) { runtime.AwaitKeyboardFocus(); return; }
+        runtime.SetTextInput(known != PresentationFocusKind.Ordinary);
+        runtime.SuppressKeyboard(known == PresentationFocusKind.Password || !externalEventsReliable);
     }
 
     private nint RegisterHook(uint eventType) =>

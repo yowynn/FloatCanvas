@@ -192,13 +192,19 @@ internal static class WindowLayoutFixture
             {
                 var help = (System.Windows.Controls.Button)window.Template.FindName("Help", window);
                 var popup = (System.Windows.Controls.Primitives.Popup)window.Template.FindName("HelpPopup", window);
-                help.RaiseEvent(new Wpf.RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent, help));
+                void ClickHelp() => help.RaiseEvent(new Wpf.RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent, help));
+                var previousCapture = System.Windows.Input.Mouse.Captured;
+                ClickHelp();
                 PumpToIdle(app.Dispatcher);
                 Console.WriteLine(JsonSerializer.Serialize(new { Name = name + "-header-help", popup.IsOpen,
                     Text = LogicalDescendants(popup.Child).OfType<System.Windows.Controls.TextBlock>().Select(text => text.Text).ToArray() }));
-                assert(name + " header help click opens the supplied shortcut explanation", popup.IsOpen &&
-                    LogicalDescendants(popup.Child).OfType<System.Windows.Controls.TextBlock>().Any(text => text.Text == helpText));
+                var reader = LogicalDescendants(popup.Child).OfType<MarkdownView>().Single();
+                assert(name + " header help opens a selected, scrollable reader without capturing the mouse", popup.IsOpen &&
+                    Equals(help.Tag, "HelpOpen") && ReferenceEquals(previousCapture, System.Windows.Input.Mouse.Captured) &&
+                    reader.Text == helpText && reader.VerticalScrollBarVisibility == System.Windows.Controls.ScrollBarVisibility.Auto);
                 var child = (Wpf.FrameworkElement)popup.Child;
+                assert(name + " help is wide enough to read and shorter than its workspace limit", child.ActualWidth >= 360 &&
+                    child.ActualHeight <= child.MaxHeight && child.ActualHeight <= 510);
                 var top = child.PointToScreen(new Wpf.Point(0, 0));
                 var bottom = child.PointToScreen(new Wpf.Point(child.ActualWidth, child.ActualHeight));
                 nint handle = new Interop.WindowInteropHelper(window).Handle;
@@ -207,12 +213,22 @@ internal static class WindowLayoutFixture
                     throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
                 assert(name + " header help stays fully within the current monitor work area", top.X >= monitor.Work.Left &&
                     top.Y >= monitor.Work.Top && bottom.X <= monitor.Work.Right && bottom.Y <= monitor.Work.Bottom);
+                ClickHelp();
+                PumpToIdle(app.Dispatcher);
+                assert(name + " clicking the question mark again closes it and clears its selected state", !popup.IsOpen && help.Tag is null);
+                ClickHelp();
+                PumpToIdle(app.Dispatcher);
+                window.Left += 16;
+                PumpToIdle(app.Dispatcher);
+                assert(name + " moving the window closes its help", !popup.IsOpen && window.IsVisible);
+                ClickHelp();
+                PumpToIdle(app.Dispatcher);
                 var escape = new System.Windows.Input.KeyEventArgs(System.Windows.Input.Keyboard.PrimaryDevice,
                     Wpf.PresentationSource.FromVisual(window), Environment.TickCount, System.Windows.Input.Key.Escape)
                     { RoutedEvent = System.Windows.Input.Keyboard.PreviewKeyDownEvent };
                 window.RaiseEvent(escape);
                 assert(name + " Escape closes header help without dismissing the panel", escape.Handled && !popup.IsOpen && window.IsVisible);
-                help.RaiseEvent(new Wpf.RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent, help));
+                ClickHelp();
                 window.Hide();
                 assert(name + " hiding a panel also dismisses its detached help popup", !popup.IsOpen);
                 window.Show();

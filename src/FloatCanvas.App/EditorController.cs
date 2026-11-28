@@ -479,7 +479,8 @@ internal sealed partial class EditorController
             if (Tool == EditorTool.Eraser) { gesture = "erase"; BeginPointerTransaction(L.Get("Editor.History.Erase")); Erase(p); return; }
             if (Tool == EditorTool.Select) { StartSelect(p, e.Modifiers); return; }
             gesture = "draw";
-            BeginPointerTransaction(L.Format("Editor.History.Draw", L.Get("Editor.ElementKind." + Tool)));
+            BeginPointerTransaction(Tool == EditorTool.Freehand ? L.Get("Editor.History.DrawPenStroke") :
+                L.Format("Editor.History.Draw", ToolDisplayName.Get(Tool)));
             drawing = new CanvasElement { Kind = Enum.Parse<ElementKind>(Tool.ToString()), Style = Style.Clone(), CornerRadius = CornerRadius,
                 Symbol = Tool == EditorTool.Symbol ? Symbol : SymbolKind.Triangle,
                 CustomSymbol = Tool == EditorTool.Symbol && Symbol == SymbolKind.Custom ? CustomSymbol : null,

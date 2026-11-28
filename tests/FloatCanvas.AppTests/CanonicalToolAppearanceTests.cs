@@ -28,8 +28,9 @@ internal static class CanonicalToolAppearanceTests
         var baselineIds = baseline.Select(node => node!["Id"]!.ToString()).ToHashSet(StringComparer.Ordinal);
         var original = current.Where(preset => baselineIds.Contains(preset.Id)).ToArray();
         check("all historical official IDs resolve to a current recipe", baselineIds.All(id => current.Any(p => p.Id == ToolPresetLibrary.ResolveOfficialId(id))));
-        check("curated catalog keeps 57 unique recipes including six presentation recipes", current.Count == 57 && current.Select(p => p.Id).Distinct().Count() == current.Count && current.Count(p => p.Parameters.Tool is EditorTool.Presentation or EditorTool.PointerPresentation) == 6);
-        var redesigned = new HashSet<string> { "official.freehand", "official.freehand-bold", "official.highlighter-yellow", "official.rectangle", "official.rounded-rectangle", "official.rectangle-soft", "official.rectangle-filled", "official.ellipse", "official.circle-soft", "official.circle-filled", "official.triangle", "official.symbol-soft", "official.symbol-filled", "official.symbol-dashed", "official.number-outline", "official.number-compact" };
+        check("curated catalog keeps 62 unique recipes including six presentation recipes", current.Count == 62 && current.Select(p => p.Id).Distinct().Count() == current.Count && current.Count(p => p.Parameters.Tool is EditorTool.Presentation or EditorTool.PointerPresentation) == 6);
+        var redesigned = new HashSet<string> { "official.freehand", "official.freehand-fine", "official.freehand-bold", "official.freehand-dotted", "official.highlighter-yellow", "official.arrow", "official.double-arrow", "official.dashed-line", "official.rectangle", "official.rounded-rectangle", "official.rectangle-soft", "official.rectangle-filled", "official.ellipse", "official.circle-soft", "official.circle-filled", "official.triangle", "official.symbol-soft", "official.symbol-filled", "official.symbol-dashed", "official.number-outline", "official.number-compact" };
+        redesigned.UnionWith(["official.emoji-thumb", "official.emoji-check"]);
         foreach (var preset in original.Where(p => !redesigned.Contains(p.Id)))
         {
             var expected = baseline.Single(node => node!["Id"]!.ToString() == preset.Id)!["Parameters"]!.DeepClone();
@@ -38,6 +39,11 @@ internal static class CanonicalToolAppearanceTests
             var kind = preset.Parameters.AppearanceKind;
             style["PrimaryColor"] = style["Stroke"]!.DeepClone(); style["SecondaryColor"] = style["Fill"]!.DeepClone();
             if (preset.Parameters.Tool == EditorTool.CaptureRegion) style["PrimaryColor"] = expected["CaptureBorderColor"]?.DeepClone() ?? ColorLibrary.ForegroundRed;
+            if (preset.Parameters.Tool == EditorTool.Presentation)
+            {
+                style["PrimaryColor"] = 0xFFFFFFFFu;
+                style["SecondaryColor"] = 0xDD252525u;
+            }
             expected.AsObject().Remove("CaptureBorderColor");
             style["Variant"] = kind is { } shape && ElementGeometry.IsBoxShape(shape) ? linked ? ElementAppearance.ShapeUniform : ElementAppearance.ShapeIndependent :
                 kind == ElementKind.Number ? ElementAppearance.NumberFilled : ElementAppearance.Default;

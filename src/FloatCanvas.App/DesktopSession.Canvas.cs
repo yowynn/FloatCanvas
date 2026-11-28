@@ -394,16 +394,10 @@ internal sealed partial class DesktopSession
         if(DocumentOperationBusy||!_host.IsEditing||!CanEditDisplayedCanvas)return;
         _editor.Cancel();CloseImageDrop();CancelSnapshotCapture("CanvasFourPoints");CancelLivePreparation();
         if (_editor.Tool != EditorTool.Canvas) SwitchToolState(EditorTool.Canvas);
-        if (_canvasPlacementSession is null)
-        {
-            _canvasPlacementSession = Active;
-            _canvasPlacementTarget = CaptureCanvasSettingsTarget();
-            _canvasPlacementEditingVersion = _host.EditingSessionVersion;
-            _canvasPlacementWindows = _app.Windows.Cast<Window>().Where(window => window.IsVisible && !WindowRevealGate.IsConcealed(window) && !ReferenceEquals(window, _toolbar)).ToArray();
-            _windowCoordinator?.HideTemporarily(_canvasPlacementWindows);
-        }
+        var target = CaptureCanvasSettingsTarget();
+        if (!TrySuspendCanvasPlacementWindows(target, "FourPoints")) return;
         _calibrationSession=Active;
-        _calibrationTarget=CaptureCanvasSettingsTarget();
+        _calibrationTarget=target;
         _canvasCalibration.BeginPlacement(Active, _calibrationTarget);
         UpdateStatus(L.Get("Canvas.FourPointsHint"));RequestRender();
     }
@@ -413,6 +407,37 @@ internal sealed partial class DesktopSession
         _canvasCalibration.End();
         RestoreCanvasPlacementWindows();
         SynchronizeCanvasTool();
+    }
+
+    private bool TrySuspendCanvasPlacementWindows(CanvasSettingsTarget target, string operation)
+    {
+        if (_canvasPlacementSession is not null) return true;
+        _canvasPlacementSession = Active;
+        _canvasPlacementTarget = target;
+        _canvasPlacementEditingVersion = _host.EditingSessionVersion;
+        _canvasPlacementWindows = _app.Windows.Cast<Window>().Where(window => window.IsVisible &&
+            !WindowRevealGate.IsConcealed(window) && !ReferenceEquals(window, _toolbar)).ToArray();
+        if (TryHidePanelsForCanvas(operation, _canvasPlacementWindows)) return true;
+        RestoreCanvasPlacementWindows();
+        return false;
+    }
+
+    private bool TryHidePanelsForCanvas(string operation, Window[] windows, Action? prepare = null)
+    {
+        long version = _host.EditingSessionVersion;
+        nint foregroundBefore = SessionWindowCoordinator.CurrentForeground;
+        nint focusBefore = SessionWindowCoordinator.CurrentKeyboardFocus;
+        bool transferred = _windowCoordinator?.TryHideTemporarilyForCanvas(windows, prepare) == true;
+        _diagnostics.Write("Canvas.PanelHandoff", new
+        {
+            Operation = operation, Transferred = transferred, Windows = windows.Length, _host.UsesSystemInput,
+            Session = version, SessionAfter = _host.EditingSessionVersion,
+            ForegroundBefore = foregroundBefore.ToInt64(), ForegroundAfter = SessionWindowCoordinator.CurrentForeground.ToInt64(),
+            FocusBefore = focusBefore.ToInt64(), FocusAfter = SessionWindowCoordinator.CurrentKeyboardFocus.ToInt64()
+        });
+        if (!transferred && _host.IsEditing && _host.EditingSessionVersion == version)
+            UpdateStatus(L.Get("Canvas.InputHandoffUnavailable"));
+        return transferred;
     }
 
     private void RestoreCanvasPlacementWindows(bool restore = true, bool restoreToolWindows = true)
@@ -428,7 +453,7 @@ internal sealed partial class DesktopSession
         foreach (var window in windows)
         {
             // A window can be closed, or its document replaced, while the canvas owns input.
-            if (!_app.Windows.Cast<Window>().Contains(window)) continue;
+            if (window.IsVisible || !_app.Windows.Cast<Window>().Contains(window)) continue;
             if (!restoreToolWindows && ReferenceEquals(window, _toolOptionsWindow)) continue;
             if (ReferenceEquals(window, _toolOptionsWindow)) _toolOptionsPanel.PrepareForShow();
             else if (window is InspectorWindow inspector) inspector.PrepareForShow();

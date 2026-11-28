@@ -28,6 +28,7 @@ internal static class PresentationChordSequenceTests
         MainKeySequences(check);
         ModifierFamilies(check);
         DeviceOwnership(check);
+        SharedKeyAndShortcutHistory(check);
         RepeatFilterAndHold(check);
         ResetAndTime(check);
     }
@@ -178,6 +179,37 @@ internal static class PresentationChordSequenceTests
             Frame(timeline).RecentChords.Count == 2 && !Frame(timeline).RecentChords[0].IsHeld && Frame(timeline).RecentChords[1].IsHeld && Frame(timeline).PressedKeys.Count == 1);
     }
 
+    private static void SharedKeyAndShortcutHistory(Action<string, bool> check)
+    {
+        foreach (bool rawFirst in new[] { false, true })
+        {
+            var timeline = new PresentationTimeline();
+            var down = Key(0x41, device: 0, scan: 30);
+            var raw = down with { Kind = PresentationObservedKind.RawKeyDown, Device = 7 };
+            Apply(timeline, 1, down, raw, down, raw with { Device = 9 });
+            var up = down with { Kind = PresentationObservedKind.KeyUp };
+            var rawUp = raw with { Kind = PresentationObservedKind.RawKeyUp };
+            Apply(timeline, 2, rawFirst ? rawUp : up, rawFirst ? up : rawUp);
+            check("first physical release keeps the key held on the second keyboard, raw first=" + rawFirst,
+                Frame(timeline).PressedKeys.Count == 1 && Frame(timeline).RecentChords is [{ IsHeld: true }]);
+            Apply(timeline, 3, new PresentationObservedInput(PresentationObservedKind.DeviceRemoved, 3, Device: 9, DeviceKind: PresentationDeviceKind.Keyboard));
+            check("unplugging the last physical owner releases the anonymous hook press", Frame(timeline).PressedKeys.Count == 0);
+        }
+        foreach (bool mixed in new[] { true, false })
+        {
+            var demand = All with { AllPhysicalKeys = mixed };
+            var timeline = new PresentationTimeline();
+            Apply(timeline, 0, Key(0x11), Key(0x43), Key(0x43, false), Key(0x11, false));
+            int ordinary = mixed ? 0x41 : 0x61;
+            for (int i = 1; i <= 10; i++)
+                timeline.Apply(new(1, [Key(ordinary, time: i), Key(ordinary, false, i)], null, false), demand, Ms(i));
+            var frame = Frame(timeline);
+            check("invisible entries do not evict Ctrl+C from shortcut history, all keys=" + mixed,
+                frame.ShortcutChords.Count == 1 && Keys(frame.ShortcutChords[0], 0x11, 0x43));
+            timeline.Trim(Ms(901), demand);
+            check("retained shortcut expires on its own schedule", Frame(timeline,901).ShortcutChords.Count == 0);
+        }
+    }
     private static void RepeatFilterAndHold(Action<string, bool> check)
     {
         var timeline = new PresentationTimeline();

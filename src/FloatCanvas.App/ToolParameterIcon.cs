@@ -16,6 +16,9 @@ internal static class ToolParameterIcon
     private static readonly object Gate = new();
     private static readonly Dictionary<double,double> PenPreviewWidths = new();
 
+    internal static byte HighlighterPreviewAlpha(byte alpha) =>
+        (byte)Math.Min(alpha, Math.Round(SceneRenderer.HighlighterInkAlpha(alpha) * 1.3));
+
     internal static UIElement Create(ToolParameters parameters,double size=16)
     {
         ArgumentNullException.ThrowIfNull(parameters);
@@ -283,7 +286,7 @@ internal static class ToolParameterIcon
         var style=parameters.Style.Clone();
         bool line = parameters.Tool is EditorTool.Line or EditorTool.Arrow or EditorTool.DoubleArrow;
         // All line samples use the same width mapping, including patterned lines.
-        double maxStroke = line ? 4 : style.StrokePattern == StrokePattern.Solid ? 6 : 3;
+        double maxStroke = line || style.StrokePattern == StrokePattern.Solid ? 6 : 3;
         if (style.StrokeWidth != 0) style.StrokeWidth = Math.Clamp(style.StrokeWidth, 2, maxStroke);
         if (parameters.Tool == EditorTool.Text && style.TextOutlineWidth is { } outlineWidth)
             style.TextOutlineWidth = outlineWidth * 32 / Math.Clamp(style.FontSize, 1, ElementStyle.MaximumFontSize);
@@ -294,8 +297,21 @@ internal static class ToolParameterIcon
         {
             case EditorTool.Line: case EditorTool.Arrow:case EditorTool.DoubleArrow:
                 element.Kind=parameters.Tool==EditorTool.Line?ElementKind.Line:parameters.Tool==EditorTool.Arrow?ElementKind.Arrow:ElementKind.DoubleArrow;
-                // A 60-unit shaft fits two 18-unit heads and a full dash-dot repeat at width 4.
+                // A 60-unit sample leaves room for both heads and shows the stroke pattern.
                 element.Points = [new(0,36), new(48,0)];
+                if (style.LineArcBulge is { } bulge && bulge != 0)
+                {
+                    // Use a shallow arc in the thumbnail so the tip faces forward
+                    // and the shaft approaches between the two arms at icon size.
+                    double bend = Math.Clamp(bulge, -.25, .25);
+                    PointD start = element.Points[0], end = element.Points[1];
+                    PointD control = (start + end) * .5 + new PointD(54, 72) * bend;
+                    element.Points = Enumerable.Range(0, 17).Select(i =>
+                    {
+                        double t = i / 16d, u = 1 - t;
+                        return start * (u * u) + control * (2 * u * t) + end * (t * t);
+                    }).ToList();
+                }
                 style.ArrowHeadSize = parameters.Style.ArrowHeadSize > 0
                     ? Math.Clamp(parameters.Style.ArrowHeadSize, 7, 18)
                     : Math.Clamp(parameters.Style.StrokeWidth * 4, 10, 18);
@@ -417,7 +433,14 @@ internal static class ToolParameterIcon
         using (var drawing = visual.RenderOpen())
         {
             drawing.PushOpacity(parameters.Style.Opacity);
-            var brush = ColorBrush(parameters.Style.Foreground);
+            uint ink = parameters.Style.Foreground;
+            if (highlighter)
+            {
+                // Give the single-pass preview more contrast at toolbar size.
+                uint alpha = HighlighterPreviewAlpha((byte)(ink >> 24));
+                ink = (ink & 0x00FFFFFFu) | (alpha << 24);
+            }
+            var brush = ColorBrush(ink);
             bool dashDot = parameters.Style.StrokePattern == StrokePattern.DashDot;
             if (width > 0 && highlighter && parameters.Style.HighlighterTip == HighlighterTip.Flat)
             {

@@ -23,6 +23,75 @@ internal static class WindowFocusLifecycleTests
 {
     private const BindingFlags Private = BindingFlags.Instance | BindingFlags.NonPublic;
 
+    internal static void CaptionHelpInput(Action<string, bool> check)
+    {
+        if (!DesktopName().StartsWith("FloatCanvas.Tests.", StringComparison.Ordinal))
+            throw new InvalidOperationException("Run --isolated-ui-desktop --caption-help-input-only.");
+        _ = Application.Current ?? new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+        AppTheme.Apply("light");
+        foreach (bool enhanced in new[] { false, true })
+        {
+            string label = enhanced ? "enhanced help" : "desktop help";
+            var carrier = new Window { Width = 240, Height = 160, Left = 70, Top = 100 };
+            carrier.Show();
+            using var scope = enhanced ? new OverlayWindowScope(new WindowInteropHelper(carrier).Handle, () => true) : null;
+            var blank = new Border { Background = System.Windows.Media.Brushes.Transparent };
+            var owner = new Window { Title = "Help input fixture", Width = 390, Height = 400, Left = 400, Top = 160, Content = blank };
+            AppWindowChrome.Apply(owner);
+            AppWindowChrome.SetHelp(owner, "Caption help", "Click the heading, margin or main window.");
+            try
+            {
+                owner.Show();
+                Pump();
+                ActivateOwn(owner);
+                var button = (Button)owner.Template.FindName("Help", owner);
+                var template = (Popup)owner.Template.FindName("HelpPopup", owner);
+                void Open()
+                {
+                    Keyboard.Focus(button);
+                    button.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent, button));
+                    Pump();
+                }
+                Open();
+                var popup = PopupHandle.For(template);
+                var surface = (Border)popup.Child!;
+                var caption = ((DockPanel)surface.Child).Children.OfType<TextBlock>().Single();
+                check(label + " editing session keeps native activation on the owner when help receives a press",
+                    !DesktopSession.ShouldSynchronizePointerFocus(caption) && !DesktopSession.ShouldSynchronizePointerFocus(surface) &&
+                    DesktopSession.ShouldSynchronizePointerFocus(blank) && CaptionHelpPopup.ContainsInput(caption, owner) &&
+                    !CaptionHelpPopup.ContainsInput(caption, carrier));
+                int triggerPresses = 0;
+                button.AddHandler(Mouse.MouseDownEvent, new MouseButtonEventHandler((_, _) => triggerPresses++), true);
+                check(label + " opens on a separate native surface with the question mark focused",
+                    popup.IsOpen && button.IsKeyboardFocused && PresentationSource.FromVisual(surface) is HwndSource source &&
+                    !ReferenceEquals(source, PresentationSource.FromVisual(owner)));
+                Press(caption);
+                check(label + " heading click keeps the popup and original focus",
+                    popup.IsOpen && button.IsKeyboardFocused);
+                Press(surface);
+                check(label + " padding click keeps the popup and original focus",
+                    popup.IsOpen && button.IsKeyboardFocused);
+                check(label + " inner presses cannot reach or arm the question mark button", triggerPresses == 0);
+                Press(blank);
+                check(label + " a press on the owner surface still releases the focus and closes help",
+                    !popup.IsOpen && ReferenceEquals(Keyboard.FocusedElement, owner.Template.FindName("WindowBorder", owner)));
+                Open();
+                owner.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(owner), Environment.TickCount, Key.Escape)
+                    { RoutedEvent = Keyboard.PreviewKeyDownEvent });
+                Pump();
+                check(label + " Escape still closes help with its owner visible", !popup.IsOpen && owner.IsVisible);
+            }
+            finally { owner.Close(); carrier.Close(); Pump(); }
+        }
+
+        static void Press(DependencyObject source)
+        {
+            InputManager.Current.ProcessInput(new MouseButtonEventArgs(Mouse.PrimaryDevice, Environment.TickCount, MouseButton.Left)
+                { RoutedEvent = Mouse.PreviewMouseDownEvent, Source = source });
+            Pump();
+        }
+    }
+
     internal static void Run(Action<string, bool> check)
     {
         string desktop = DesktopName();

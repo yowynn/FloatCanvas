@@ -69,7 +69,7 @@ internal static class SceneFormatMigration
             return true;
         if (keys.Count == 0)
             return true;
-        if (keys.Count > PresentationKeyboardLayout.MaximumKeys)
+        if (keys.Count > 128) // Released layouts eligible for this migration supported at most 128 keys.
             return false;
         return keys.All(key => key is { Enabled: false } && key.IsValid()) &&
             keys.Select(key => key.Id).Distinct(StringComparer.Ordinal).Count() == keys.Count;

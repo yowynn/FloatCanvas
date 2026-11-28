@@ -99,7 +99,7 @@ internal sealed class KeyboardLayoutEditorWindow : Window
     private MouseButton? capturedMouseButton;
     private readonly DispatcherTimer captureGamepadTimer = new(DispatcherPriority.Input) { Interval = TimeSpan.FromMilliseconds(20) };
     private readonly ushort[] captureGamepadState = new ushort[PresentationDeviceButtons.GamepadSlots];
-    private readonly Func<int, ushort> readGamepad;
+    private readonly Func<int, ushort, ushort> readGamepad;
     private double previewScale = 1;
     private string baselineSignature = "";
     private bool labelUndoRecorded, secondaryUndoRecorded;
@@ -111,7 +111,7 @@ internal sealed class KeyboardLayoutEditorWindow : Window
     internal IReadOnlySet<string> SelectedKeyIds => selectedIds;
 
     internal KeyboardLayoutEditorWindow(PresentationKeyboardLayout? source, Window? owner = null,
-        ElementStyle? appearance = null, Func<int, ushort>? readGamepad = null)
+        ElementStyle? appearance = null, Func<int, ushort, ushort>? readGamepad = null)
     {
         Owner = owner;
         this.readGamepad = readGamepad ?? PresentationDeviceButtons.ReadGamepad;
@@ -650,7 +650,7 @@ internal sealed class KeyboardLayoutEditorWindow : Window
         EditorShortcutPolicy.RecordingWindows.Add(this);
         capturingKey = true; UpdateCaptureState(); RefreshStatus(); captureKeyButton?.Focus();
         for (int slot = 0; slot < captureGamepadState.Length; slot++)
-            captureGamepadState[slot] = readGamepad(slot);
+            captureGamepadState[slot] = readGamepad(slot, 0);
         captureGamepadTimer.Start();
     }
     private void CancelKeyCapture()
@@ -727,7 +727,7 @@ internal sealed class KeyboardLayoutEditorWindow : Window
         if (!capturingKey) return;
         for (int slot = 0; slot < captureGamepadState.Length; slot++)
         {
-            ushort buttons = readGamepad(slot);
+            ushort buttons = readGamepad(slot, captureGamepadState[slot]);
             int pressed = buttons & ~captureGamepadState[slot];
             captureGamepadState[slot] = buttons;
             if (pressed == 0) continue;
@@ -746,13 +746,12 @@ internal sealed class KeyboardLayoutEditorWindow : Window
             VirtualKey = virtualKey, ScanCode = scanCode, IsExtended = isExtended, DeviceType = device,
             Label = PresentationDeviceButtons.Label(device, virtualKey)
         };
-        if ((draft.Keys.FirstOrDefault(item => item.Id == added.Id) ??
-             (device == PresentationKeyDevice.Keyboard
-                 ? draft.Keys.FirstOrDefault(item => item.MatchesPhysicalKey(virtualKey, scanCode, isExtended)) : null)) is { } existing)
-        { SelectKey(existing.Id); RefreshStatus(); return; }
-        if (draft.Keys.Count >= PresentationKeyboardLayout.MaximumKeys) { RefreshStatus(); return; }
+        var existing = draft.Keys.Where(item => !item.IsPlaceholder && item.DeviceType == device &&
+            (device == PresentationKeyDevice.Keyboard ? item.MatchesPhysicalKey(virtualKey, scanCode, isExtended) : item.VirtualKey == virtualKey))
+            .Select(item => item.Id).ToArray();
+        if (existing.Length > 0) { SelectKeys(existing); return; }
         var (x, y) = FindFreePosition(1, 1);
-        if (double.IsNaN(x)) { RefreshStatus(); return; }
+        if (double.IsNaN(x)) (x, y) = (0, 0);
         added.X = x; added.Y = y;
         if (!added.IsValid()) { RefreshStatus(); return; }
         RecordUndo(); draft.Keys.Add(added); useDefault = false;
@@ -764,7 +763,7 @@ internal sealed class KeyboardLayoutEditorWindow : Window
             >= 0xA3 and <= 0xA5 or >= 0xA6 and <= 0xB7;
     internal void AddPlaceholder()
     {
-        if (!IsEnabled || draft.Keys.Count >= PresentationKeyboardLayout.MaximumKeys) return;
+        if (!IsEnabled) return;
         var (x, y) = FindFreePosition(1, 1);
         if (double.IsNaN(x)) return;
         var added = PresentationKeyboardLayout.CreatePlaceholder(L.Get("Presentation.Layout.CustomKey"));
@@ -795,15 +794,8 @@ internal sealed class KeyboardLayoutEditorWindow : Window
         var additions = new List<PresentationKeyboardKey>();
         foreach (var source in clipboard)
         {
-            if (draft.Keys.Count + additions.Count >= PresentationKeyboardLayout.MaximumKeys) break;
             var copy = source.Clone();
-            if (copy.IsPlaceholder || draft.Keys.Any(key => key.Id == copy.Id) || additions.Any(key => key.Id == copy.Id))
-            {
-                copy.IsPlaceholder = true; copy.CustomId = "custom:" + Guid.NewGuid().ToString("N");
-                copy.VirtualKey = 0; copy.ScanCode = 0; copy.IsExtended = false;
-                copy.DeviceType = PresentationKeyDevice.Keyboard;
-                copy.MatchRelatedKeys = false; copy.ShowLockIndicator = false;
-            }
+            copy.CustomId = (copy.IsPlaceholder ? "custom:" : "key:") + Guid.NewGuid().ToString("N");
             var (x, y) = FindFreePosition(copy.Width, copy.Height, additions);
             if (double.IsNaN(x)) break;
             copy.X = x; copy.Y = y; additions.Add(copy);
@@ -998,7 +990,7 @@ internal sealed class KeyboardLayoutEditorWindow : Window
             showLockIndicator.IsChecked = canIndicateLock ? SharedFlag(key => key.ShowLockIndicator) : false;
             identity.Text = !hasSelection ? L.Get("Presentation.Layout.NoSelection") : selected.Length > 1 ? L.Format("Presentation.Layout.MultiSelection", selected.Length) :
                 L.Format("Presentation.Layout.PhysicalKey", selected[0].IsPlaceholder ? L.Get("Presentation.Layout.CustomKey") :
-                    PhysicalKeyNames.GetValueOrDefault(selected[0].Id) ?? PresentationDeviceButtons.Name(selected[0].DeviceType, selected[0].VirtualKey));
+                    PhysicalKeyNames.GetValueOrDefault(selected[0].BindingId) ?? PresentationDeviceButtons.Name(selected[0].DeviceType, selected[0].VirtualKey));
             if (hasSelection) SetDisplayedCoordinates(KeyBounds(selected));
         }
         finally { refreshing = false; }
@@ -1110,7 +1102,7 @@ internal sealed class KeyboardLayoutEditorWindow : Window
         redoButton?.SetCurrentValue(IsEnabledProperty, CanRedo);
         int selectedCount = SelectedKeys().Length;
         copyKeysButton?.SetCurrentValue(IsEnabledProperty, selectedCount > 0);
-        pasteKeysButton?.SetCurrentValue(IsEnabledProperty, clipboard.Count > 0 && draft.Keys.Count < PresentationKeyboardLayout.MaximumKeys);
+        pasteKeysButton?.SetCurrentValue(IsEnabledProperty, clipboard.Count > 0);
         deleteKeysButton?.SetCurrentValue(IsEnabledProperty, selectedCount > 0);
         resetKeysButton?.SetCurrentValue(IsEnabledProperty, selectedCount > 0);
         foreach (var action in multiKeyActions) action.IsEnabled = selectedCount >= 2;

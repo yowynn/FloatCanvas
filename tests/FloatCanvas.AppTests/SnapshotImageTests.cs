@@ -58,7 +58,9 @@ internal static class SnapshotImageTests
         var frame = CanvasMapping.CreateViewing(session.Document, camera).ElementToScreen(world);
         check("viewed snapshot insertion preserves on-screen position and size without applying the camera twice", frame.TransformPoint(default).DistanceTo(new(90, 30)) < 1e-7 &&
             frame.TransformPoint(new(inserted.Width, inserted.Height)).DistanceTo(new(170, 110)) < 1e-7 && session.UndoCount == history + 1);
-        check("viewed snapshot remains an ordinary image removable in one undo", inserted.Kind == ElementKind.Image && session.Undo() && session.Document.Elements.Count == 1);
+        check("viewed snapshot is named for the capture tool and remains an image removable in one undo",
+            inserted.Kind == ElementKind.Image && inserted.Name == ToolDisplayName.Get(EditorTool.CaptureRegion) &&
+            session.Undo() && session.Document.Elements.Count == 1);
         ViewedGroupSnapshot(check);
         foreach (bool perspective in new[] { false, true })
         {

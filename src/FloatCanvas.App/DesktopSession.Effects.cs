@@ -149,11 +149,18 @@ internal sealed partial class DesktopSession
         var openPickers = visibleWindows
             .SelectMany(OpenColorPickers).Append(field).Where(picker => picker.IsPickerOpen).Distinct()
             .OrderBy(picker => ReferenceEquals(picker, field)).ToArray();
-        _eyedropperPickerSuspensions = openPickers.Select(picker => picker.SuspendPicker()).ToArray();
-        _eyedropperWindows = visibleWindows.Where(window => window.IsVisible && !ReferenceEquals(window, _toolbar)).ToArray();
-        _eyedropperOwner = System.Windows.Window.GetWindow(field);
-        _windowCoordinator?.HideTemporarily(_eyedropperWindows);
-        _host.TryFocusEditingCanvas();
+        var targets = visibleWindows.Where(window => !ReferenceEquals(window, _toolbar)).ToArray();
+        var owner = System.Windows.Window.GetWindow(field);
+        if (!TryHidePanelsForCanvas("Eyedropper", targets, () =>
+        {
+            _eyedropperOwner = owner;
+            _eyedropperPickerSuspensions = openPickers.Select(picker => picker.SuspendPicker()).ToArray();
+            _eyedropperWindows = targets.Where(window => window.IsVisible).ToArray();
+        }))
+        {
+            EndEyedropper();
+            return;
+        }
         _host.SetPointerCursor(cursorHandle);
         var cursor = System.Windows.Forms.Cursor.Position;
         _eyedropperPoint = new(cursor.X,cursor.Y);

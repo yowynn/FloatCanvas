@@ -39,6 +39,7 @@ public static class SceneLimits
             upperBound += 2048L + (element.CustomSymbol?.VertexCount ?? 0) * 256L + (element.Points.Count + (element.ImageFrame?.Count ?? 0)) * 96L + (element.Effects?.Count ?? 0) * 512L +
                 6L * ((element.Name?.Length ?? 0) + (element.Text?.Length ?? 0) + (element.AssetId?.Length ?? 0) + (element.Style?.FontFamily?.Length ?? 0)) +
                 (element.Style?.AdditionalColors.Sum(pair => 64L + pair.Key.Length * 6L) ?? 0) + (element.Presentation is null ? 0 : 1024L) +
+                (element.Presentation?.KeyboardLayout?.Keys.Count ?? 0) * 4096L +
                 WindowSourceLimits.EstimateBytes(element.WindowSource) * 3L;
         foreach (var graph in graphs)
         {

@@ -3,6 +3,9 @@ using FloatCanvas.Core;
 using FloatCanvas.Windows;
 using System.Collections.Concurrent;
 using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Windows.Automation;
+using System.Windows.Interop;
 using System.Windows.Threading;
 
 internal static class PresentationPrivacyGateTests
@@ -15,8 +18,11 @@ internal static class PresentationPrivacyGateTests
         try
         {
             HookRegistrationFailure(dispatcher,check);
+            ClassifyNativeFields(dispatcher, check);
             InactiveAndKnown(dispatcher,check);TimeoutAndLate(dispatcher,check);Foreground(dispatcher,check);
             SameWindowFocusAndNativeCanvas(dispatcher, check);
+            TypingFilter(dispatcher, check);
+            HeldEscape(dispatcher, check);
             SourceAndLifetime(dispatcher,check);PauseAndDispose(dispatcher,check);
         }
         finally{SynchronizationContext.SetSynchronizationContext(previous);}
@@ -38,6 +44,27 @@ internal static class PresentationPrivacyGateTests
         }
         finally { PresentationKeyboardPrivacyGate.HookRegistrationForTesting=null; }
     }
+    private static void ClassifyNativeFields(Dispatcher dispatcher, Action<string,bool> check)
+    {
+        using var host = new HwndSource(new HwndSourceParameters("Typing filter") { Width = 100, Height = 80 });
+        foreach (var (type, style, expected) in new[] { ("EDIT", 0, PresentationFocusKind.Editable),
+            ("EDIT", 0x800, PresentationFocusKind.Ordinary), ("EDIT", 0x20, PresentationFocusKind.Password),
+            ("BUTTON", 0, PresentationFocusKind.Ordinary) })
+        {
+            var hwnd = CreateWindowExW(0, type, "", 0x50000000 | style, 0, 0, 80, 30, host.Handle, 0, 0, 0);
+            try
+            {
+                var query = Task.Run(() => PresentationKeyboardPrivacyProbe.ClassifyElement(AutomationElement.FromHandle(hwnd)));
+                var timeout = Stopwatch.StartNew();
+                while (!query.IsCompleted && timeout.Elapsed < TimeSpan.FromSeconds(3)) PumpFor(dispatcher, 10);
+                check($"real Windows {type} style {style} is classified as {expected}", query.IsCompletedSuccessfully && query.Result == expected);
+            }
+            finally { DestroyWindow(hwnd); }
+        }
+    }
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    private static extern nint CreateWindowExW(int ex, string type, string title, int style, int x, int y, int w, int h, nint parent, nint menu, nint instance, nint parameter);
+    [DllImport("user32.dll")] private static extern bool DestroyWindow(nint hwnd);
     private static void InactiveAndKnown(Dispatcher dispatcher,Action<string,bool> check)
     {
         using var rig=new Rig(dispatcher);
@@ -173,6 +200,71 @@ internal static class PresentationPrivacyGateTests
         rig.Gate.Observe();
         check("the owned non-text drawing HWND can use key display without external UI Automation metadata", !rig.Runtime.Frame.KeyboardSuppressed &&
             rig.QueryCount == 2 && rig.Runtime.Frame.PressedKeys.Count == 0);
+    }
+    private static void HeldEscape(Dispatcher dispatcher, Action<string,bool> check)
+    {
+        using var rig = new Rig(dispatcher);
+        rig.Start(Demand with { FilterTextInput = true });
+        var ordinary = rig.Plan(false);
+        rig.Gate.Observe(); Wait(() => ordinary.Entered.IsSet); ordinary.Release.Set(); rig.AwaitCallbacks(1);
+        void Edge(PresentationObservedKind kind, int vk = 27, int scan = 1)
+        {
+            rig.Now += 10;
+            rig.Source.Queue([new(kind, rig.Now, 1, vk, scan, 0, vk == 27 ? "Esc" : "Q")]);
+            Pump(dispatcher);
+        }
+        bool Lit(PresentationFrame frame) => frame.PressedKeys.Count == 1 && frame.PressedKeys[0].VirtualKey == 27;
+        Edge(PresentationObservedKind.KeyDown);
+        for (int repeat = 0; repeat < 3; repeat++)
+        {
+            rig.Runtime.AwaitKeyboardFocus();
+            Edge(PresentationObservedKind.KeyDown);
+            Edge(PresentationObservedKind.KeyDown, 81, 16);
+            check("an accepted physical Escape stays lit through focus checks and autorepeat", Lit(rig.Runtime.Frame) &&
+                Lit(rig.Runtime.Frame.ForKeyboardScope(PresentationKeyboardScope.OutsideFloatCanvas, true)));
+            rig.Runtime.SuppressKeyboard(false);
+            Edge(PresentationObservedKind.KeyDown);
+            check("autorepeat never creates another Escape chord", rig.Runtime.Frame.RecentChords is [{ IsHeld: true }]);
+        }
+        rig.Runtime.AwaitKeyboardFocus();
+        Edge(PresentationObservedKind.KeyUp);
+        check("a real release during the focus check extinguishes Escape immediately",
+            rig.Runtime.Frame.PressedKeys.Count == 0 && rig.Runtime.Frame.RecentChords is [{ IsHeld: false }]);
+        rig.Runtime.SuppressKeyboard(false);
+        check("a released Escape stays released after focus confirmation", rig.Runtime.Frame.PressedKeys.Count == 0);
+    }
+
+    private static void TypingFilter(Dispatcher dispatcher, Action<string,bool> check)
+    {
+        foreach (bool allKeys in new[] { false, true })
+        foreach (var (vk, scan, label) in new[] { (9, 15, "Tab"), (27, 1, "Esc") })
+        {
+            using var rig = new Rig(dispatcher);
+            rig.Start(Demand with { AllPhysicalKeys = allKeys, FilterTextInput = true, KeyHoldMilliseconds = 1500 });
+            var ordinary = rig.Plan(false); rig.Gate.Observe(); Wait(() => ordinary.Entered.IsSet);
+            ordinary.Release.Set(); rig.AwaitCallbacks(1);
+            void Press(int code, int scanCode, string name)
+            {
+                rig.Source.Queue([new(PresentationObservedKind.KeyDown, rig.Now, 1, code, scanCode, 0, name),
+                    new(PresentationObservedKind.KeyUp, rig.Now, 1, code, scanCode, 0, name)]);
+                Pump(dispatcher);
+            }
+            rig.Now = 10; Press(vk, scan, label); rig.Now = 20;
+            rig.Runtime.AwaitKeyboardFocus();
+            var pending = rig.Runtime.Frame;
+            check($"{label} remains visible during focus classification (all keys {allKeys})",
+                pending.KeyboardSuppressed && pending.ShowPreviousChords && pending.RecentChords.Count == 1);
+            rig.Runtime.SetTextInput(true); rig.Runtime.SuppressKeyboard(false);
+            rig.Now = 30; Press(13, 28, "Enter");
+            var frame = rig.Runtime.Frame;
+            check("only the unfiltered layer gets a key typed into a text field",
+                frame.RecentChords.Count == 2 && frame.ForKeyboardScope(PresentationKeyboardScope.AllApplications, true).RecentChords.Count == 1 &&
+                frame.ForKeyboardScope(PresentationKeyboardScope.OutsideFloatCanvas, true).RecentChords.Single().Keys.Single().VirtualKey == vk);
+            rig.Runtime.SetTextInput(false);
+            rig.Now = 40; Press(27, 1, "Esc");
+            check("leaving a text field accepts fresh keys without replaying typed keys",
+                rig.Runtime.Frame.ForKeyboardScope(PresentationKeyboardScope.AllApplications, true).RecentChords.Count == 2);
+        }
     }
     private static void PauseAndDispose(Dispatcher dispatcher,Action<string,bool> check)
     {

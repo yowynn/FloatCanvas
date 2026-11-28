@@ -89,6 +89,21 @@ internal static class GpuRenderingTests
         check(blueDigits > 75 && knockedGpu[(50 * 240 + 132) * 4] == 255 && knockedGpu[(50 * 240 + 142) * 4 + 2] == 255 &&
             materials.MeanChannelDifference < 2, "GPU readback reveals the lower layer through transparent digits and a positive-width clear stroke");
 
+        var emojiBadge = badge.Clone();
+        emojiBadge.NumberFormat = NumberFormat.Custom;
+        emojiBadge.Text = "🎉";
+        emojiBadge.Style.Variant = ElementAppearance.NumberOutline;
+        emojiBadge.Style.PrimaryColor = 0xFF9F6B53;
+        emojiBadge.Style.SecondaryColor = 0x80448361;
+        var emojiScene = new SceneDocument { Viewport = new(0, 0, 124, 124), Elements = [emojiBadge] };
+        var emojiCpu = RenderPixels(null, emojiScene, assets, 124, 124, null, TimeSpan.Zero, out _);
+        var emojiGpu = RenderPixels(gpu, emojiScene, assets, 124, 124, null, TimeSpan.Zero, out _);
+        var emojiAgreement = Compare("color glyph on a translucent number badge", emojiCpu, emojiGpu);
+        report.Pixels.Add(emojiAgreement);
+        var emojiArea = Enumerable.Range(35, 54).SelectMany(y => Enumerable.Range(35, 54).Select(x => (y * 124 + x) * 4)).ToArray();
+        check(emojiArea.All(offset => emojiGpu[offset + 3] >= 128) && emojiArea.Count(offset => emojiGpu[offset + 3] == 255) > 10 &&
+            emojiAgreement.MeanChannelDifference < 2, "GPU renders the emoji and keeps its transparent padding over the badge body");
+
         var symbolScene = new SceneDocument { Viewport = new(0, 0, 120, 120), Elements = [
             new() { Kind = ElementKind.Symbol, Symbol = SymbolKind.Custom, CustomSymbol = SymbolGeometry.Shape(SymbolKind.Ring),
                 Width = 100, Height = 100, Transform = Affine2D.Translation(10, 10),

@@ -65,6 +65,7 @@ internal static class SnapshotImageCommand
             ? CreateBillboardElement(session.Assets, raster, mapping, billboardDepth)
             : CreateElement(session.Assets, raster, capturedPlaneToScreen ?? mapping.PlaneToScreen);
         if (!mapping.IsElementSafe(image)) throw new InvalidOperationException(L.Get("Perspective.InputOutsidePlane"));
+        image.Name = ToolDisplayName.Get(EditorTool.CaptureRegion);
         session.Add(image, L.Get("History.Snapshot"));
         return image;
     }

@@ -116,7 +116,7 @@ internal static class SegmentedChoicePreviews
         if (number || kind == ElementKind.Ellipse) outline = new System.Windows.Shapes.Ellipse();
         else if (kind is ElementKind.Symbol or ElementKind.Triangle)
         {
-            var points = SymbolGeometry.Outline(SymbolKind.Triangle, 15, 15);
+            var points = SymbolGeometry.Outline(SymbolKind.Star, 15, 15);
             outline = new System.Windows.Shapes.Polygon { Points = new System.Windows.Media.PointCollection(points.Select(p => new Point(p.X, p.Y))), Stretch = Stretch.Uniform };
         }
         else outline = new System.Windows.Shapes.Rectangle { RadiusX=2,RadiusY=2 };

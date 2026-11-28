@@ -139,6 +139,8 @@ internal static class Program
             if (args.Contains("--layer-tree-drag-only")) { LayerTreeTests.Dragging(Assert); return 0; }
             if (args.Contains("--canvas-geometry-ui-only")) { CanvasIndependentUiTests.Run(Assert, args.SkipWhile(a => a != "--canvas-geometry-ui-only").Skip(1).FirstOrDefault()); return 0; }
             if (args.Contains("--canvas-geometry-lifecycle-only")) { CanvasAnchorCaptureTests.Run(Assert, geometryOnly: true); return 0; }
+            if (args.Contains("--canvas-panel-handoff-only")) { CanvasAnchorCaptureTests.CanvasPanelHandoff(Assert); return 0; }
+            if (args.Contains("--selection-layer-actions-only")) { InspectorLayerPanelTests.RunHeaderActions(Assert); CanvasAnchorCaptureTests.CanvasContextProperties(Assert); return 0; }
             if (args.Contains("--canvas-options-lifecycle-only")) { CanvasToolOptionsLifecycleTests.Run(Assert); return 0; }
             if (args.Contains("--appearance-only")) { StyleVariantTests.Run(Assert); ToolStyleCoverageTests.Run(Assert); return 0; }
             if (args.Contains("--enhanced-keyboard-isolation-only")) { EnhancedKeyboardIsolationTests.Run(Assert); return 0; }
@@ -386,6 +388,7 @@ internal static class Program
             if (args.Contains("--font-editing-only")) { FontEditingStateTests.Run(Assert); return 0; }
             if (args.Contains("--font-inspector-only")) { FontInspectorCommitTests.Run(Assert); return 0; }
             if (args.Contains("--window-focus-only")) { WindowFocusLifecycleTests.Run(Assert); return 0; }
+            if (args.Contains("--caption-help-input-only")) { WindowFocusLifecycleTests.CaptionHelpInput(Assert); return 0; }
             if (args.Contains("--font-layout-only")) { FontLayoutRegressionTests.Run(Assert); return 0; }
             if (args.Contains("--popup-scrollbar-only")) { PopupScrollbarRegressionTests.Run(Assert); return 0; }
             if (args.Contains("--popup-opening-gesture-only")) { PopupOpeningGestureTests.Run(Assert); return 0; }
@@ -446,6 +449,12 @@ internal static class Program
             if (args.Contains("--emoji-font-download-only"))
             {
                 EmojiFontDownloadTests.Run(Assert, args.SkipWhile(arg => arg != "--emoji-font-download-only").Skip(1).First());
+                return 0;
+            }
+            if (args.Contains("--emoji-text-fonts-only"))
+            {
+                var paths = args.SkipWhile(arg => arg != "--emoji-text-fonts-only").Skip(1).ToArray();
+                EmojiFontDownloadTests.ManagedTextFonts(Assert, paths[0], paths[1]);
                 return 0;
             }
             if (args.Contains("--layer-names-only")) { LayerRenameTests.Run(Assert); return 0; }

@@ -47,7 +47,10 @@ internal static class ShortcutDesktopTests
             Call("OnCommandInput",new OverlayKeyEvent(0x73,OverlayModifiers.None,false));
             check("repeated F4 keeps tool properties open for "+tool,options.IsVisible && editor.Tool==tool);
             var menu=(MenuItem)Call("ToolMenuItem",tool)!;
-            check("tool menu advertises the common properties shortcut for "+tool,menu.ToolTip?.ToString()?.Contains(EditorCommandCatalog.Hint("Panel.Tools"))==true);
+            check("tool menu opens with the canonical name and advertises the common properties shortcut for "+tool,
+                Equals(menu.Header, ToolDisplayName.Get(tool)) && menu.ToolTip is string tooltip &&
+                tooltip.StartsWith(ToolDisplayName.Get(tool), StringComparison.Ordinal) &&
+                tooltip.Contains(EditorCommandCatalog.Hint("Panel.Tools"), StringComparison.Ordinal));
         }
         Call("CloseToolOptions"); toolbar.Hide(); editor.ApplyParameters(parametersBeforeOptions);
         editor.Tool = EditorTool.Stamp;
@@ -71,6 +74,9 @@ internal static class ShortcutDesktopTests
             check("More tooltip follows its remapped binding after state refresh",tools[EditorTool.Blur].ToolTip?.ToString()?.EndsWith(" · Q")==true);
             check("extra tool tooltip exposes its newly assigned binding",extra[EditorTool.Blur].ToolTip?.ToString()?.Contains(" · K")==true);
             check("multi-key tool binding remains readable in tooltip",tools[EditorTool.Freehand].ToolTip?.ToString()?.Contains("Alt+B")==true);
+            var penMenu = (MenuItem)Call("ToolMenuItem", EditorTool.Freehand)!;
+            check("pen menu uses the same name and remapped shortcut as the toolbar",
+                penMenu.ToolTip is string menuTooltip && menuTooltip.Split('\n')[0] == tools[EditorTool.Freehand].ToolTip?.ToString());
             check("stamp library tooltip uses remapped binding",Field<Button>("_stampLibraryButton").ToolTip?.ToString()?.EndsWith(" · F7")==true);
             var stampBadge = commandLegends.Single(label => Equals(label.Tag, "Stamp.Library"));
             check("a multi-character stamp binding hides the entire legend", stampBadge.Text == "" && stampBadge.Visibility == Visibility.Collapsed);

@@ -209,10 +209,14 @@ internal sealed partial class DesktopSession : IDisposable
         _host.Pointer += pointer=>
         {
             _canvasInputSequence++;
-            if(_overlayWindows is not null && pointer.Kind is OverlayPointerKind.Down or OverlayPointerKind.DoubleClick)
+            if (pointer.Kind is OverlayPointerKind.Down or OverlayPointerKind.DoubleClick)
             {
-                using var transfer=_windowCoordinator?.DirectTransfer(WindowDismissReason.CanvasPress);
-                _overlayWindows.ClosePopups();
+                CaptionHelpPopup.CloseActive();
+                if (_overlayWindows is not null)
+                {
+                    using var transfer = _windowCoordinator?.DirectTransfer(WindowDismissReason.CanvasPress);
+                    _overlayWindows.ClosePopups();
+                }
             }
             HandleCanvasPointer(pointer);
         };
@@ -510,14 +514,6 @@ internal sealed partial class DesktopSession : IDisposable
         ShowWelcomeWindow(welcome, manuallyOpened);
     }
 
-    private sealed record ToolOption(EditorTool Tool, string Key)
-    {
-        public string Label => L.Get(Key);
-    }
-    private static readonly ToolOption[] ToolOptions = [new(EditorTool.Select,"Tool.Select"),new(EditorTool.Freehand,"Tool.Freehand"),new(EditorTool.Highlighter,"Tool.Highlighter"),
-        new(EditorTool.Line,"Tool.Line"),new(EditorTool.Arrow,"Tool.Arrow"),new(EditorTool.DoubleArrow,"Tool.DoubleArrow"),new(EditorTool.Rectangle,"Tool.Rectangle"),new(EditorTool.RoundedRectangle,"Tool.RoundedRectangle"),
-        new(EditorTool.Ellipse,"Tool.Ellipse"),new(EditorTool.Symbol,"Tool.Symbol"),new(EditorTool.Emoji,"Tool.Emoji"),new(EditorTool.Text,"Tool.Text"),new(EditorTool.Number,"Tool.Number"),new(EditorTool.Eraser,"Tool.Eraser"),
-        new(EditorTool.Crop,"Tool.Crop"),new(EditorTool.Blur,"Tool.Blur"),new(EditorTool.Pixelate,"Tool.Pixelate"),new(EditorTool.CaptureRegion,"Tool.CaptureRegion"),new(EditorTool.Canvas,"Canvas.Title")];
     private System.Windows.Controls.Button Button(string label, Action action)
     {
         var button = new System.Windows.Controls.Button { Content = label, MinHeight = 34, Padding = new Thickness(8, 4, 8, 4), Margin = new Thickness(2, 0, 2, 0),
@@ -578,7 +574,11 @@ internal sealed partial class DesktopSession : IDisposable
         {
             ShowEditingWindows();
             RaiseVisibleToolWindows();
-            if (!wasEditing) UpdateStatus(L.Get("Desktop.EditModePrefix") + (ToolOptions.FirstOrDefault(x => x.Tool == _editor.Tool)?.Label ?? L.Get("Desktop.SelectTool")));
+            if (!wasEditing)
+            {
+                string shortcut = ToolShortcutCatalog.Hint(_editor.Tool);
+                UpdateStatus(L.Get("Desktop.EditModePrefix") + ToolName(_editor.Tool) + (shortcut.Length == 0 ? "" : " · " + shortcut));
+            }
         }
         else { _toolbar.Hide(); _inspector?.Hide(); _layers?.Hide(); _stampWindow?.Hide(); CloseToolOptions(); EndEyedropper(restore: false); }
         RefreshPassThroughLauncher();
@@ -778,6 +778,7 @@ internal sealed partial class DesktopSession : IDisposable
         PrivateKeyboardBridge.SynchronizePointerFocus(source);
     }
     internal static bool ShouldSynchronizePointerFocus(DependencyObject source) =>
+        !CaptionHelpPopup.ContainsInput(source) &&
         !Ancestors(source).Any(value => value is MenuItem or System.Windows.Controls.Primitives.MenuBase);
     private void SelectTool(EditorTool tool)
     {
@@ -785,6 +786,7 @@ internal sealed partial class DesktopSession : IDisposable
     }
     private void OnCanvasKeyInput(OverlayKeyEvent key)
     {
+        if (key.VirtualKey == 0x1B && !key.IsRepeat && CaptionHelpPopup.CloseActive()) return;
         _keyboardRouter?.CanvasKey(key);
     }
     private void OnKey(int key)
@@ -935,6 +937,9 @@ internal sealed partial class DesktopSession : IDisposable
             ConfigureWindowSourcesUi(_inspector);
             ConfigureAppWindow(_inspector);
             _inspector.CommandKey += OnKey;
+            _inspector.CanRunHeaderCommand = CanRunInspectorHeaderCommand;
+            _inspector.HeaderCommandRequested += command => RunUiAction(() => ExecuteEditorCommand(command));
+            _inspector.LocateLayersRequested += () => RunUiAction(LocateSelectionInLayers);
             _inspector.EyedropperRequested += BeginEyedropper;
             _inspector.PrefabEditRequested += id => _ = RunCommand(() => EditPrefabInstanceAsync(id));
             _inspector.Dismissed += () => _inspectorWanted = false;
@@ -954,6 +959,7 @@ internal sealed partial class DesktopSession : IDisposable
     private void ShowInspectorNear(PointD point)
     {
         if(_inspector?.IsVisible==true)return;
+        _inspectorWanted = false;
         ToggleInspectorAt(point);
     }
     private void PositionInspectorNear(PointD point)

@@ -9,6 +9,7 @@ internal sealed record PresentationRuntimeDemand(bool Keyboard, bool Pointer, bo
 {
     internal static PresentationRuntimeDemand Empty { get; } = new(false, false, false, false, false, 900, 450, 800);
     internal bool ScopedKeyboard { get; init; }
+    internal bool FilterTextInput { get; init; }
     internal bool MouseButtons { get; init; }
     internal bool GamepadButtons { get; init; }
     internal bool Any => Keyboard || Pointer;
@@ -17,7 +18,11 @@ internal sealed record PresentationRuntimeDemand(bool Keyboard, bool Pointer, bo
 /// <summary>Bounded, transient input state. It has no document, asset, history or file dependency.</summary>
 internal sealed class PresentationTimeline
 {
-    private sealed record ChordState(PhysicalKey Main, PresentationKeyCap[] Keys, TimeSpan Time, bool Held);
+    private sealed record ChordState(PhysicalKey Main, PresentationKeyCap[] Keys, TimeSpan Time, bool Held)
+    {
+        public bool InPhysicalHistory { get; set; } = true;
+        public bool InShortcutHistory { get; set; } = PresentationChord.IsShortcut(Keys);
+    }
     private readonly PresentationKeyboardState keyboard = new();
     private readonly HashSet<(PresentationDeviceKind Kind, long Device, int Code)> heldButtons = [];
     private readonly Dictionary<(long Device, int Code), TimeSpan> wheelPulses = [];
@@ -35,6 +40,11 @@ internal sealed class PresentationTimeline
     internal bool KeyboardSuppressed { get; private set; }
     internal bool HasTransients => wheelPulses.Count > 0 || clicks.Count > 0 || trail.Count > 0 || chords.Any(chord => !chord.Held);
     internal bool HasHeldKeys => keyboard.HasHeldKeys;
+    internal void ReleaseEditingMouse()
+    {
+        if (heldButtons.RemoveWhere(button => button.Kind == PresentationDeviceKind.Mouse &&
+            button.Device == PresentationMouseSource.EditingHook) > 0) Revision++;
+    }
 
     internal void Clear()
     {
@@ -45,17 +55,18 @@ internal sealed class PresentationTimeline
     internal void SetKeyboardSuppressed(bool value)
     {
         if (KeyboardSuppressed == value) return;
-        KeyboardSuppressed = value; keyboard.Clear(); heldButtons.Clear(); wheelPulses.Clear(); pendingModifiers.Clear(); chords.Clear(); Revision++;
+        KeyboardSuppressed = value; keyboard.Clear(); heldButtons.RemoveWhere(button => button.Kind != PresentationDeviceKind.Mouse);
+        pendingModifiers.Clear(); chords.Clear(); Revision++;
     }
     internal void ClearKeyboard()
     { keyboard.Clear(); heldButtons.Clear(); wheelPulses.Clear(); pendingModifiers.Clear(); chords.Clear(); KeyboardSuppressed = false; Revision++; }
-    internal void ReleaseHeldKeys(TimeSpan timestamp)
+    internal void ReleaseHeldKeys(TimeSpan timestamp, bool keepFocusNavigation = false)
     {
-        if (heldButtons.Count > 0) { heldButtons.Clear(); Revision++; }
-        if (wheelPulses.Count > 0) { wheelPulses.Clear(); Revision++; }
+        if (heldButtons.RemoveWhere(button => !keepFocusNavigation || button.Kind != PresentationDeviceKind.Mouse) > 0) Revision++;
+        if (!keepFocusNavigation && wheelPulses.Count > 0) { wheelPulses.Clear(); Revision++; }
         if (!keyboard.HasHeldKeys) return;
         timestamp = timestamp < lastTime ? lastTime : timestamp;
-        keyboard.ReleaseAll(change => OnKeyChanged(change, timestamp)); lastTime = timestamp;
+        keyboard.ReleaseAll(change => OnKeyChanged(change, timestamp), keepFocusNavigation); lastTime = timestamp;
     }
     internal void Apply(PresentationObservedBatch batch, PresentationRuntimeDemand demand, TimeSpan now)
     {
@@ -94,13 +105,14 @@ internal sealed class PresentationTimeline
                 if (next != lockState) { lockState = next; Revision++; }
                 continue;
             }
-            if (input.Kind is PresentationObservedKind.KeyDown or PresentationObservedKind.KeyUp)
+            if (input.Kind is PresentationObservedKind.KeyDown or PresentationObservedKind.KeyUp or PresentationObservedKind.RawKeyDown or PresentationObservedKind.RawKeyUp)
             {
-                if (!demand.Keyboard || KeyboardSuppressed || input.VirtualKey is <= 0 or > 255) continue;
+                // A release may arrive while we are declining new presses during focus classification.
+                if ((!demand.Keyboard && input.Kind is not (PresentationObservedKind.KeyUp or PresentationObservedKind.RawKeyUp)) || KeyboardSuppressed || input.VirtualKey is <= 0 or > 255) continue;
                 keyboard.Apply(input, demand.AllPhysicalKeys, change => OnKeyChanged(change, timestamp));
             }
-            else if (input.Kind == PresentationObservedKind.Wheel && demand.Keyboard && demand.MouseButtons &&
-                     !KeyboardSuppressed && input.DeviceKind == PresentationDeviceKind.Mouse && input.Button is 5 or 6)
+            else if (input.Kind == PresentationObservedKind.Wheel && demand.MouseButtons &&
+                     input.DeviceKind == PresentationDeviceKind.Mouse && input.Button is 5 or 6)
             {
                 var pulse = (input.Device, input.Button + 1);
                 if (wheelPulses.Count < PresentationLimits.MaximumHeldKeys || wheelPulses.ContainsKey(pulse))
@@ -112,15 +124,30 @@ internal sealed class PresentationTimeline
             else if (input.Kind is PresentationObservedKind.ButtonDown or PresentationObservedKind.ButtonUp)
             {
                 bool down = input.Kind == PresentationObservedKind.ButtonDown;
-                bool observeButton = demand.Keyboard && !KeyboardSuppressed && (input.DeviceKind switch
+                bool observeButton = input.DeviceKind switch
                 {
-                    PresentationDeviceKind.Mouse => demand.MouseButtons && input.Button is >= 0 and < 5,
-                    PresentationDeviceKind.Gamepad => demand.GamepadButtons && input.Button is >= 0 and < (int)PresentationGamepadButton.Y,
+                    PresentationDeviceKind.Mouse => (demand.MouseButtons || !down) && input.Button is >= 0 and < 5,
+                    PresentationDeviceKind.Gamepad => demand.Keyboard && !KeyboardSuppressed && demand.GamepadButtons &&
+                        input.Button is >= 0 and < (int)PresentationGamepadButton.RightTrigger,
                     _ => false
-                });
-                var button = (input.DeviceKind, input.Device, input.Button + 1);
-                if (observeButton && (down ? heldButtons.Count < PresentationLimits.MaximumHeldKeys && heldButtons.Add(button) : heldButtons.Remove(button)))
-                    Revision++;
+                };
+                var button = (Kind: input.DeviceKind, Device: input.Device, Code: input.Button + 1);
+                if (observeButton)
+                {
+                    bool accept = true;
+                    if (input.DeviceKind == PresentationDeviceKind.Mouse)
+                    {
+                        // A device-backed edge takes ownership from the anonymous hook.
+                        // Preserve independent holds of the same button on different mice.
+                        if (input.Device != PresentationMouseSource.EditingHook)
+                        {
+                            if (heldButtons.Remove((input.DeviceKind, PresentationMouseSource.EditingHook, button.Code))) Revision++;
+                        }
+                        else if (down)
+                            accept = !heldButtons.Any(held => held.Kind == input.DeviceKind && held.Code == button.Code);
+                    }
+                    if (accept && (down ? heldButtons.Count < PresentationLimits.MaximumHeldKeys && heldButtons.Add(button) : heldButtons.Remove(button))) Revision++;
+                }
                 if (down && input.DeviceKind != PresentationDeviceKind.Gamepad && demand.Clicks && input.HasPosition && input.Button is >= 0 and < 5)
                 {
                     if (clicks.Count == PresentationLimits.MaximumClicks) clicks.RemoveAt(0);
@@ -153,24 +180,36 @@ internal sealed class PresentationTimeline
             if (wheelPulses.Remove(pulse)) removed++;
         if (removed > 0) { if (trail.Count > 0) trail[0] = trail[0] with { StartsSegment = true }; Revision++; }
     }
-    internal PresentationFrame Capture(long epoch, long sequence, TimeSpan now)
+    internal PresentationFrame Capture(long epoch, long sequence, TimeSpan now, bool awaitingFocus = false, bool hideMouse = false)
     {
         if (now < lastTime) now = lastTime;
-        var recent = chords.Select(chord => new PresentationChord(chord.Keys, chord.Time, chord.Held)).ToList();
+        var recent = new List<PresentationChord>();
+        var shortcuts = new List<PresentationChord>();
+        foreach (var chord in chords)
+        {
+            var entry = new PresentationChord(chord.Keys, chord.Time, chord.Held);
+            if (chord.InPhysicalHistory) recent.Add(entry);
+            if (chord.InShortcutHistory) shortcuts.Add(entry);
+        }
         var pending = PendingCaps();
         if (pending.Length > 0)
         {
-            if (recent.Count == PresentationLimits.MaximumChords) recent.RemoveAt(0);
-            recent.Add(new PresentationChord(pending, pendingModifierTime, true));
+            var entry = new PresentationChord(pending, pendingModifierTime, true);
+            recent.Add(entry); shortcuts.Add(entry);
         }
         var buttons = heldButtons.Select(button => (Device: button.Kind == PresentationDeviceKind.Mouse
             ? PresentationKeyDevice.Mouse : PresentationKeyDevice.Gamepad, button.Code))
             .Concat(wheelPulses.Where(pulse => pulse.Value > now).Select(pulse => (Device: PresentationKeyDevice.Mouse, pulse.Key.Code))).Distinct()
             .OrderBy(button => button.Device).ThenBy(button => button.Code)
             .Select(button => new PresentationKeyCap(button.Code, PresentationDeviceButtons.Label(button.Device, button.Code), DeviceType: button.Device));
-        return new(epoch, sequence, now, KeyboardSuppressed ? [] : buttons.Concat(Caps()).Take(PresentationLimits.MaximumHeldKeys),
-            KeyboardSuppressed ? [] : recent, cursor, clicks, trail, KeyboardSuppressed,
-            KeyboardSuppressed ? PresentationLockState.None : lockState);
+        bool hideHeld = KeyboardSuppressed || awaitingFocus;
+        var visibleButtons = buttons.Where(cap => cap.DeviceType == PresentationKeyDevice.Mouse ? !hideMouse : !hideHeld);
+        var visibleKeys = visibleButtons.Concat(KeyboardSuppressed ? [] :
+            awaitingFocus ? Caps().Where(cap => cap.VirtualKey is 0x09 or 0x1B) : Caps()).Take(PresentationLimits.MaximumHeldKeys);
+        return new(epoch, sequence, now, visibleKeys,
+            KeyboardSuppressed ? [] : recent.TakeLast(PresentationLimits.MaximumChords), cursor, clicks, trail, hideHeld,
+            hideHeld ? PresentationLockState.None : lockState, awaitingFocus && !KeyboardSuppressed,
+            KeyboardSuppressed ? [] : shortcuts.TakeLast(PresentationLimits.MaximumChords));
     }
     private void OnKeyChanged(PresentationKeyboardState.Change change, TimeSpan timestamp)
     {
@@ -200,8 +239,7 @@ internal sealed class PresentationTimeline
                 else
                 {
                     pendingModifiers.Clear();
-                    if (chords.Count == PresentationLimits.MaximumChords) chords.RemoveAt(0);
-                    chords.Add(new(key, ChordCaps(change.Cap), timestamp, true));
+                    AddChord(new(key, ChordCaps(change.Cap), timestamp, true));
                 }
                 break;
         }
@@ -211,10 +249,23 @@ internal sealed class PresentationTimeline
         var preview = PendingCaps();
         if (preview.Length > 0)
         {
-            if (chords.Count == PresentationLimits.MaximumChords) chords.RemoveAt(0);
-            chords.Add(new(key, preview, timestamp, false));
+            AddChord(new(key, preview, timestamp, false));
         }
         pendingModifiers.Clear();
+    }
+    private void AddChord(ChordState chord)
+    {
+        chords.Add(chord);
+        if (chords.Count <= PresentationLimits.MaximumChords) return;
+        // Retain the union of the last N physical entries and the last N shortcuts.
+        int physical = 0, shortcuts = 0;
+        for (int i = chords.Count - 1; i >= 0; i--)
+        {
+            var entry = chords[i];
+            if (entry.InPhysicalHistory && ++physical > PresentationLimits.MaximumChords) entry.InPhysicalHistory = false;
+            if (entry.InShortcutHistory && ++shortcuts > PresentationLimits.MaximumChords) entry.InShortcutHistory = false;
+            if (!entry.InPhysicalHistory && !entry.InShortcutHistory) chords.RemoveAt(i);
+        }
     }
     private void ReleaseChords(TimeSpan timestamp)
     {

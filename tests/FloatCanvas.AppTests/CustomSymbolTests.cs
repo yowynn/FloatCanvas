@@ -288,7 +288,7 @@ internal static class CustomSymbolTests
         var gallery = Field<UniformGrid>(panel,"symbolGallery");
         check("symbol options have one size above the gallery and no dimension pair or aspect switch",
             rows["SymbolSize"].Visibility==Visibility.Visible && Grid.GetRow(rows["SymbolSize"])+1==Grid.GetRow(rows["Symbols"]) &&
-            rows["Size"].Visibility==Visibility.Collapsed && rows["Aspect"].Visibility==Visibility.Collapsed && sizes["SymbolSize"].Value==72);
+            rows["Size"].Visibility==Visibility.Collapsed && rows["Aspect"].Visibility==Visibility.Collapsed && sizes["SymbolSize"].Value==48);
         sizes["SymbolSize"].Input.Text="96";
         void Pointer(OverlayPointerKind kind, int x, int y, OverlayModifiers mods = OverlayModifiers.None) =>
             editor.Pointer(new(kind,new(x,y),OverlayMouseButton.Left,mods|OverlayModifiers.Control));

@@ -48,6 +48,14 @@ internal static class PresentationHookCallbackTests
                 pointer.Changes.Select(change => change.Button).SequenceEqual(new[] { 0, 0, 1, 1, 2, 2 }) &&
                 pointer.Changes.All(change => change.HasPosition && change.X == -30000 && change.Y == -30000),
                 "Actual mouse callback collects left right middle down/up with physical fixture coordinates");
+            Pointer(0x20A, 120u << 16);
+            Pointer(0x20A, unchecked((uint)(-30 << 16)));
+            Pointer(0x20A, 0);
+            Pointer(0x20E, 120u << 16);
+            check(input.TryDrainPresentationInput(generation, out var wheel) && wheel!.Changes is
+                [{ Kind: PresentationObservedKind.Wheel, DeviceKind: PresentationDeviceKind.Mouse, Button: 5 },
+                 { Kind: PresentationObservedKind.Wheel, DeviceKind: PresentationDeviceKind.Mouse, Button: 6 }],
+                "Editing mouse callback emits vertical up and down including fractional detents");
             check(state.IsActive && input.Failure is null && !input.IsThreadAlive,
                 "Mouse observation neither ends editing nor starts an input observer");
             uint previous = generation;
@@ -87,8 +95,8 @@ internal static class PresentationHookCallbackTests
                 Guard(); return Invoke("OnKeyboard", up ? 0x101u : 0x100u,
                     new KeyboardEvent { VirtualKey = vk, ScanCode = scan, Flags = up ? 0x80u : 0u, Time = unchecked((uint)Environment.TickCount) });
             }
-            void Pointer(uint message)
-            { Guard(); Invoke("OnPointer", message, new MouseEvent { X = -30000, Y = -30000, Time = unchecked((uint)Environment.TickCount) }); }
+            void Pointer(uint message, uint mouseData = 0)
+            { Guard(); Invoke("OnPointer", message, new MouseEvent { X = -30000, Y = -30000, Data = mouseData, Time = unchecked((uint)Environment.TickCount) }); }
             nint Invoke<T>(string name, uint message, T data) where T : struct
             {
                 nint memory = Marshal.AllocHGlobal(Marshal.SizeOf<T>());

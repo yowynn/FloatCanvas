@@ -43,14 +43,16 @@ internal static class ToolPresetAndColorTests
         var applied = library.Apply("official.arrow");
         check("official unified arrow restores its complete fixed parameters", applied.Tool == EditorTool.Line &&
             applied.Style.StartArrowHead == ArrowHeadStyle.None && applied.Style.EndArrowHead == ArrowHeadStyle.FilledTriangle && applied.Style.StrokePattern == StrokePattern.Solid &&
-            applied.Style.Stroke == initial.Style.Stroke && applied.Style.Fill == initial.Style.Fill && applied.Style.StrokeWidth == initial.Style.StrokeWidth &&
+            applied.Style.Stroke == BuiltInColors.Blue && applied.Style.Fill == initial.Style.Fill && applied.Style.StrokeWidth == 6 &&
             applied.Style.Opacity == initial.Style.Opacity && applied.CornerRadius == initial.CornerRadius && applied.EffectStrength == initial.EffectStrength);
         var circle = library.Apply("official.circle");
         check("circle preset restores its default font effect and ellipse constraint", circle.Tool == EditorTool.Ellipse && !circle.ConstrainAspect && circle.Style.FontFamily == initial.Style.FontFamily && circle.EffectStrength == initial.EffectStrength);
         var rounded = library.Apply("official.rounded-rectangle");
         check("rounded recipe uses unified rectangle radius and releases square constraint", rounded.Tool == EditorTool.Rectangle && rounded.CornerRadius == 12 && !rounded.ConstrainAspect);
-        check("plain and double arrow recipes remain independent", library.Apply("official.line").Style.EndArrowHead == ArrowHeadStyle.None && library.Apply("official.double-arrow").Style.StartArrowHead == ArrowHeadStyle.FilledTriangle);
-        check("official dashed and dotted presets restore factory colors", library.Apply("official.dashed-line").Style.StrokePattern == StrokePattern.Dashed && library.Apply("official.dotted-line").Style.Stroke == initial.Style.Stroke);
+        check("plain and double arrow recipes remain independent", library.Apply("official.line").Style.EndArrowHead == ArrowHeadStyle.None && library.Apply("official.double-arrow").Style.StartArrowHead == ArrowHeadStyle.Open);
+        check("the retired dotted recipe ID resolves to the dashed reference preset",
+            ToolPresetLibrary.ResolveOfficialId("official.dotted-line") == "official.dashed-line" &&
+            library.Apply("official.dotted-line").Style is { StrokePattern: StrokePattern.Dashed, PrimaryColor: 0xFF252525, StrokeWidth: 2 });
         var normalized = current.Clone(); normalized.NormalizeForCreation();
         string savedState = JsonSerializer.Serialize(normalized);
         var saved = library.Save(" My preset ", current); current.Style.Stroke = 0xFFFFFFFF;

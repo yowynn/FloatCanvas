@@ -65,28 +65,28 @@ internal sealed partial class DesktopSession
         int toolColumn = 0;
         void Cell(UIElement element, int column, int row = 0, int span = 1)
         { Controls.Grid.SetColumn(element, column); Controls.Grid.SetRow(element, row==0?0:2); Controls.Grid.SetColumnSpan(element, span); content.Children.Add(element); }
-        void Tool(EditorTool tool, string label)
+        void Tool(EditorTool tool)
         {
             string shortcut=ToolShortcutCatalog.Hint(tool);
             // A toolbar revisit restores its family's working state. Remembered
             // legacy aliases must not act like an explicit recipe selection.
-            var button = ToolbarIcon(label, CommandGlyphs.Tool(tool), () => ActivateTool(ToolFamily(ButtonFamily(_editor.Tool) == tool ? _editor.Tool : _toolbarButtonMemory.GetValueOrDefault(tool, tool))), shortcut);
+            var button = ToolbarIcon(ToolName(tool), CommandGlyphs.Tool(tool), () => ActivateTool(ToolFamily(ButtonFamily(_editor.Tool) == tool ? _editor.Tool : _toolbarButtonMemory.GetValueOrDefault(tool, tool))), shortcut);
             AddShortcutHint(button,shortcut,tool);
             button.Tag = "tool:" + tool; _toolbarToolButtons[tool] = button; Cell(button, toolColumn++);
         }
-        Tool(EditorTool.Select, L.Get("ToolbarV2.Select"));
-        Tool(EditorTool.Eraser, L.Get("Preset.Eraser"));
+        Tool(EditorTool.Select);
+        Tool(EditorTool.Eraser);
         for(int row=0;row<2;row++)Cell(Separator(),2,row);
         toolColumn=3;
-        Tool(EditorTool.Freehand, L.Get("Preset.Freehand"));
-        Tool(EditorTool.Highlighter, L.Get("Preset.Highlighter"));
-        Tool(EditorTool.Line, L.Get("ToolbarV2.Lines"));
-        Tool(EditorTool.Rectangle, L.Get("ToolbarV2.Rectangles"));
-        Tool(EditorTool.Ellipse, L.Get("ToolbarV2.Ellipses"));
-        Tool(EditorTool.Text, L.Get("Preset.Text"));
-        Tool(EditorTool.Number,L.Get("Preset.Number"));
-        Tool(EditorTool.Symbol, L.Get("Tool.Symbol"));
-        Tool(EditorTool.Emoji, L.Get("Tool.Emoji"));
+        Tool(EditorTool.Freehand);
+        Tool(EditorTool.Highlighter);
+        Tool(EditorTool.Line);
+        Tool(EditorTool.Rectangle);
+        Tool(EditorTool.Ellipse);
+        Tool(EditorTool.Text);
+        Tool(EditorTool.Number);
+        Tool(EditorTool.Symbol);
+        Tool(EditorTool.Emoji);
         var more=ToolbarIcon(L.Get("Feedback4.Toolbar.More"),MoreCollapsedGlyph,OpenMoreTools,"M");
         AddShortcutHint(more,"M",EditorTool.Blur);more.Tag="more";Cell(more,toolColumn++);
         foreach(var tool in new[]{EditorTool.Blur,EditorTool.Pixelate,EditorTool.Presentation,EditorTool.PointerPresentation})
@@ -112,13 +112,13 @@ internal sealed partial class DesktopSession
         RefreshBillboardState();
         Cell(CreateCanvasNavigationButton(), toolColumn++);
         Cell(Separator(), toolColumn++);
-        Action("import", L.Get("Toolbar.Image"), CommandGlyphs.Image, () => _ = RunCommand(() => ImportImagesAsync()), "I");
+        Action("import", ToolName(EditorTool.Image), CommandGlyphs.Image, () => _ = RunCommand(() => ImportImagesAsync()), "I");
         AddShortcutHint(content.Children.OfType<Controls.Button>().Last(), "I", EditorTool.Image);
-        Action("capture", L.Get("Acceptance2.Toolbar.Capture"), "M1,6 L1,2 L5,2 M11,2 L15,2 L15,6 M15,10 L15,14 L11,14 M5,14 L1,14 L1,10 M4,5 L12,5 L12,11 L4,11 Z", () => ActivateTool(EditorTool.CaptureRegion), "P");
+        Action("capture", ToolName(EditorTool.CaptureRegion), "M1,6 L1,2 L5,2 M11,2 L15,2 L15,6 M15,10 L15,14 L11,14 M5,14 L1,14 L1,10 M4,5 L12,5 L12,11 L4,11 Z", () => ActivateTool(EditorTool.CaptureRegion), "P");
         var captureButton = content.Children.OfType<Controls.Button>().Last();
         _toolbarToolButtons[EditorTool.CaptureRegion] = captureButton;
         AddShortcutHint(captureButton, "P", EditorTool.CaptureRegion);
-        Action("crop", L.Get("Tool.Crop"), "M4,1 L4,11 Q4,12 5,12 L15,12 M1,4 L11,4 Q12,4 12,5 L12,15", () => ActivateTool(EditorTool.Crop));
+        Action("crop", ToolName(EditorTool.Crop), "M4,1 L4,11 Q4,12 5,12 L15,12 M1,4 L11,4 Q12,4 12,5 L12,15", () => ActivateTool(EditorTool.Crop));
         _toolbarToolButtons[EditorTool.Crop] = content.Children.OfType<Controls.Button>().Last();
         AddShortcutHint(_toolbarToolButtons[EditorTool.Crop], "", EditorTool.Crop, trackMainGlyph: false);
         _toolbarToolButtons[EditorTool.Crop].IsEnabled = _editor.CanCropSelection;
@@ -531,7 +531,11 @@ internal sealed partial class DesktopSession
         _stampShelf?.SetShortcutHintsVisible(_settings.ShowToolShortcutHints);
     }
     private static Controls.Border Separator()
-    {var separator=new Controls.Border {Width=1,Margin=new Thickness(4,4,4,4)};separator.SetResourceReference(Controls.Border.BackgroundProperty,"CanvasBorder");return separator;}
+    {
+        var separator = new Controls.Border();
+        separator.SetResourceReference(FrameworkElement.StyleProperty, "CanvasToolbarSeparator");
+        return separator;
+    }
     private Controls.Slider CreateToolbarOpacitySlider()
     {
         var opacity=new ToolbarOpacitySlider {Margin=new Thickness(2,0,2,0),VerticalAlignment=VerticalAlignment.Center,ToolTip=L.Get("Feedback3.Toolbar.Opacity")+" · "+EditorCommandCatalog.Hint("Canvas.OpacityUp")+" / "+EditorCommandCatalog.Hint("Canvas.OpacityDown")};

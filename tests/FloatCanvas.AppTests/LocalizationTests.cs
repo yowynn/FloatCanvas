@@ -44,7 +44,8 @@ internal static class LocalizationTests
                 check(language + " every active tool has a localized preset name without shortcut legends", Enum.GetValues<EditorTool>()
                     .Where(tool => Enum.IsDefined(tool)).All(tool =>
                     {
-                        string display = ToolDisplayName.Get(tool), name = ToolDisplayName.PresetName(tool);
+                        string display = tool == EditorTool.Image ? InspectorWindow.ElementTypeName(ElementKind.Image) : ToolDisplayName.Get(tool);
+                        string name = ToolDisplayName.PresetName(tool);
                         return !display.Contains("  ") && name == display + (english ? " preset" : "预设");
                     }));
                 check(language + " legacy aliases use the current tool family when naming presets", ToolDisplayName.PresetName(EditorTool.Arrow) == ToolDisplayName.PresetName(EditorTool.Line) &&
@@ -52,7 +53,26 @@ internal static class LocalizationTests
                     ToolDisplayName.PresetName(EditorTool.RoundedRectangle) == ToolDisplayName.PresetName(EditorTool.Rectangle) &&
                     ToolDisplayName.PresetName(EditorTool.Triangle) == ToolDisplayName.PresetName(EditorTool.Symbol));
                 check(language + " canvas and image use the same preset naming convention", ToolDisplayName.PresetName(EditorTool.Canvas) == (english ? "Canvas preset" : "画布预设") &&
-                    ToolDisplayName.PresetName(EditorTool.Image) == (english ? "Import Content preset" : "置入内容预设"));
+                    ToolDisplayName.PresetName(EditorTool.Image) == (english ? "Image preset" : "图片预设"));
+                check(language + " layer types match their tools regardless of layer content or style",
+                    InspectorWindow.ElementTypeName(ElementKind.Number) == ToolDisplayName.Get(EditorTool.Number) &&
+                    InspectorWindow.ElementTypeName(ElementKind.Text) == ToolDisplayName.Get(EditorTool.Text) &&
+                    InspectorWindow.ElementTypeName(ElementKind.Symbol) == ToolDisplayName.Get(EditorTool.Symbol) &&
+                    InspectorWindow.ElementTypeName(ElementKind.Arrow) == ToolDisplayName.Get(EditorTool.Line) &&
+                    InspectorWindow.ElementTypeName(ElementKind.Ellipse) == ToolDisplayName.Get(EditorTool.Ellipse));
+                check(language + " effects and pen use short tool names as default layer names",
+                    InspectorWindow.ElementName(new() { Kind = ElementKind.LiveBlur }) == (english ? "Blur" : "模糊") &&
+                    InspectorWindow.ElementName(new() { Kind = ElementKind.LivePixelate }) == (english ? "Mosaic" : "马赛克") &&
+                    InspectorWindow.ElementName(new() { Kind = ElementKind.Freehand }) == (english ? "Pen" : "画笔"));
+                var arrow = new CanvasElement { Kind = ElementKind.Line, Style = new()
+                    { LineArcBulge = .2, EndArrowHead = ArrowHeadStyle.Open } };
+                check(language + " default name describes a curved arrow while preserving an explicit name",
+                    InspectorWindow.ElementName(arrow) == (english ? "Curved arrow" : "弧形箭头") &&
+                    InspectorWindow.ElementName(new() { Kind = ElementKind.Line, Style = arrow.Style, Name = "Custom" }) == "Custom");
+                check(language + " keyboard layer names follow the visible style names",
+                    Enum.GetValues<PresentationDisplayStyle>().All(style =>
+                        InspectorWindow.ElementName(new() { Kind = ElementKind.Presentation, Presentation = new() { DisplayStyle = style } }) ==
+                        L.Get("Presentation.DisplayStyle." + style)));
             }
             L.Initialize("en");
             check("English welcome is resolved at runtime", L.Get("Welcome.Title") == "FloatCanvas · Welcome");

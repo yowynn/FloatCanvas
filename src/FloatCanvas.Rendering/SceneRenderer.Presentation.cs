@@ -41,12 +41,13 @@ public sealed partial class SceneRenderer
             foreach (var region in presentationPlan.Regions)
             {
                 if (PresentationFrame is null && region.Element.Presentation!.DisplayStyle != PresentationDisplayStyle.Keyboard) continue;
-                var frame = (PresentationFrame ?? PresentationFrame.Empty).ForKeyboardScope(region.Element.Presentation!.KeyboardScope);
+                var settings = region.Element.Presentation!;
+                var frame = (PresentationFrame ?? PresentationFrame.Empty).ForKeyboardScope(settings.KeyboardScope, settings.HideWhileTyping);
                 int attempted = primitives;
                 var drawing = CreatePresentationDrawing(region, frame, ref attempted, out bool regionExceeded);
                 if (regionExceeded)
                 {
-                    if (region.Element.Presentation.DisplayStyle == PresentationDisplayStyle.Keyboard)
+                    if (settings.DisplayStyle == PresentationDisplayStyle.Keyboard)
                     {
                         layoutExceeded = true;
                         continue;
@@ -119,9 +120,9 @@ public sealed partial class SceneRenderer
             return CreateKeycapLogDrawing(region, frame, ref count, out exceeded);
         var rows = new List<PresentationRow>(); var damage = new List<RectD>();
         var settings = region.Element.Presentation!; exceeded = false;
-        if (!frame.KeyboardSuppressed)
+        if (!frame.KeyboardSuppressed || frame.ShowPreviousChords)
         {
-            var chords = frame.RecentChords.Where(chord => VisibleChord(chord.Keys, settings.KeyDisplay) &&
+            var chords = frame.ChordsFor(settings.KeyDisplay).Where(chord =>
                 chord.Timestamp <= frame.Time && (chord.IsHeld || frame.Time - chord.Timestamp < TimeSpan.FromMilliseconds(settings.KeyHoldMilliseconds)))
                 .OrderBy(chord => chord.Timestamp).TakeLast(settings.RecentChordLimit).ToList();
             double pad = Math.Min(region.Style.FontSize * .35, region.Local.Width / 8), gap = pad * .5;
@@ -163,8 +164,8 @@ public sealed partial class SceneRenderer
     {
         var cells = new List<PresentationCell>(); var damage = new List<RectD>(); var settings = region.Element.Presentation!;
         var local = localOverride ?? region.Local;
-        exceeded = false; if (frame.KeyboardSuppressed) return new([], cells, damage);
-        var chords = frame.RecentChords.Where(chord => VisibleChord(chord.Keys, settings.KeyDisplay) &&
+        exceeded = false; if (frame.KeyboardSuppressed && !frame.ShowPreviousChords) return new([], cells, damage);
+        var chords = frame.ChordsFor(settings.KeyDisplay).Where(chord =>
             chord.Timestamp <= frame.Time && (chord.IsHeld || frame.Time - chord.Timestamp < TimeSpan.FromMilliseconds(settings.KeyHoldMilliseconds)))
             .OrderBy(chord => chord.Timestamp).TakeLast(settings.RecentChordLimit);
         var lines = new List<(List<PresentationCell> Cells, double Width, double Height)>();
@@ -251,7 +252,8 @@ public sealed partial class SceneRenderer
             count += template.PrimitiveCost;
             if (count > PresentationLimits.MaximumPrimitives)
             { count = PresentationLimits.MaximumPrimitives + 1; exceeded = true; return new([], [], []); }
-            bool pressed = !frame.KeyboardSuppressed && frame.PressedKeys.Any(template.Key.Matches);
+            bool pressed = frame.PressedKeys.Any(cap => (cap.DeviceType == PresentationKeyDevice.Mouse || !frame.KeyboardSuppressed ||
+                frame.ShowPreviousChords && cap.VirtualKey is 0x09 or 0x1B) && template.Key.Matches(cap));
             bool showLockIndicator = template.Key.SupportsLockIndicator && template.Key.ShowLockIndicator;
             bool locked = !frame.KeyboardSuppressed && showLockIndicator && IsLockedKey(template.Key, frame.LockState);
             var cell = new PresentationCell(template.Label, template.Bounds, 1, pressed, template.FontSize,
@@ -306,11 +308,6 @@ public sealed partial class SceneRenderer
         0x91 => (state & PresentationLockState.ScrollLock) != 0,
         _ => false
     };
-
-    private static bool VisibleChord(IReadOnlyList<PresentationKeyCap> keys, PresentationKeyDisplayMode mode) => keys.Count > 0 &&
-        (keys.All(key => key.IsModifier) || mode == PresentationKeyDisplayMode.AllPhysicalKeys ||
-         keys.Any(key => key.VirtualKey is 0x11 or 0xA2 or 0xA3 or 0x12 or 0xA4 or 0xA5 or 0x5B or 0x5C) ||
-         keys.Any(key => key.VirtualKey is >= 0x70 and <= 0x87 or 0x08 or 0x09 or 0x0D or 0x1B or >= 0x21 and <= 0x2E));
 
     private bool HasPresentationInk(CanvasElement element) => element.Kind != ElementKind.Presentation ||
         presentationState?.Drawings.ContainsKey(element.Id) == true;

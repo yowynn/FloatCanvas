@@ -43,6 +43,43 @@ internal static class WindowChromeTests
             assert(mode + " a panel can show selection context and discoverable help in its header", help.Visibility == Wpf.Visibility.Visible &&
                 detail.Text == "2 selected" && System.Windows.Automation.AutomationProperties.GetName(help) == "Layer shortcuts" &&
                 window.Template.FindName("HelpPopup", window) is Primitives.Popup);
+            var title = (Controls.TextBlock)window.Template.FindName("LeadingTitle", window);
+            var caption = (Controls.Grid)window.Template.FindName("TitleBar", window);
+            AppWindowChrome.SetHeaderDetail(window, new string('W', 80));
+            foreach (double width in new[] { 240d, 440d })
+            {
+                caption.Measure(new Wpf.Size(width, 36));
+                caption.Arrange(new Wpf.Rect(0, 0, width, 36));
+                double titleEnd = title.TranslatePoint(new(title.ActualWidth, 0), caption).X;
+                double detailStart = detail.TranslatePoint(new(), caption).X;
+                double detailEnd = detail.TranslatePoint(new(detail.ActualWidth, 0), caption).X;
+                assert(mode + $" subtitle follows the title and leaves room for caption buttons at {width} DIP",
+                    Math.Abs(detailStart - titleEnd - 8) <= 1 && detail.ActualWidth > 0 &&
+                    detailEnd <= help.TranslatePoint(new(), caption).X && detail.TextTrimming == Wpf.TextTrimming.CharacterEllipsis);
+            }
+            var divider = (Controls.Border)window.Template.FindName("HeaderActionsSeparator", window);
+            var pinSite = (Controls.ContentPresenter)window.Template.FindName("HeaderPin", window);
+            var pin = new Controls.Button();
+            ActionIconButton.UpdatePin(pin, false);
+            AppWindowChrome.SetHeaderPin(window, pin);
+            assert(mode + " pin alone does not require a divider", divider.Visibility == Wpf.Visibility.Collapsed &&
+                ReferenceEquals(pinSite.Content, pin));
+            var custom = new CaptionModeSwitch((_, _) => new Controls.Border());
+            AppWindowChrome.SetHeaderActions(window, custom);
+            Layout(window);
+            double X(Wpf.FrameworkElement element) => element.TranslatePoint(new(), caption).X;
+            assert(mode + $" custom actions are separated from pin, help and close by the toolbar divider " +
+                $"({divider.Visibility}, {divider.ActualWidth}×{divider.ActualHeight}, X {X(custom)}/{X(divider)}/{X(pin)}/{X(help)}/{X(close)}, " +
+                $"hit test {Shell.WindowChrome.GetIsHitTestVisibleInChrome(pin)}/{Shell.WindowChrome.GetIsHitTestVisibleInChrome(custom)})",
+                divider.Visibility == Wpf.Visibility.Visible && ReferenceEquals(divider.Style, app.FindResource("CanvasToolbarSeparator")) &&
+                divider.Width == 1 && divider.Height == 18 && divider.ActualWidth > 0 && X(custom) < X(divider) &&
+                X(divider) < X(pin) && X(pin) < X(help) && X(help) < X(close) &&
+                Shell.WindowChrome.GetIsHitTestVisibleInChrome(pin) && Shell.WindowChrome.GetIsHitTestVisibleInChrome(custom));
+            assert(mode + " a two-button action spans two caption buttons and their intervening gap",
+                Math.Abs(custom.ActualWidth - 2 * help.ActualWidth - AppWindowChrome.CaptionButtonGap) <= 1);
+            AppWindowChrome.SetHeaderActions(window, null);
+            assert(mode + " removing custom actions collapses the divider and retains the pin", divider.Visibility == Wpf.Visibility.Collapsed &&
+                ReferenceEquals(pinSite.Content, pin));
             var closeGlyph = close.Content as System.Windows.Shapes.Path;
             var helpGlyph = help.Content as System.Windows.Shapes.Path;
             assert(mode + " help and close share the same vector size stroke and button target", close.Width == 28 && close.Height == 28 &&

@@ -220,7 +220,7 @@ internal sealed partial class DesktopSession
             _presentationPlanBuilt = true;
             rebuilt = true;
         }
-        bool keyboard = false, all = false, scoped = false, mouseButtons = false, gamepadButtons = false;
+        bool keyboard = false, all = false, scoped = false, mouseButtons = false, gamepadButtons = false, filterText = false;
         double hold = 100;
         if (_host.IsVisible && display.LayerOpacity > 0)
             foreach (var leaf in _presentationLeaves)
@@ -230,6 +230,7 @@ internal sealed partial class DesktopSession
                 // A visible keyboard layer records for its lifetime. Obsolete
                 // module/enable wire values remain readable but cannot pause it.
                 keyboard = true;
+                filterText |= settings.HideWhileTyping;
                 scoped |= settings.KeyboardScope != PresentationKeyboardScope.AllApplications;
                 all |= settings.DisplayStyle == PresentationDisplayStyle.Keyboard ||
                     settings.KeyDisplay == PresentationKeyDisplayMode.AllPhysicalKeys;
@@ -251,7 +252,7 @@ internal sealed partial class DesktopSession
             (_presentationDesktopAvailable?.Invoke() ?? PresentationDesktopAvailability.IsCurrentInputDesktop());
         string paused = !_host.IsVisible ? "Presentation.Status.PausedHidden" : "Presentation.Status.Unavailable";
         _presentationRuntime.Configure(new(keyboard, pointerAllowed, clicks, trail, all, hold, ripple, pointer.TrailMilliseconds)
-            { ScopedKeyboard = scoped, MouseButtons = mouseButtons, GamepadButtons = gamepadButtons },
+            { ScopedKeyboard = scoped, MouseButtons = mouseButtons, GamepadButtons = gamepadButtons, FilterTextInput = filterText },
             allowed, _presentationInputContext ??= new(), paused);
         if (rebuilt) _presentationRuntime.RetryIfFaulted();
         UpdatePresentationInputRoute();
@@ -265,7 +266,7 @@ internal sealed partial class DesktopSession
         bool editing = runtime.Observing && _host.HasEditingInput && _host.IsKeyboardIsolationActive;
         runtime.ConfigureEditingInput(editing);
         _host.ConfigurePresentationInputTap(runtime.ObservingKeyboard && _host.IsPresentationKeyboardAvailable,
-            runtime.Observing && _settings.PresentationGlobal.Pointer.AnyEnabled, Math.Max(0, runtime.InputEpoch));
+            runtime.NeedsPointerTap, Math.Max(0, runtime.InputEpoch));
     }
     private void OnPresentationHookInput(PresentationObservedBatch batch)
     {

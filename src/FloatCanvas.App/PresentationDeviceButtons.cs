@@ -8,7 +8,7 @@ internal static class PresentationDeviceButtons
 {
     private static readonly string[] mouseNames = ["MouseLeft", "MouseRight", "MouseMiddle", "MouseX1", "MouseX2"];
     private static readonly string[] mouseLabels = ["LMB", "RMB", "MMB", "MB4", "MB5", "Wheel ↑", "Wheel ↓"];
-    private static readonly string[] gamepadLabels = ["↑", "↓", "←", "→", "Start", "Back", "LS", "RS", "LB", "RB", "A", "B", "X", "Y"];
+    private static readonly string[] gamepadLabels = ["↑", "↓", "←", "→", "Start", "Back", "LS", "RS", "LB", "RB", "A", "B", "X", "Y", "LT", "RT"];
     internal const int GamepadSlots = 4;
     internal static string Label(PresentationKeyDevice type, int code) => type switch
     {
@@ -27,9 +27,20 @@ internal static class PresentationDeviceButtons
 
     // XInput places the face buttons above two reserved bits. Normalize the
     // layout so stored button identities do not depend on a driver bit mask.
-    internal static ushort ReadGamepad(int slot) => OperatingSystem.IsWindows() && XInputGetState((uint)slot, out var state) == 0
-        ? (ushort)((state.Buttons & 0x03FF) | ((state.Buttons & 0xF000) >> 2))
+    internal static ushort ReadGamepad(int slot, ushort previous) => OperatingSystem.IsWindows() && XInputGetState((uint)slot, out var state) == 0
+        ? GamepadButtons(state.Buttons, state.LeftTrigger, state.RightTrigger, previous)
         : (ushort)0;
+
+    internal static ushort GamepadButtons(ushort buttons, byte leftTrigger, byte rightTrigger, ushort previous = 0)
+    {
+        int result = (buttons & 0x03FF) | ((buttons & 0xF000) >> 2);
+        const int pressThreshold = 30, releaseThreshold = 20;
+        const int left = 1 << ((int)PresentationGamepadButton.LeftTrigger - 1);
+        const int right = 1 << ((int)PresentationGamepadButton.RightTrigger - 1);
+        if (leftTrigger > ((previous & left) == 0 ? pressThreshold : releaseThreshold)) result |= left;
+        if (rightTrigger > ((previous & right) == 0 ? pressThreshold : releaseThreshold)) result |= right;
+        return (ushort)result;
+    }
 
     [StructLayout(LayoutKind.Sequential)]
     private struct GamepadState

@@ -14,6 +14,7 @@ internal sealed partial class TextRenderer : IDisposable
 {
     private readonly Dictionary<FontKey, FontEntry> _fonts = [];
     private readonly Dictionary<LayoutKey, Layout> _layouts = [];
+    private int _emojiFontRevision = EmojiFontSources.Revision;
     private long _clock;
 
     public TextMetrics Measure(string text, ElementStyle style, double width) => GetLayout(text, style, width).Metrics;
@@ -23,7 +24,7 @@ internal sealed partial class TextRenderer : IDisposable
         foreach (var run in GetLayout(text, style, width).Runs) canvas.DrawText(run.Blob, run.X, run.Y, paint);
     }
 
-    internal void DrawBadgeLabel(SKCanvas canvas, string label, string family, double maximumSize, SKRect interior, SKPaint paint)
+    internal void DrawBadgeLabel(SKCanvas canvas, string label, string family, double maximumSize, SKRect interior, SKPaint paint, bool replaceBodyInk)
     {
         if (label.Length == 0 || interior.IsEmpty) return;
         // A badge has a single unwrapped line. The same shaped ink can serve every diameter.
@@ -36,13 +37,31 @@ internal sealed partial class TextRenderer : IDisposable
         double cornerRadius = double.Hypot(ink.Width / interior.Width, ink.Height / interior.Height);
         float scale = (float)Math.Min(maximumSize / referenceSize, .9 / cornerRadius);
         int saved = canvas.Save();
+        var color = paint.Color;
+        var blend = paint.BlendMode;
         try
         {
             canvas.Translate(interior.MidX - ink.MidX * scale, interior.MidY - ink.MidY * scale);
             canvas.Scale(scale);
-            foreach (var run in layout.Runs) canvas.DrawText(run.Blob, run.X, run.Y, paint);
+            if (replaceBodyInk)
+            {
+                // Use glyph coverage to remove the body, even when the ink is clear.
+                // Src would replace the transparent padding of a color glyph too.
+                paint.Color = color.WithAlpha(255);
+                paint.BlendMode = SKBlendMode.DstOut;
+                foreach (var run in layout.Runs) canvas.DrawText(run.Blob, run.X, run.Y, paint);
+                paint.Color = color;
+                paint.BlendMode = SKBlendMode.Plus;
+            }
+            if (color.Alpha != 0)
+                foreach (var run in layout.Runs) canvas.DrawText(run.Blob, run.X, run.Y, paint);
         }
-        finally { canvas.RestoreToCount(saved); }
+        finally
+        {
+            paint.Color = color;
+            paint.BlendMode = blend;
+            canvas.RestoreToCount(saved);
+        }
     }
 
     private Layout GetLayout(string text, ElementStyle style, double width) => GetLayout(text, style, width, style.FontSize);
@@ -56,6 +75,12 @@ internal sealed partial class TextRenderer : IDisposable
 
     private Layout GetLayout(LayoutKey key)
     {
+        int revision = EmojiFontSources.Revision;
+        if (_emojiFontRevision != revision)
+        {
+            ClearCaches();
+            _emojiFontRevision = revision;
+        }
         _clock++;
         if (_layouts.TryGetValue(key, out var cached)) { cached.Used = _clock; return cached; }
         string text = key.Text;
@@ -252,7 +277,7 @@ internal sealed partial class TextRenderer : IDisposable
                 continue;
             }
             var rune = character.EnumerateRunes().First();
-            var font = Resolve(primary, rune.Value); Script nextScript = UnicodeFunctions.Default.GetScript(rune.Value);
+            var font = Resolve(primary, rune.Value, character); Script nextScript = UnicodeFunctions.Default.GetScript(rune.Value);
             bool specific = nextScript != Script.Common && nextScript != Script.Inherited;
             if (active is not null && (active != font || specific && script != Script.Unknown && script != nextScript))
             {
@@ -264,8 +289,18 @@ internal sealed partial class TextRenderer : IDisposable
         if (active is not null) yield return (active, content.ToString(), start);
     }
 
-    private FontEntry Resolve(FontEntry primary, int rune)
+    private FontEntry Resolve(FontEntry primary, int rune, string character)
     {
+        if (primary.EmojiFontId is { } emojiFontId)
+        {
+            if (EmojiCatalog.TryFind(character, out var emoji))
+                foreach (string fontId in EmojiFontSources.ResolveChain(emojiFontId))
+                    if (EmojiGlyphs.CanRender(emoji.Glyph, fontId))
+                        return fontId == emojiFontId ? primary : GetFont(new(EmojiFontSources.FamilyNameFor(fontId), primary.Font.Size));
+            // Some emoji fonts contain component glyphs for digits and punctuation.
+            // Ordinary text uses the same default text face and fallbacks as a new layer.
+            primary = GetFont(new(DefaultTextFamily, primary.Font.Size));
+        }
         primary.Used = _clock;
         if (primary.Font.ContainsGlyph(rune)) return primary;
         using var fallback = SKFontManager.Default.MatchCharacter(primary.Typeface.FamilyName, ["zh-Hans", "en"], rune);
@@ -274,11 +309,30 @@ internal sealed partial class TextRenderer : IDisposable
     private FontEntry GetFont(FontKey key)
     {
         if (_fonts.TryGetValue(key, out var cached)) { cached.Used = _clock; return cached; }
-        var typeface = SKTypeface.FromFamilyName(key.Family) ?? SKTypeface.FromFamilyName("Segoe UI");
-        var entry = new FontEntry(typeface, new SKFont(typeface, (float)key.Size) { Edging = SKFontEdging.Antialias, Subpixel = true }, new SKShaper(typeface), _clock);
+        string? emojiFontId = EmojiFontSources.AppFontId(key.Family);
+        var typeface = emojiFontId is null ? null : EmojiFontSources.OpenAppTypeface(emojiFontId);
+        if (typeface is null)
+        {
+            typeface = SKTypeface.FromFamilyName(key.Family);
+            if (emojiFontId is not null)
+            {
+                if (StringComparer.OrdinalIgnoreCase.Equals(typeface?.FamilyName, key.Family)) emojiFontId = null;
+                else
+                {
+                    typeface?.Dispose();
+                    typeface = SKTypeface.FromFamilyName(DefaultTextFamily);
+                }
+            }
+        }
+        typeface ??= SKTypeface.FromFamilyName("Segoe UI");
+        var entry = new FontEntry(typeface, new SKFont(typeface, (float)key.Size) { Edging = SKFontEdging.Antialias, Subpixel = true }, new SKShaper(typeface), _clock, emojiFontId);
         _fonts.Add(key, entry); return entry;
     }
-    public void Dispose()
+    private static readonly string DefaultTextFamily = new ElementStyle().FontFamily;
+
+    public void Dispose() => ClearCaches();
+
+    private void ClearCaches()
     {
         foreach (var layout in _layouts.Values) layout.Dispose(); foreach (var font in _fonts.Values) font.Dispose();
         _layouts.Clear(); _fonts.Clear();
@@ -298,8 +352,9 @@ internal sealed partial class TextRenderer : IDisposable
         public long Used { get; set; } = used;
         public void Dispose() { foreach (var run in Runs) run.Blob.Dispose(); }
     }
-    private sealed class FontEntry(SKTypeface typeface, SKFont font, SKShaper shaper, long used) : IDisposable
+    private sealed class FontEntry(SKTypeface typeface, SKFont font, SKShaper shaper, long used, string? emojiFontId) : IDisposable
     {
+        public string? EmojiFontId { get; } = emojiFontId;
         public SKTypeface Typeface { get; } = typeface;
         public SKFont Font { get; } = font;
         public SKShaper Shaper { get; } = shaper;

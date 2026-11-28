@@ -40,7 +40,34 @@ public static class EmojiFontSources
             [EmojiFontIds.NotoColor, EmojiFontIds.SystemSegoe])
     ];
     private static string root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "FloatCanvas", "Fonts", "Emoji");
+    private static int revision;
     public static event Action? Changed;
+    public static int Revision => Volatile.Read(ref revision);
+
+    public static IEnumerable<(string Id, string FamilyName)> AppFontFamilies =>
+        Sources.Where(source => !source.System).Select(source => (source.Id, source.FamilyName));
+
+    internal static string? AppFontId(string familyName) => Sources.FirstOrDefault(source => !source.System &&
+        StringComparer.OrdinalIgnoreCase.Equals(source.FamilyName, familyName))?.Id;
+
+    internal static string FamilyNameFor(string fontId) => Find(fontId).FamilyName;
+
+    internal static SKTypeface? OpenAppTypeface(string fontId)
+    {
+        var source = Find(fontId);
+        if (source.System) return null;
+        string path = PathFor(fontId);
+        try { return File.Exists(path) ? OpenAppTypeface(source, path) : null; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException) { return null; }
+    }
+
+    private static SKTypeface? OpenAppTypeface(EmojiFontSource source, string path)
+    {
+        var face = SKTypeface.FromFile(path);
+        if (face is null || StringComparer.OrdinalIgnoreCase.Equals(face.FamilyName, source.FamilyName)) return face;
+        face.Dispose();
+        throw new InvalidDataException($"Unexpected family in emoji font '{source.FamilyName}'.");
+    }
 
     public static string RootDirectory
     {
@@ -66,6 +93,7 @@ public static class EmojiFontSources
         finally { Lifetime.ExitWriteLock(); }
         if (!changed) return;
         EmojiGlyphs.ClearCache();
+        Interlocked.Increment(ref revision);
         Changed?.Invoke();
     }
 
@@ -128,7 +156,7 @@ public static class EmojiFontSources
                     else
                     {
                         string path = Path.Combine(root, source.RelativePath);
-                        if (File.Exists(path)) typeface = SKTypeface.FromFile(path);
+                        if (File.Exists(path)) typeface = OpenAppTypeface(source, path);
                     }
                     if (typeface is null) { Missing.Add(id); result = default!; return false; }
                     if (!string.Equals(typeface.FamilyName, source.FamilyName, StringComparison.OrdinalIgnoreCase))
@@ -155,6 +183,7 @@ public static class EmojiFontSources
         try { lock (Gate) ClearLocked(releaseFaces: true); }
         finally { Lifetime.ExitWriteLock(); }
         EmojiGlyphs.ClearCache();
+        Interlocked.Increment(ref revision);
         Changed?.Invoke();
     }
 

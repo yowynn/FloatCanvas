@@ -23,5 +23,6 @@ internal static class ToolDisplayName
         var family => "Preset." + family
     });
 
-    internal static string PresetName(EditorTool tool) => L.Format("ToolOptions.DefaultPresetName", Get(tool));
+    internal static string PresetName(EditorTool tool) => L.Format("ToolOptions.DefaultPresetName",
+        tool == EditorTool.Image ? L.Get("Editor.ElementKind.Image") : Get(tool));
 }

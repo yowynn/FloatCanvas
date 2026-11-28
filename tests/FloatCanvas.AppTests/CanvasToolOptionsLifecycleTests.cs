@@ -99,9 +99,9 @@ internal static class CanvasToolOptionsLifecycleTests
             Call(session, "ActivateTool", EditorTool.Freehand);
             var brushHeader = Field<CaptionModeSwitch>(Field<ToolOptionsPanel>(session, "_toolOptionsPanel"), "freehandSmoothing");
             check("switching from canvas restores the brush correction switch in the shared caption",
-                ordinary.IsVisible && ReferenceEquals(Field<ContentControl>(session, "_toolOptionsHeaderContent").Content, brushHeader));
+                ordinary.IsVisible && ReferenceEquals(ordinary.Resources["CanvasWindowActions"], brushHeader));
             Call(session, "ActivateTool", EditorTool.Canvas);
-            check("returning to canvas restores the same caption and preview choice", ReferenceEquals(Field<ContentControl>(session, "_toolOptionsHeaderContent").Content, canvas.Header.Actions) && !depth.SelectedFirst);
+            check("returning to canvas restores the same caption and preview choice", ReferenceEquals(ordinary.Resources["CanvasWindowActions"], canvas.Header.Actions) && !depth.SelectedFirst);
             check("tool configuration tests never show overlay input windows or acquire isolation", !host.IsKeyboardIsolationActive);
         }
         finally

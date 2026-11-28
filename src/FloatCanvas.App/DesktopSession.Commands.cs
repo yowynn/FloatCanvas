@@ -79,6 +79,24 @@ internal sealed partial class DesktopSession
         };
     }
 
+    private bool CanRunInspectorHeaderCommand(EditorCommand command)
+    {
+        if (!CanExecuteEditorCommand(command)) return false;
+        if (command.Id != "Selection.Rename") return true;
+        if (Active.IsReadOnly || Active.IsTransactionActive || !Active.CanInsertInEditScope) return false;
+        var graph = SceneGraph.Read(Active.Document);
+        return graph.ParentId(Active.Selection.Single()) is not { } parent || !graph.IsLocked(parent);
+    }
+
+    private void LocateSelectionInLayers()
+    {
+        if (DocumentOperationBusy || Active.IsTransactionActive || Active.Selection.Count == 0) return;
+        OpenLayers();
+        if (_layers is not { IsVisible: true } layers) return;
+        layers.LocateSelection();
+        ShowAppWindow(layers, activate: true);
+    }
+
     private void ExecuteEditorCommand(EditorCommand command)
     {
         if (!CanExecuteEditorCommand(command)) return;
@@ -114,8 +132,15 @@ internal sealed partial class DesktopSession
             case "Commands.Search": ShowCommandSearch(); return;
             case "UI.ToggleToolbar": ToggleToolbarExpanded(); return;
             case "Selection.Rename":
-                if (_layers is not { IsVisible: true }) OpenLayers();
-                if (Active.Selection.Count == 1) _layers?.BeginRename(Active.Selection.First()); return;
+                if (!CanRunInspectorHeaderCommand(command)) return;
+                var renameId = Active.Selection.Single();
+                OpenLayers();
+                if (_layers is { } layers)
+                {
+                    if (SceneGraph.Read(Active.Document).ParentId(renameId) != Active.EditScopeId) layers.LocateSelection();
+                    layers.BeginRename(renameId);
+                }
+                return;
             case "Selection.Properties":
                 if (Active.Selection.Count > 0) { var p = System.Windows.Forms.Cursor.Position; ShowInspectorNear(new(p.X-_editor.CanvasOrigin.X,p.Y-_editor.CanvasOrigin.Y)); } return;
             case "Tools.More": OpenMoreTools(); return;

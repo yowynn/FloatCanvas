@@ -34,6 +34,7 @@ public sealed class OverlayPopup : FrameworkElement
     public double VerticalOffset { get; set; }
     public bool StaysOpen { get; set; } = true;
     internal bool TargetPressToggles { get; set; }
+    internal UIElement? InputRouteParent { get; set; }
     public bool AllowsTransparency { get; set; }
     public PopupAnimation PopupAnimation { get; set; }
     public CustomPopupPlacementCallback? CustomPopupPlacementCallback { get; set; }
@@ -47,7 +48,7 @@ public sealed class OverlayPopup : FrameworkElement
     }
     protected override IEnumerator LogicalChildren => Child is null?Array.Empty<object>().GetEnumerator():new object[]{Child}.GetEnumerator();
     protected override Size MeasureOverride(Size availableSize)=>default;
-    protected override DependencyObject GetUIParentCore()=>base.GetUIParentCore()??PlacementTarget!;
+    protected override DependencyObject GetUIParentCore()=>base.GetUIParentCore()??InputRouteParent??PlacementTarget!;
     private void UpdateOpen()
     {
         if(IsOpen && window is null && Child is { } child)
@@ -120,7 +121,12 @@ internal sealed class OverlayWindowScope : IDisposable
         window.AddHandler(Keyboard.PreviewGotKeyboardFocusEvent,new KeyboardFocusChangedEventHandler(ConfigureInputMethod),true);
         window.PreviewMouseDown+=(_,e)=>
         {
-            if(scope?.IsInputActive == false || e.OriginalSource is not DependencyObject source || EditorShortcutPolicy.OwnsLocalEditingKeys(source))return;
+            if (scope?.IsInputActive == false || e.OriginalSource is not DependencyObject source) return;
+            // A popup can route input to its logical owner across separate HWNDs.
+            // Reset the owner's focus only for presses on its own native surface.
+            if (PresentationSource.FromDependencyObject(source) is not { } inputSurface ||
+                !ReferenceEquals(inputSurface, PresentationSource.FromVisual(window)) ||
+                EditorShortcutPolicy.OwnsLocalEditingKeys(source)) return;
             for(DependencyObject? current=source;current is not null && !ReferenceEquals(current,window);
                 current=current is Visual?VisualTreeHelper.GetParent(current)??LogicalTreeHelper.GetParent(current):LogicalTreeHelper.GetParent(current))
                 if(current is ButtonBase or MenuBase or MenuItem || current is Control {Focusable:true} and not ScrollViewer)return;

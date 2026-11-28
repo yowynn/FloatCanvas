@@ -314,6 +314,14 @@ internal static class AppTheme
               </ControlTemplate>
             </Setter.Value></Setter>
           </Style>
+          <Style x:Key="CanvasToolbarSeparator" TargetType="Border">
+            <Setter Property="Width" Value="1"/>
+            <Setter Property="Height" Value="18"/>
+            <Setter Property="Margin" Value="4"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="Background" Value="{DynamicResource CanvasBorder}"/>
+            <Setter Property="IsHitTestVisible" Value="False"/>
+          </Style>
           <Style x:Key="CanvasCaptionButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
             <Setter Property="BorderThickness" Value="0"/>
             <Setter Property="Background" Value="{DynamicResource CanvasButton}"/>

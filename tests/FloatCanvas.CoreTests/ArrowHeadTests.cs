@@ -50,13 +50,50 @@ internal static class ArrowHeadTests
         check(!ElementGeometry.HitTest(arrow, new(70, 8), 0), "zero-width invisible arrow does not retain a filled-head hit");
         arrow.Style.StrokeWidth = 2;
         arrow.Style.ArrowHeadSize = 512;
-        check(ElementGeometry.Bounds(arrow).Left < -400, "large explicit heads remain part of object bounds");
+        arrow.Points = [new(0, 0), new(1200, 0)];
+        check(ElementGeometry.ArrowHead(arrow)[1].X == 688 && ElementGeometry.Bounds(arrow).Height > 460,
+            "long arrows retain their large explicit heads and include them in object bounds");
+        ShortArrowHeads(check);
         arrow.Points = [new(0, 0), new(0, 0)];
         foreach (var style in Enum.GetValues<ArrowHeadStyle>().Where(s => s != ArrowHeadStyle.None))
         {
             arrow.Style.ArrowHeadStyle = style;
             check(ElementGeometry.ArrowHead(arrow).All(p => double.IsFinite(p.X) && double.IsFinite(p.Y)), $"{style}: zero-length segment has finite head geometry");
         }
+    }
+
+    private static void ShortArrowHeads(Action<bool, string> check)
+    {
+        var line = new CanvasElement
+        {
+            Kind = ElementKind.Line, Points = [new(0, 0), new(24, 0)],
+            Style = new() { StrokeWidth = 4, StartArrowHead = ArrowHeadStyle.FilledTriangle, EndArrowHead = ArrowHeadStyle.FilledTriangle }
+        };
+        var heads = ElementGeometry.GetArrowHeads(line);
+        check(heads[0].Min(point => point.X) == 16 && heads[1].Max(point => point.X) == 8 &&
+            ElementGeometry.LineShaftPoints(line).SequenceEqual(new PointD[] { new(8, 0), new(16, 0) }),
+            "a short double arrow has distinct heads and leaves an eight-pixel shaft");
+        line.Style.ArrowHeadSize = 30;
+        check(ElementGeometry.GetArrowHeads(line)[0].Min(point => point.X) == 16 && line.Style.ArrowHeadSize == 30,
+            "a short arrow fits a manual head size without changing the authored value");
+        line.Points = [new(0, 0), new(100, 0)];
+        check(ElementGeometry.GetArrowHeads(line)[0].Min(point => point.X) == 70,
+            "lengthening a formerly short arrow restores its manual head size");
+        line.Style.StartArrowHead = ArrowHeadStyle.None;
+        line.Style.ArrowHeadSize = 0;
+        line.Points = [new(0, 0), new(18, 0)];
+        check(ElementGeometry.ArrowHead(line)[1].X == 6 && ElementGeometry.LineShaftPoints(line)[^1].X == 6,
+            "a short one-way arrow uses the available line length and retains a shaft");
+        line.Style.StartArrowHead = ArrowHeadStyle.Diamond;
+        line.Style.LineArcBulge = ElementGeometry.DefaultLineArcBulge;
+        line.Points = [new(0, 0), new(24, 0)];
+        var arcShaft = ElementGeometry.LineShaftPoints(line);
+        check(arcShaft.Count >= 2 && arcShaft.Any(point => point.Y > 4) &&
+            ElementGeometry.GetArrowHeads(line).SelectMany(head => head).All(point => double.IsFinite(point.X) && double.IsFinite(point.Y)),
+            "short mixed-end arcs retain their visible curve and finite head geometry");
+        line.Points = [new(0, 0), new(0, 0), new(18, 4), new(0, 0)];
+        check(ElementGeometry.LineShaftPoints(line).All(point => double.IsFinite(point.X) && double.IsFinite(point.Y)),
+            "legacy multi-point lines with coincident endpoints retain finite shaft geometry");
     }
 
     public static void CommittedSnapshots(Action<bool, string> check)

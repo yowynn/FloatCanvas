@@ -36,6 +36,13 @@ internal static class PresentationStorageTests
             {
                 DeviceType = PresentationKeyDevice.Gamepad, VirtualKey = (int)PresentationGamepadButton.A, Label = "Controller A", X = 32
             });
+            settings.KeyboardLayout.Keys.Add(new() { DeviceType = PresentationKeyDevice.Gamepad, VirtualKey = (int)PresentationGamepadButton.LeftTrigger, Label = "LT", X = 34 });
+            settings.KeyboardLayout.Keys.Add(new() { DeviceType = PresentationKeyDevice.Gamepad, VirtualKey = (int)PresentationGamepadButton.RightTrigger, Label = "RT", X = 36 });
+            var duplicate = settings.KeyboardLayout.Keys.Last().Clone();
+            duplicate.CustomId = "key:" + Guid.NewGuid().ToString("N"); duplicate.X += 2;
+            settings.KeyboardLayout.Keys.Add(duplicate);
+            while (settings.KeyboardLayout.Keys.Count < 137)
+                settings.KeyboardLayout.Keys.Add(PresentationKeyboardLayout.CreatePlaceholder());
             settings.KeyboardLayout.Keys.Single(key=>key.VirtualKey==0x57).X=25;settings.KeyboardLayout.Keys.Single(key=>key.VirtualKey==0x57).Height=2;
             var shiftedKey = settings.KeyboardLayout.Keys.Single(key => key.VirtualKey == 0x41);
             shiftedKey.X = -1.25;
@@ -82,7 +89,10 @@ internal static class PresentationStorageTests
                 {
                     n["Version"]=20;
                     LegacyFixtureSchema.UseForegroundBackground(n);
-                    foreach(var key in Settings(n)["KeyboardLayout"]!["Keys"]!.AsArray().OfType<JsonObject>()) key["Enabled"]=false;
+                    var historicalKeys = Settings(n)["KeyboardLayout"]!["Keys"]!.AsArray();
+                    // Model a layout the released editor could write, using its standard 104 keyboard keys.
+                    while (historicalKeys.Count > 104) historicalKeys.RemoveAt(historicalKeys.Count - 1);
+                    foreach(var key in historicalKeys.OfType<JsonObject>()) key["Enabled"]=false;
                 });
                 check((await store.LoadAsync(hiddenLayout)).Document.Definitions[0].Graph.Elements[0].Presentation!.KeyboardLayout is null,
                     "historical all-hidden layouts normalize to the standard keyboard instead of failing the scene");

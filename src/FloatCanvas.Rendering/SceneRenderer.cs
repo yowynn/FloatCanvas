@@ -545,8 +545,9 @@ public sealed partial class SceneRenderer : IDisposable
             string label = NumberSequence.Label(element);
             double maximumSize = Math.Min(width, height) * .58;
             if (element.NumberTextSizeMode == NumberTextSizeMode.CapFontSize) maximumSize = Math.Min(maximumSize, element.Style.FontSize);
+            _paint.BlendMode = SKBlendMode.SrcOver;
             SetPaint(ink, SKPaintStyle.Fill);
-            _text.DrawBadgeLabel(canvas, label, element.Style.FontFamily, maximumSize, interior, _paint);
+            _text.DrawBadgeLabel(canvas, label, element.Style.FontFamily, maximumSize, interior, _paint, fillAlpha != 0 && inkAlpha < 255);
         }
         finally
         {

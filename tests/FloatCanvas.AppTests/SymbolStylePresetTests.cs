@@ -20,9 +20,16 @@ internal static class SymbolStylePresetTests
         {
             var library = new ToolPresetLibrary(Path.Combine(folder, "presets.json"));
             var official = library.OfficialFor(EditorTool.Symbol);
-            check("symbol presets offer four styles on one standard geometry rather than a recipe per shape", official.Count == 4 &&
-                official.All(p => p.Parameters.Symbol == SymbolKind.Triangle) && official.First().Id == "official.triangle");
-            check("the four symbol styles have distinct paint combinations", official.Select(p => JsonSerializer.Serialize(p.Parameters.Style)).Distinct().Count() == 4);
+            check("official symbol presets have five distinct shapes with a matching result pair in order", official.Select(p => (p.Id, p.Parameters.Symbol, p.Parameters.SymbolSize)).SequenceEqual(
+                [("official.triangle", SymbolKind.Star, 72d), ("official.symbol-soft", SymbolKind.SpeechBubble, 160d),
+                    ("official.symbol-filled", SymbolKind.Check, 48d), ("official.symbol-error", SymbolKind.Cross, 48d),
+                    ("official.symbol-dashed", SymbolKind.LocationPin, 64d)]));
+            check("official symbol presets have distinct styles and palette colors", official[0].Parameters.Style is
+                { Variant: ElementAppearance.ShapeIndependent, PrimaryColor: BuiltInColors.Red, SecondaryColor: 0, StrokeWidth: 4, StrokePattern: StrokePattern.Solid } &&
+                official[1].Parameters.Style is { Variant: ElementAppearance.ShapeIndependent, PrimaryColor: BuiltInColors.Blue, SecondaryColor: 0x99DCEEFF, StrokeWidth: 3, StrokePattern: StrokePattern.Solid } &&
+                official[2].Parameters.Style is { Variant: ElementAppearance.ShapeUniform, PrimaryColor: BuiltInColors.Green } &&
+                official[3].Parameters.Style is { Variant: ElementAppearance.ShapeUniform, PrimaryColor: BuiltInColors.Red } &&
+                official[4].Parameters.Style is { Variant: ElementAppearance.ShapeUniform, PrimaryColor: BuiltInColors.Black });
             foreach (var preset in official)
             {
                 var session = new EditorSession();
@@ -41,7 +48,9 @@ internal static class SymbolStylePresetTests
                     editor.Pointer(new(OverlayPointerKind.Down, new(x, 100), OverlayMouseButton.Left, OverlayModifiers.Control));
                     editor.Pointer(new(OverlayPointerKind.Up, new(x, 100), OverlayMouseButton.Left, OverlayModifiers.Control));
                     var inserted = session.Document.Elements.Last();
-                    check(preset.Id + " draws an editable " + symbol + " using its chosen style", inserted.Kind == ElementKind.Symbol && inserted.Symbol == symbol &&
+                    var bounds = ElementGeometry.Bounds(inserted, includeStroke: false);
+                    check(preset.Id + " places an editable " + symbol + " at its click size and style", inserted.Kind == ElementKind.Symbol && inserted.Symbol == symbol &&
+                        Math.Abs(bounds.Width - expected.DefaultWidth) < 1e-8 && Math.Abs(bounds.Height - expected.DefaultHeight) < 1e-8 &&
                         JsonSerializer.Serialize(inserted.Style) == JsonSerializer.Serialize(expected.Style));
                 }
             }
@@ -50,7 +59,7 @@ internal static class SymbolStylePresetTests
             var saved = library.Save("Personal shape", personal);
             string bytes = File.ReadAllText(Path.Combine(folder, "presets.json"));
             var reloaded = new ToolPresetLibrary(Path.Combine(folder, "presets.json")); _ = reloaded.Official;
-            check("simplifying official styles preserves saved personal geometry and paint without rewriting its file", JsonSerializer.Serialize(reloaded.Apply(saved.Id)) == JsonSerializer.Serialize(personal) &&
+            check("official presets preserve saved personal geometry and paint without rewriting its file", JsonSerializer.Serialize(reloaded.Apply(saved.Id)) == JsonSerializer.Serialize(personal) &&
                 File.ReadAllText(Path.Combine(folder, "presets.json")) == bytes);
         }
         finally { Directory.Delete(folder, true); }

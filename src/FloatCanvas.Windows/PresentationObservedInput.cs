@@ -4,6 +4,12 @@ public enum PresentationObservedKind { KeyDown, KeyUp, ButtonDown, ButtonUp, Dev
 public enum PresentationInputOwner { Unspecified, OtherApplication, FloatCanvas, Unknown }
 public enum PresentationDeviceKind { Unknown, Keyboard, Mouse, Gamepad }
 
+public static class PresentationMouseSource
+{
+    // Raw mouse handles identify individual devices. The editing hook has no device handle.
+    public const long EditingHook = -1;
+}
+
 /// <summary>Transient physical input metadata, never input text or a persisted recording.</summary>
 public readonly record struct PresentationObservedInput(PresentationObservedKind Kind, long Milliseconds,
     long Device = 0, int VirtualKey = 0, int ScanCode = 0, uint KeyFlags = 0, string? KeyLabel = null,

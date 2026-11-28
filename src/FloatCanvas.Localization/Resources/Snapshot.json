@@ -11,7 +11,7 @@
   "Snapshot.BorderColor": { "zh": "描边颜色", "en": "Border color" },
   "Snapshot.BorderWidthHint": { "zh": "设为 0 可关闭描边。", "en": "Set to 0 to turn off the outline." },
   "Snapshot.Empty": { "zh": "选区内没有可截取内容", "en": "There is no content to capture in the selection." },
-  "Snapshot.Inserted": { "zh": "静像已原位插入，可继续圈选或调整图片。", "en": "Snapshot inserted in place. Select another region or adjust the image." },
+  "Snapshot.Inserted": { "zh": "截图已原位插入，可继续圈选或调整图片。", "en": "Snapshot inserted in place. Select another region or adjust the image." },
   "Snapshot.Failed": { "zh": "截图失败，原有画布内容已保留：", "en": "Snapshot failed. Existing canvas content is preserved: " },
   "Snapshot.FailureTitle": { "zh": "截图未完成", "en": "Snapshot was not completed" },
   "Snapshot.FailureLog": { "zh": "截图未完成，原有内容已保留。诊断日志：{0}", "en": "Snapshot was not completed. Existing content is preserved. Diagnostic log: {0}" },

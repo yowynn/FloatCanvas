@@ -73,7 +73,11 @@ internal sealed partial class DesktopSession
             if (window.InsertScreenshot && !target.CanInsertInEditScope) { UpdateStatus(L.Get("Inspector.LockedSuffix")); return; }
             CanvasElement? image = window.InsertScreenshot ? SnapshotImageCommand.CreateElement(target.Assets, raster,
                 CanvasRectificationPreviewWindow.ViewingProjection(next, viewing).Matrix) : null;
-            if (image is not null && canvasTarget.Independent) SceneGraph.ApplyPlacement(image, target.GetEditingSubprojectPlacement().Inverse());
+            if (image is not null)
+            {
+                image.Name = ToolName(EditorTool.CaptureRegion);
+                if (canvasTarget.Independent) SceneGraph.ApplyPlacement(image, target.GetEditingSubprojectPlacement().Inverse());
+            }
             target.Execute(L.Get("Canvas.RectificationPreview"), scene =>
             {
                 canvasTarget.Change(settings => settings.Projection = next);

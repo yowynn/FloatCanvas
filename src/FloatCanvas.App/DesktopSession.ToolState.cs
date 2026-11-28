@@ -1,4 +1,5 @@
 using System.Windows.Threading;
+using FloatCanvas.Core;
 
 namespace FloatCanvas.App;
 
@@ -72,7 +73,12 @@ internal sealed partial class DesktopSession
         if (applyAlias && tool is EditorTool.Arrow or EditorTool.DoubleArrow)
             next = ApplyToolbarPreset(tool == EditorTool.Arrow ? "official.arrow" : "official.double-arrow", next);
         if (applyAlias && tool == EditorTool.RoundedRectangle) next = ApplyToolbarPreset("official.rounded-rectangle", next);
-        if (applyAlias && tool == EditorTool.Triangle) next = ApplyToolbarPreset("official.triangle", next);
+        if (applyAlias && tool == EditorTool.Triangle)
+        {
+            next = ApplyToolbarPreset("official.triangle", next);
+            next.Symbol = SymbolKind.Triangle;
+            next.SetSymbolSize(next.SymbolSize);
+        }
         if (family == EditorTool.PointerPresentation) next.PointerPresentation = _settings.PresentationGlobal.Pointer.Clone();
         _editor.ApplyParameters(next);
         _toolStateStore?.MarkChanged();

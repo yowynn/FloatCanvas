@@ -161,11 +161,14 @@ public sealed class PresentationInputObserver : IPresentationInputSource
             PublishLockStates(now);
             // The UI can use device-backed events when its ordinary editing lease
             // did not see the same edge through the hook or the native window.
-            if (keyboard && rawDevice != 0 && GetWindowThreadProcessId(GetForegroundWindow(), out uint owner) != 0 &&
-                owner == Environment.ProcessId && PresentationRawInputDecoder.TryKeyboard(bytes, IntPtr.Size, out var key))
+            if (keyboard && rawDevice != 0 && PresentationRawInputDecoder.TryKeyboard(bytes, IntPtr.Size, out var key))
+            {
+                var origin = GetWindowThreadProcessId(GetForegroundWindow(), out uint owner) == 0 ? PresentationInputOwner.Unknown :
+                    owner == Environment.ProcessId ? PresentationInputOwner.FloatCanvas : PresentationInputOwner.OtherApplication;
                 Add(new(key.Released ? PresentationObservedKind.RawKeyUp : PresentationObservedKind.RawKeyDown,
-                    now, VirtualKey: key.VirtualKey, ScanCode: key.ScanCode, KeyFlags: key.Flags,
-                    InputOwner: PresentationInputOwner.FloatCanvas));
+                    now, Device: rawDevice, VirtualKey: key.VirtualKey, ScanCode: key.ScanCode, KeyFlags: key.Flags,
+                    DeviceKind: PresentationDeviceKind.Keyboard, InputOwner: origin));
+            }
         }
         if (PresentationRawInputDecoder.TryMouse(bytes, IntPtr.Size, out long device, out ushort buttons, out short wheel) && buttons != 0)
         {

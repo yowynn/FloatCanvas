@@ -115,6 +115,7 @@ internal sealed class ToolPresetLibrary
 
     internal static string ResolveOfficialId(string id) => id switch
     {
+        "official.dotted-line" => "official.dashed-line",
         "official.square" => "official.rectangle",
         "official.circle" => "official.ellipse",
         "official.symbol-green" => "official.triangle",
@@ -153,10 +154,11 @@ internal sealed class ToolPresetLibrary
     private static IReadOnlyList<ToolPreset> CreateOfficial()
     {
         var result = new List<ToolPreset>();
+        uint PaletteInk(string name) => BuiltInColors.Families.Single(family => family.Name == name).Ink;
+        uint PaletteTint(uint ink) => BuiltInColors.Families.Single(family => family.Ink == ink).Tint;
         void Add(string id, string key, EditorTool tool, Action<ToolParameters>? configure = null)
         {
             var parameters = new ToolParameters { Tool = tool };
-            if (tool == EditorTool.Symbol) parameters.SetSymbolSize(72);
             if (tool is EditorTool.Rectangle or EditorTool.Ellipse) { parameters.DefaultWidth = parameters.DefaultHeight = 108; }
             if (tool is EditorTool.Number or EditorTool.Emoji) parameters.Style.FontSize = StandardMarkerSize;
             if (tool == EditorTool.Text) parameters.Style.FontSize = 36;
@@ -170,9 +172,22 @@ internal sealed class ToolPresetLibrary
         // Each family starts with its standard form, followed by ready-to-use common combinations.
         // These remain complete snapshots; personal presets and legacy missing-field defaults are untouched.
         Add("freehand", "Freehand", EditorTool.Freehand, p => p.Style.StrokeWidth = 6);
-        Add("freehand-fine", "FreehandFine", EditorTool.Freehand, p => p.Style.StrokeWidth = 2);
-        Add("freehand-bold", "FreehandBold", EditorTool.Freehand, p => p.Style.StrokeWidth = 16);
-        Add("freehand-dotted", "FreehandDotted", EditorTool.Freehand, p => { p.Style.StrokeWidth = 24; p.Style.StrokePattern = StrokePattern.Dotted; });
+        Add("freehand-fine", "FreehandFine", EditorTool.Freehand, p =>
+        {
+            p.Style.StrokeWidth = 2;
+            p.Style.PrimaryColor = BuiltInColors.Blue;
+        });
+        Add("freehand-bold", "FreehandBold", EditorTool.Freehand, p =>
+        {
+            p.Style.StrokeWidth = 16;
+            p.Style.PrimaryColor = PaletteInk("Orange");
+        });
+        Add("freehand-dotted", "FreehandDotted", EditorTool.Freehand, p =>
+        {
+            p.Style.StrokeWidth = 24;
+            p.Style.StrokePattern = StrokePattern.Dotted;
+            p.Style.PrimaryColor = PaletteInk("Purple");
+        });
         Add("highlighter", "Highlighter", EditorTool.Highlighter);
         Add("highlighter-yellow", "HighlighterYellow", EditorTool.Highlighter, p => { p.Style.Foreground = ColorLibrary.ForegroundYellow; p.Style.StrokeWidth = 48; });
         Add("highlighter-flat-blue", "HighlighterFlatBlue", EditorTool.Highlighter, p =>
@@ -181,27 +196,124 @@ internal sealed class ToolPresetLibrary
             p.Style.HighlighterTip = HighlighterTip.Flat;
             p.Style.Foreground = ColorLibrary.ForegroundBlue;
         });
-        void Line(string id, string label, ArrowHeadStyle start, ArrowHeadStyle end, StrokePattern pattern = StrokePattern.Solid) =>
+        Add("highlighter-dash-dot", "HighlighterDashDot", EditorTool.Highlighter, p =>
+        {
+            p.Style.PrimaryColor = BuiltInColors.Green;
+            p.Style.StrokeWidth = 16;
+            p.Style.HighlighterTip = HighlighterTip.Round;
+            p.Style.StrokePattern = StrokePattern.DashDot;
+        });
+        void Line(string id, string label, uint color, double width, ArrowHeadStyle start, ArrowHeadStyle end,
+            StrokePattern pattern = StrokePattern.Solid, double? bulge = null) =>
             Add(id, label, EditorTool.Line,
-                p => { p.Style.StartArrowHead = start; p.Style.EndArrowHead = end; p.Style.StrokePattern = pattern; });
-        Line("line", "Line", ArrowHeadStyle.None, ArrowHeadStyle.None);
-        Line("arrow", "Arrow", ArrowHeadStyle.None, ArrowHeadStyle.FilledTriangle);
-        Line("double-arrow", "DoubleArrow", ArrowHeadStyle.FilledTriangle, ArrowHeadStyle.FilledTriangle);
-        Line("dashed-line", "DashedLine", ArrowHeadStyle.None, ArrowHeadStyle.None, StrokePattern.Dashed);
-        Line("dotted-line", "DottedLine", ArrowHeadStyle.None, ArrowHeadStyle.None, StrokePattern.Dotted);
+                p =>
+                {
+                    p.Style.PrimaryColor = color;
+                    p.Style.StrokeWidth = width;
+                    p.Style.StartArrowHead = start;
+                    p.Style.EndArrowHead = end;
+                    p.Style.StrokePattern = pattern;
+                    p.Style.LineArcBulge = bulge;
+                });
+        Line("line", "Line", BuiltInColors.Red, 4, ArrowHeadStyle.None, ArrowHeadStyle.None);
+        Line("arrow", "Arrow", BuiltInColors.Blue, 6, ArrowHeadStyle.None, ArrowHeadStyle.FilledTriangle);
+        Line("arc-arrow", "ArcArrow", PaletteInk("Purple"),
+            4, ArrowHeadStyle.None, ArrowHeadStyle.Open, bulge: ElementGeometry.DefaultLineArcBulge);
+        Line("double-arrow", "DoubleArrow", BuiltInColors.Green, 3, ArrowHeadStyle.Open, ArrowHeadStyle.Open);
+        Line("dashed-line", "DashedLine", PaletteInk("Black"),
+            2, ArrowHeadStyle.None, ArrowHeadStyle.None, StrokePattern.Dashed);
+        const uint highlightFill = 0x66000000 | (BuiltInColors.PaleYellow & 0x00FFFFFF);
         Add("rectangle", "Rectangle", EditorTool.Rectangle, p => p.CornerRadius = 0);
-        Add("rounded-rectangle", "RoundedRectangle", EditorTool.Rectangle, p => p.CornerRadius = 12);
-        Add("rectangle-soft", "RectangleSoft", EditorTool.Rectangle, p => { p.CornerRadius = 0; p.Style.Background = ColorLibrary.BackgroundRed; });
-        Add("rectangle-filled", "RectangleFilled", EditorTool.Rectangle, p => { p.CornerRadius = 0; p.Style.Background = ColorLibrary.BackgroundRed; p.Style.Variant = ElementAppearance.ShapeUniform; });
-        Add("ellipse", "Ellipse", EditorTool.Ellipse);
-        Add("circle-soft", "CircleSoft", EditorTool.Ellipse, p => { p.DefaultWidth = p.DefaultHeight = 108; p.Style.Background = ColorLibrary.BackgroundRed; });
-        Add("circle-filled", "CircleFilled", EditorTool.Ellipse, p => { p.DefaultWidth = p.DefaultHeight = 108; p.Style.Background = ColorLibrary.BackgroundRed; p.Style.Variant = ElementAppearance.ShapeUniform; });
-        // The shape picker applies every style to any geometry in one click.
-        // Keep one canonical shape rather than repeating a recipe for each symbol.
-        Add("triangle", "SymbolOutline", EditorTool.Symbol);
-        Add("symbol-soft", "SymbolSoft", EditorTool.Symbol, p => p.Style.Background = ColorLibrary.BackgroundRed);
-        Add("symbol-filled", "SymbolFilled", EditorTool.Symbol, p => { p.Style.Variant = ElementAppearance.ShapeUniform; p.Style.Background = ColorLibrary.BackgroundRed; });
-        Add("symbol-dashed", "SymbolDashed", EditorTool.Symbol, p => p.Style.StrokePattern = StrokePattern.Dashed);
+        Add("rounded-rectangle", "RoundedRectangle", EditorTool.Rectangle, p =>
+        {
+            p.CornerRadius = 12;
+            p.DefaultWidth = 144;
+            p.DefaultHeight = 96;
+            p.Style.PrimaryColor = BuiltInColors.Blue;
+        });
+        Add("rectangle-soft", "RectangleSoft", EditorTool.Rectangle, p =>
+        {
+            p.CornerRadius = 0;
+            p.Style.PrimaryColor = PaletteInk("Orange");
+            p.Style.SecondaryColor = highlightFill;
+            p.Style.StrokeWidth = 3;
+        });
+        Add("rectangle-dashed", "RectangleDashed", EditorTool.Rectangle, p =>
+        {
+            p.CornerRadius = 0;
+            p.Style.PrimaryColor = PaletteInk("Black");
+            p.Style.StrokeWidth = 2;
+            p.Style.StrokePattern = StrokePattern.Dashed;
+        });
+        Add("rectangle-filled", "RectangleFilled", EditorTool.Rectangle, p =>
+        {
+            p.CornerRadius = 0;
+            p.DefaultWidth = 144;
+            p.DefaultHeight = 96;
+            p.Style.PrimaryColor = PaletteInk("Black");
+            p.Style.SecondaryColor = 0xFFE4E4E4;
+            p.Style.Variant = ElementAppearance.ShapeUniform;
+        });
+        Add("ellipse", "Circle", EditorTool.Ellipse);
+        Add("circle-outline", "CircleOutline", EditorTool.Ellipse, p =>
+        {
+            p.ConstrainAspect = true;
+            p.Style.PrimaryColor = BuiltInColors.Blue;
+        });
+        Add("circle-soft", "CircleSoft", EditorTool.Ellipse, p =>
+        {
+            p.DefaultWidth = 144;
+            p.DefaultHeight = 96;
+            p.Style.PrimaryColor = PaletteInk("Orange");
+            p.Style.SecondaryColor = highlightFill;
+            p.Style.StrokeWidth = 2;
+        });
+        Add("circle-filled", "CircleFilled", EditorTool.Ellipse, p =>
+        {
+            p.DefaultWidth = p.DefaultHeight = 36;
+            p.ConstrainAspect = true;
+            p.Style.PrimaryColor = BuiltInColors.Green;
+            p.Style.SecondaryColor = 0xFFDCEFE5;
+            p.Style.Variant = ElementAppearance.ShapeUniform;
+        });
+        Add("triangle", "SymbolOutline", EditorTool.Symbol, p =>
+        {
+            p.Symbol = SymbolKind.Star;
+            p.SetSymbolSize(72);
+        });
+        Add("symbol-soft", "SymbolCallout", EditorTool.Symbol, p =>
+        {
+            p.Symbol = SymbolKind.SpeechBubble;
+            p.SetSymbolSize(160);
+            p.Style.PrimaryColor = BuiltInColors.Blue;
+            p.Style.SecondaryColor = 0x99000000 | (PaletteTint(BuiltInColors.Blue) & 0x00FFFFFF);
+            p.Style.StrokeWidth = 3;
+        });
+        const double resultMarkSize = 48;
+        Add("symbol-filled", "SymbolDone", EditorTool.Symbol, p =>
+        {
+            p.Symbol = SymbolKind.Check;
+            p.SetSymbolSize(resultMarkSize);
+            p.Style.Variant = ElementAppearance.ShapeUniform;
+            p.Style.PrimaryColor = BuiltInColors.Green;
+            p.Style.SecondaryColor = PaletteTint(BuiltInColors.Green);
+        });
+        Add("symbol-error", "SymbolError", EditorTool.Symbol, p =>
+        {
+            p.Symbol = SymbolKind.Cross;
+            p.SetSymbolSize(resultMarkSize);
+            p.Style.Variant = ElementAppearance.ShapeUniform;
+            p.Style.PrimaryColor = BuiltInColors.Red;
+            p.Style.SecondaryColor = BuiltInColors.PaleRed;
+        });
+        Add("symbol-dashed", "SymbolLocation", EditorTool.Symbol, p =>
+        {
+            p.Symbol = SymbolKind.LocationPin;
+            p.SetSymbolSize(64);
+            p.Style.Variant = ElementAppearance.ShapeUniform;
+            p.Style.PrimaryColor = BuiltInColors.Black;
+            p.Style.StrokeWidth = 3;
+        });
         Add("text", "Text", EditorTool.Text);
         Add("text-body", "TextBody", EditorTool.Text, p => { p.Style.Foreground = 0xFF252525; p.Style.FontSize = 24; });
         Add("text-label", "TextLabel", EditorTool.Text, p => { p.Style.Foreground = 0xFF2383E2; p.Style.FontSize = 28; p.Style.TextAlignment = TextAlignment.Center; });
@@ -239,31 +351,45 @@ internal sealed class ToolPresetLibrary
         Add("capture-lasso", "CaptureLasso", EditorTool.CaptureRegion, p => p.CaptureShape = CaptureShape.FreehandLasso);
         Add("capture-polygon", "CapturePolygon", EditorTool.CaptureRegion, p => p.CaptureShape = CaptureShape.PolygonLasso);
         Add("emoji", "Emoji", EditorTool.Emoji);
-        Add("emoji-thumb", "EmojiThumb", EditorTool.Emoji, p => p.Emoji = "👍");
-        Add("emoji-check", "EmojiCheck", EditorTool.Emoji, p => p.Emoji = "✅");
+        Add("emoji-thumb", "EmojiLook", EditorTool.Emoji, p => { p.Emoji = "👀"; p.Style.FontSize = 48; });
+        Add("emoji-tip", "EmojiTip", EditorTool.Emoji, p => { p.Emoji = "💡"; p.Style.FontSize = 64; });
         Add("emoji-warning", "EmojiWarning", EditorTool.Emoji, p => p.Emoji = "⚠️");
+        Add("emoji-check", "EmojiCelebrate", EditorTool.Emoji, p => { p.Emoji = "🎉"; p.Style.FontSize = 88; });
         Add("stamp", "Stamp", EditorTool.Stamp);
+        const uint keyboardBackground = 0xDD000000 | (BuiltInColors.Black & 0x00FFFFFF);
         Add("presentation-keys", "PresentationKeys", EditorTool.Presentation, p =>
         {
-            p.DefaultWidth = 360; p.DefaultHeight = 120; p.Style.Foreground = 0xFFF8FAFC; p.Style.Background = 0xDD20252F; p.Style.FontSize = 22;
-            p.Presentation = new() { Modules = PresentationModules.Keys, KeyDisplay = PresentationKeyDisplayMode.AllPhysicalKeys };
+            p.DefaultWidth = 360; p.DefaultHeight = 120; p.Style.Foreground = 0xFFFFFFFF; p.Style.Background = keyboardBackground; p.Style.FontSize = 22;
+            p.Presentation = new() { KeyDisplay = PresentationKeyDisplayMode.ShortcutChords, RecentChordLimit = 2, KeyHoldMilliseconds = 1500 };
         });
         Add("presentation-keycaps", "PresentationKeycaps", EditorTool.Presentation, p =>
         {
-            p.DefaultWidth = 360; p.DefaultHeight = 100; p.Style.Foreground = 0xFFF8FAFC; p.Style.Background = 0xDD20252F; p.Style.FontSize = 22;
-            p.Presentation = new() { DisplayStyle = PresentationDisplayStyle.Keycaps, KeyDisplay = PresentationKeyDisplayMode.AllPhysicalKeys };
+            p.DefaultWidth = 360; p.DefaultHeight = 100; p.Style.Foreground = 0xFFFFFFFF; p.Style.Background = keyboardBackground; p.Style.FontSize = 22;
+            p.Presentation = new() { DisplayStyle = PresentationDisplayStyle.Keycaps, KeyDisplay = PresentationKeyDisplayMode.AllPhysicalKeys,
+                RecentChordLimit = 3, KeyHoldMilliseconds = 1200 };
         });
         Add("presentation-keyboard", "PresentationKeyboard", EditorTool.Presentation, p =>
         {
-            p.DefaultWidth = 760; p.DefaultHeight = 260; p.Style.Foreground = 0xFFF8FAFC; p.Style.Background = 0xDD20252F; p.Style.FontSize = 18;
+            p.DefaultWidth = 760; p.DefaultHeight = 260; p.Style.Foreground = 0xFFFFFFFF; p.Style.Background = keyboardBackground; p.Style.FontSize = 18;
             p.Presentation = new() { DisplayStyle = PresentationDisplayStyle.Keyboard, KeyDisplay = PresentationKeyDisplayMode.AllPhysicalKeys, KeyPanelMaximumWidth = 760 };
         });
-        Add("presentation-pointer-halo", "PresentationPointerHalo", EditorTool.PointerPresentation, p =>
-            p.PointerPresentation = new() { CursorEnabled = true, ClicksEnabled = false, TrailEnabled = false });
-        Add("presentation-pointer-clicks", "PresentationPointerClicks", EditorTool.PointerPresentation, p =>
-            p.PointerPresentation = new() { CursorEnabled = false, ClicksEnabled = true, TrailEnabled = false });
-        Add("presentation-pointer-trail", "PresentationPointerTrail", EditorTool.PointerPresentation, p =>
-            p.PointerPresentation = new() { CursorEnabled = true, ClicksEnabled = false, TrailEnabled = true });
+        void Pointer(string id, string label, bool cursor, bool clicks, bool trail, double clickRadius = 24, double clickDuration = 450) =>
+            Add("presentation-pointer-" + id, label, EditorTool.PointerPresentation, p =>
+            {
+                p.PointerPresentation = new()
+                {
+                    CursorEnabled = cursor, ClicksEnabled = clicks, TrailEnabled = trail,
+                    CursorColor = 0x4D000000 | (BuiltInColors.Yellow & 0x00FFFFFF),
+                    TrailColor = 0xE6000000 | (BuiltInColors.Blue & 0x00FFFFFF),
+                    TrailMilliseconds = 600,
+                    LeftClick = new() { Color = BuiltInColors.Yellow, RadiusPixels = clickRadius, DurationMilliseconds = clickDuration },
+                    RightClick = new() { Color = BuiltInColors.Blue, RadiusPixels = clickRadius, DurationMilliseconds = clickDuration },
+                    MiddleClick = new() { Color = PaletteInk("Purple"), RadiusPixels = clickRadius, DurationMilliseconds = clickDuration }
+                };
+            });
+        Pointer("halo", "PresentationPointerHalo", cursor: true, clicks: true, trail: false);
+        Pointer("clicks", "PresentationPointerClicks", cursor: false, clicks: true, trail: false, clickRadius: 30, clickDuration: 600);
+        Pointer("trail", "PresentationPointerTrail", cursor: true, clicks: false, trail: true);
         return result;
     }
 }

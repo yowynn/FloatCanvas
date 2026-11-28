@@ -956,8 +956,8 @@ internal static class PackageCodec
         {
             RequireProperties(layout, "Keys");
             var keys = layout.GetProperty("Keys");
-            if (keys.ValueKind != JsonValueKind.Array || keys.GetArrayLength() > PresentationKeyboardLayout.MaximumKeys)
-                throw new InvalidDataException("Invalid keyboard layout capacity.");
+            if (keys.ValueKind != JsonValueKind.Array)
+                throw new InvalidDataException("Invalid keyboard layout keys.");
             foreach (var key in keys.EnumerateArray())
                 RequireProperties(key, "VirtualKey", "ScanCode", "IsExtended", "Label", "Enabled", "X", "Y", "Width", "Height");
         }

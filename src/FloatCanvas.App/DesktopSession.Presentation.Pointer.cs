@@ -76,19 +76,27 @@ internal sealed partial class DesktopSession
     private static bool SameKeyboardPresentation(PresentationFrame? first, PresentationFrame? second)
     {
         if (ReferenceEquals(first, second)) return true;
-        return first is not null && second is not null && SameKeyboardScope(first, second) &&
-            SameKeyboardScope(first.ForKeyboardScope(PresentationKeyboardScope.OutsideFloatCanvas), second.ForKeyboardScope(PresentationKeyboardScope.OutsideFloatCanvas)) &&
-            SameKeyboardScope(first.ForKeyboardScope(PresentationKeyboardScope.FloatCanvasOnly), second.ForKeyboardScope(PresentationKeyboardScope.FloatCanvasOnly));
+        if (first is null || second is null) return false;
+        foreach (var scope in keyboardScopes)
+            if (!SameKeyboardScope(first.ForKeyboardScope(scope), second.ForKeyboardScope(scope)) ||
+                !SameKeyboardScope(first.ForKeyboardScope(scope, true), second.ForKeyboardScope(scope, true))) return false;
+        return true;
     }
+    private static readonly PresentationKeyboardScope[] keyboardScopes = Enum.GetValues<PresentationKeyboardScope>();
     private static bool SameKeyboardScope(PresentationFrame first, PresentationFrame second)
     {
         if (ReferenceEquals(first, second)) return true;
-        if (first.KeyboardSuppressed != second.KeyboardSuppressed || first.LockState != second.LockState ||
+        if (first.KeyboardSuppressed != second.KeyboardSuppressed || first.ShowPreviousChords != second.ShowPreviousChords || first.LockState != second.LockState ||
             first.RecentChords.Count != second.RecentChords.Count) return false;
         if (!first.PressedKeys.SequenceEqual(second.PressedKeys)) return false;
-        for (int i = 0; i < first.RecentChords.Count; i++)
+        return SameChords(first.RecentChords, second.RecentChords) && SameChords(first.ShortcutChords, second.ShortcutChords);
+    }
+    private static bool SameChords(IReadOnlyList<PresentationChord> first, IReadOnlyList<PresentationChord> second)
+    {
+        if (first.Count != second.Count) return false;
+        for (int i = 0; i < first.Count; i++)
         {
-            var a = first.RecentChords[i]; var b = second.RecentChords[i];
+            var a = first[i]; var b = second[i];
             if (a.IsHeld != b.IsHeld || a.Timestamp != b.Timestamp || !a.Keys.SequenceEqual(b.Keys)) return false;
         }
         return true;

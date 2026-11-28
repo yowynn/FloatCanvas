@@ -20,19 +20,32 @@ internal sealed partial class DesktopSession
         if(_eyedropper is not null) return HandleEyedropperPointer(input);
         FinishInlineText(); _inspector?.CompletePendingEdit();
         _editor.SelectContextTarget(new(input.Position.X-_editor.CanvasOrigin.X,input.Position.Y-_editor.CanvasOrigin.Y));
+        var menu = CreateCanvasContextMenu();
+        menu.IsOpen = true;
+        return true;
+    }
+
+    private OverlayContextMenu CreateCanvasContextMenu()
+    {
         var menu=new OverlayContextMenu { PlacementTarget=_toolbar,Placement=PlacementMode.MousePoint };
         if (Active.Selection.Count > 1)
-        {
             menu.Items.Add(new MenuItem { Header = L.Format("Shortcuts.ContextSelectionCount", Active.Selection.Count), IsEnabled = false });
+        if (Active.Selection.Count > 0)
+        {
+            AddCommand("Selection.Properties", L.Get("ToolbarV2.Properties"), CommandGlyphs.Properties);
             menu.Items.Add(new Separator());
         }
         foreach(var id in new[]{"Edit.Copy","Edit.Cut","Edit.Paste","Edit.Duplicate","Edit.Delete","Edit.Group","Edit.Ungroup",
-            "Layer.Up","Layer.Down","Layer.Top","Layer.Bottom","Selection.Properties","View.Fit","View.Reset"})
+            "Layer.Up","Layer.Down","Layer.Top","Layer.Bottom","View.Fit","View.Reset"})
+            AddCommand(id);
+        return menu;
+
+        void AddCommand(string id, string? label = null, string? glyph = null)
         {
             var command=EditorCommandCatalog.All.Single(c=>c.Id==id);
-            var item=new MenuItem {Header=command.Name,InputGestureText=EditorCommandCatalog.Hint(id),IsEnabled=CanExecuteEditorCommand(command)};
+            var item=new MenuItem {Header=label ?? command.Name,InputGestureText=EditorCommandCatalog.Hint(id),IsEnabled=CanExecuteEditorCommand(command),
+                Icon = glyph is null ? null : CommandGlyphs.Create(glyph)};
             item.Click+=(_,_)=>RunUiAction(()=>ExecuteEditorCommand(command));menu.Items.Add(item);
         }
-        menu.IsOpen=true;return true;
     }
 }

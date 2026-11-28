@@ -28,8 +28,40 @@ internal static class KeyboardLayoutEditorFeatureTests
         Model(check);
         FormEnter(check);
         CaptureOtherDevices(check);
+        CaptureBeyond128(check);
         AddOutsidePositiveQuadrant(check);
         Editor(app, check);
+    }
+
+    private static void CaptureBeyond128(Action<string, bool> check)
+    {
+        var layout = PresentationKeyboardLayout.CreateDefault();
+        while (layout.Keys.Count < 128) layout.Keys.Add(PresentationKeyboardLayout.CreatePlaceholder());
+        var dialog = new KeyboardLayoutEditorWindow(layout);
+        try
+        {
+            dialog.Show(); Pump();
+            ButtonByKey(dialog, "Presentation.Layout.CaptureKey").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var wheel = new MouseWheelEventArgs(Mouse.PrimaryDevice, Environment.TickCount, -120) { RoutedEvent = Mouse.PreviewMouseWheelEvent };
+            ((UIElement)dialog.Content).RaiseEvent(wheel);
+            check("capture adds a new physical binding beyond 128", dialog.Draft.Keys.Count == 129);
+            dialog.CopySelectedKeys(); dialog.PasteKeys();
+            dialog.CopySelectedKeys(); dialog.PasteKeys();
+            ButtonByKey(dialog, "Presentation.Layout.CaptureKey").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            ((UIElement)dialog.Content).RaiseEvent(new MouseWheelEventArgs(Mouse.PrimaryDevice, Environment.TickCount, -120)
+                { RoutedEvent = Mouse.PreviewMouseWheelEvent });
+            check("recapturing the same wheel selects all three linked cells without adding a fourth",
+                dialog.Draft.Keys.Count == 131 && dialog.SelectedKeyIds.Count == 3 &&
+                dialog.Draft.Keys.Where(k => dialog.SelectedKeyIds.Contains(k.Id)).All(k => k.Matches(new(7, "Wheel ↓", DeviceType: PresentationKeyDevice.Mouse))));
+            dialog.Hide(); dialog.Accept();
+            check("capture and apply a new physical binding in a layout with 128 existing cells",
+                dialog.ResultLayout is { } result && result.Keys.Count == 131 && result.IsValid());
+        }
+        finally { dialog.Close(); }
+        var enters = layout.Keys.Where(k => k.VirtualKey == 13).ToArray();
+        foreach (bool extended in new[] { false, true })
+            check("a scanless Enter matches only the correct region unless related matching is enabled",
+                enters.Single(k => k.Matches(new(13, "Enter", IsExtended: extended))).IsExtended == extended);
     }
 
     private static void AddOutsidePositiveQuadrant(Action<string, bool> check)
@@ -56,7 +88,7 @@ internal static class KeyboardLayoutEditorFeatureTests
     private static void CaptureOtherDevices(Action<string, bool> check)
     {
         ushort gamepad = 1 << ((int)PresentationGamepadButton.A - 1);
-        var dialog = new KeyboardLayoutEditorWindow(null, readGamepad: slot => slot == 0 ? gamepad : (ushort)0);
+        var dialog = new KeyboardLayoutEditorWindow(null, readGamepad: (slot, _) => slot == 0 ? gamepad : (ushort)0);
         dialog.Show(); Pump();
         var capture = ButtonByKey(dialog, "Presentation.Layout.CaptureKey");
         int originalCount = dialog.Draft.Keys.Count;
@@ -69,6 +101,18 @@ internal static class KeyboardLayoutEditorFeatureTests
         var controllerKey = dialog.Draft.Keys.Single(key => key.DeviceType == PresentationKeyDevice.Gamepad);
         check("a new controller press creates a valid device-specific binding", controllerKey.IsValid() &&
             dialog.SelectedKeyId == controllerKey.Id && !controllerKey.Matches(new(0x41, "A")));
+        foreach (bool left in new[] { true, false })
+        {
+            gamepad = PresentationDeviceButtons.GamepadButtons(0, 30, 30);
+            capture.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            captureGamepad.Invoke(dialog, null);
+            gamepad = PresentationDeviceButtons.GamepadButtons(0, left ? (byte)31 : (byte)0, left ? (byte)0 : (byte)255);
+            captureGamepad.Invoke(dialog, null);
+            int code = (int)(left ? PresentationGamepadButton.LeftTrigger : PresentationGamepadButton.RightTrigger);
+            var trigger = dialog.Draft.Keys.Single(key => key.DeviceType == PresentationKeyDevice.Gamepad && key.VirtualKey == code);
+            check("analog trigger crossing the threshold creates its own valid binding: " + code, dialog.SelectedKeyId == trigger.Id &&
+                trigger.IsValid() && trigger.Label.EndsWith(left ? "LT" : "RT", StringComparison.Ordinal));
+        }
         capture.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         var content = (UIElement)dialog.Content;
         var press = new MouseButtonEventArgs(Mouse.PrimaryDevice, Environment.TickCount, MouseButton.XButton1)
@@ -93,7 +137,7 @@ internal static class KeyboardLayoutEditorFeatureTests
         dialog.Hide();
         dialog.Accept();
         check("applying publishes a valid keyboard, mouse and controller layout",
-            dialog.ResultLayout is { } result && result.IsValid() && result.Keys.Count == originalCount + 4);
+            dialog.ResultLayout is { } result && result.IsValid() && result.Keys.Count == originalCount + 6);
         dialog.Close();
     }
 
@@ -356,17 +400,17 @@ internal static class KeyboardLayoutEditorFeatureTests
         dialog.CopySelectedKeys();
         dialog.PasteKeys();
         var duplicatedPhysical = dialog.Draft.Keys.Single(key => key.Id == dialog.SelectedKeyId);
-        check("duplicating a physical key into a placeholder clears matching-only properties",
-            duplicatedPhysical.IsPlaceholder && !duplicatedPhysical.MatchRelatedKeys &&
-            !duplicatedPhysical.ShowLockIndicator && dialog.Draft.IsValid());
+        check("duplicating a physical key creates a separate cell with the original binding and matching options",
+            !duplicatedPhysical.IsPlaceholder && duplicatedPhysical.Id != leftShiftId && duplicatedPhysical.BindingId == leftShiftId &&
+            duplicatedPhysical.MatchRelatedKeys == dialog.Draft.Keys.Single(k => k.Id == leftShiftId).MatchRelatedKeys && dialog.Draft.IsValid());
         dialog.DeleteSelectedKeys();
         dialog.SelectKey(capsLockId);
         dialog.CopySelectedKeys();
         dialog.PasteKeys();
         var duplicatedLock = dialog.Draft.Keys.Single(key => key.Id == dialog.SelectedKeyId);
-        check("duplicating a configured lock key into a placeholder clears its indicator flag",
-            duplicatedLock.IsPlaceholder && !duplicatedLock.MatchRelatedKeys &&
-            !duplicatedLock.ShowLockIndicator && dialog.Draft.IsValid());
+        check("duplicating a lock key retains the binding and its configured indicator",
+            !duplicatedLock.IsPlaceholder && duplicatedLock.BindingId == capsLockId && duplicatedLock.Id != capsLockId &&
+            duplicatedLock.ShowLockIndicator == dialog.Draft.Keys.Single(k => k.Id == capsLockId).ShowLockIndicator && dialog.Draft.IsValid());
         dialog.DeleteSelectedKeys();
         dialog.SelectKeys([aId, bId]);
         dialog.CopySelectedKeys();

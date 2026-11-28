@@ -82,9 +82,9 @@ internal static class Feedback4OptionsTests
         check(locale + " clicking the same personal recipe restores saved parameters", controller.Style.StrokeWidth == 7 && changes == 2);
         controller.Style.Stroke = 0xBE456789; controller.Style.StrokeWidth = 11;
         gallery.Apply("official.rounded-rectangle"); gallery.PrepareForShow();
-        check(locale + " first official application restores factory colors and width", controller.Style.Stroke == ColorLibrary.ForegroundRed && controller.Style.StrokeWidth == 4 && controller.CornerRadius == 12);
+        check(locale + " first official application restores factory colors and width", controller.Style.Stroke == BuiltInColors.Blue && controller.Style.StrokeWidth == 4 && controller.CornerRadius == 12);
         controller.Style.StrokeWidth = 21; controller.Style.Stroke = 0xFF000000; gallery.PrepareForShow(); gallery.Apply("official.rounded-rectangle"); gallery.PrepareForShow();
-        check(locale + " clicking the same official restores its fixed factory parameters", controller.Style.Stroke == ColorLibrary.ForegroundRed && controller.Style.StrokeWidth == 4 && controller.CornerRadius == 12);
+        check(locale + " clicking the same official restores its fixed factory parameters", controller.Style.Stroke == BuiltInColors.Blue && controller.Style.StrokeWidth == 4 && controller.CornerRadius == 12);
         controller.Tool = EditorTool.Freehand; gallery.PrepareForShow(); check(locale + " changing tools filters personal recipes", gallery.UserTiles.Children.OfType<Button>().Single().Tag.Equals(pen.Id));
         controller.Tool = EditorTool.Rectangle; gallery.PrepareForShow(); check(locale + " changing back remembers that tools selected recipe", gallery.SelectedId == "official.rounded-rectangle");
         library.Move(second.Id, rectangle.Id); gallery.PrepareForShow();

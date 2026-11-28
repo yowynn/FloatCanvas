@@ -7,7 +7,7 @@ public enum PresentationKeyDevice { Keyboard, Mouse, Gamepad }
 public enum PresentationGamepadButton
 {
     Up = 1, Down, Left, Right, Start, Back, LeftStick, RightStick,
-    LeftShoulder, RightShoulder, A, B, X, Y
+    LeftShoulder, RightShoulder, A, B, X, Y, LeftTrigger, RightTrigger
 }
 [Flags]
 public enum PresentationKeyStyleOverrides { None = 0, Size = 1, Font = 2, Foreground = 4, Background = 8, All = 15 }
@@ -93,7 +93,8 @@ public sealed class PresentationKeyboardKey
     public double Y { get; set; }
     public double Width { get; set; } = 1;
     public double Height { get; set; } = 1;
-    [JsonIgnore] public string Id => IsPlaceholder ? CustomId ?? "" : DeviceType == PresentationKeyDevice.Keyboard
+    [JsonIgnore] public string Id => CustomId ?? (IsPlaceholder ? "" : BindingId);
+    [JsonIgnore] public string BindingId => DeviceType == PresentationKeyDevice.Keyboard
         ? $"{VirtualKey:X2}:{ScanCode:X2}:{(IsExtended ? 1 : 0)}" : $"{DeviceType}:{VirtualKey}";
     [JsonIgnore] public bool SupportsRelatedMatch => DeviceType == PresentationKeyDevice.Keyboard && RelatedFamily(VirtualKey, ScanCode, IsExtended) != 0;
     [JsonIgnore] public bool SupportsLockIndicator => !IsPlaceholder && DeviceType == PresentationKeyDevice.Keyboard && VirtualKey is 0x14 or 0x90 or 0x91;
@@ -112,7 +113,7 @@ public sealed class PresentationKeyboardKey
     public bool MatchesPhysicalKey(int virtualKey, int scanCode, bool isExtended)
     {
         if (IsPlaceholder || DeviceType != PresentationKeyDevice.Keyboard) return false;
-        if (scanCode == 0 || ScanCode == 0) return virtualKey == VirtualKey;
+        if (scanCode == 0 || ScanCode == 0) return virtualKey == VirtualKey && (VirtualKey != 0x0D || isExtended == IsExtended);
         if (VirtualKey is >= 0xA0 and <= 0xA5)
             return virtualKey == VirtualKey && scanCode == ScanCode;
         if (scanCode != ScanCode || isExtended != IsExtended) return false;
@@ -147,7 +148,8 @@ public sealed class PresentationKeyboardKey
     public bool IsValid() => (IsPlaceholder
             ? CustomId is { Length: > 0 and <= PresentationLimits.MaximumKeyLabelLength } && !CustomId.Any(char.IsControl) &&
               DeviceType == PresentationKeyDevice.Keyboard && VirtualKey == 0 && ScanCode == 0 && !IsExtended && !MatchRelatedKeys && !ShowLockIndicator
-            : IsValidInput(DeviceType, VirtualKey) && VirtualKey < 255 && ScanCode is >= 0 and <= 255 && CustomId is null &&
+            : IsValidInput(DeviceType, VirtualKey) && VirtualKey < 255 && ScanCode is >= 0 and <= 255 &&
+              (CustomId is null || CustomId.StartsWith("key:", StringComparison.Ordinal) && Guid.TryParseExact(CustomId.AsSpan(4), "N", out _)) &&
               (DeviceType == PresentationKeyDevice.Keyboard || ScanCode == 0 && !IsExtended) &&
               (!MatchRelatedKeys || SupportsRelatedMatch) && (!ShowLockIndicator || SupportsLockIndicator)) &&
         Label is { Length: > 0 and <= PresentationLimits.MaximumKeyLabelLength } && !Label.Any(char.IsControl) &&
@@ -160,7 +162,7 @@ public sealed class PresentationKeyboardKey
     {
         PresentationKeyDevice.Keyboard => code is > 0 and < 256,
         PresentationKeyDevice.Mouse => code is >= 1 and <= 7,
-        PresentationKeyDevice.Gamepad => code is >= (int)PresentationGamepadButton.Up and <= (int)PresentationGamepadButton.Y,
+        PresentationKeyDevice.Gamepad => code is >= (int)PresentationGamepadButton.Up and <= (int)PresentationGamepadButton.RightTrigger,
         _ => false
     };
 }
@@ -168,7 +170,6 @@ public sealed class PresentationKeyboardKey
 /// <summary>Owned editable layout. Null in PresentationSettings means this standard 104-key arrangement.</summary>
 public sealed class PresentationKeyboardLayout
 {
-    public const int MaximumKeys = 128;
     public List<PresentationKeyboardKey> Keys { get; set; } = DefaultKeys();
     public int MinimumPrimitiveCost() => Keys.Where(key => key.Enabled).Sum(key => MinimumPrimitiveCost(key));
     public static int MinimumPrimitiveCost(PresentationKeyboardKey key) =>
@@ -181,7 +182,7 @@ public sealed class PresentationKeyboardLayout
         CustomId = "custom:" + Guid.NewGuid().ToString("N")
     };
     public PresentationKeyboardLayout Clone() => new() { Keys = Keys.Select(key => key.Clone()).ToList() };
-    public bool IsValid() => Keys is not null && Keys.Count is > 0 and <= MaximumKeys && Keys.Any(key => key?.Enabled == true) &&
+    public bool IsValid() => Keys is { Count: > 0 } && Keys.Any(key => key?.Enabled == true) &&
         Keys.All(key => key?.IsValid() == true) &&
         Keys.Select(key => key.Id).Distinct(StringComparer.Ordinal).Count() == Keys.Count;
 

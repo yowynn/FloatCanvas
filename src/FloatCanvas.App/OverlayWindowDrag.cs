@@ -15,6 +15,7 @@ internal static class OverlayWindowDrag
         if(OverlayWindowScope.Current is null || Mouse.LeftButton!=MouseButtonState.Pressed) return false;
         nint handle=new WindowInteropHelper(window).Handle;
         if(handle==0 || !GetWindowRect(handle,out var initial) || !GetCursorPos(out var origin)) return false;
+        AppWindowChrome.TryCloseHelp(window);
         bool ended=false;
         var dpi=VisualTreeHelper.GetDpi(window);
         void Finish()

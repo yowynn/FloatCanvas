@@ -55,8 +55,10 @@ internal static class PresetIsolationTests
         library.Save("Persistence sentinel", new ToolParameters());
         string fileBefore = Hash(File.ReadAllBytes(path));
         string definitionsBefore = JsonSerializer.Serialize(library.Official);
-        var gallery = new ToolPresetGallery(controller, library); gallery.Applied+=gallery.PrepareForShow; gallery.PrepareForShow();
+        var state = new ToolStateStore(Path.Combine(folder, target + "-state.json"));
+        var gallery = new ToolPresetGallery(controller, library, state); gallery.Applied+=gallery.PrepareForShow; gallery.PrepareForShow();
         var session = Desktop(controller, library);
+        Set(session, "_toolStateStore", state);
         string penBaseline = JsonSerializer.Serialize(library.Official.Single(p => p.Id == "official.freehand").Parameters);
         string penPreview = PreviewHashes(gallery)["official.freehand"];
         controller.Style.Stroke = EditedPen; controller.Style.StrokePattern = StrokePattern.Dotted;
@@ -65,10 +67,12 @@ internal static class PresetIsolationTests
         check(target + " editing the pen preserves its fixed official definition and preview", penBaseline == JsonSerializer.Serialize(library.Official.Single(p => p.Id == "official.freehand").Parameters) && penPreview == PreviewHashes(gallery)["official.freehand"]);
 
         Activate(session, target); gallery.PrepareForShow();
-        check(target + " first visit uses its independent default color and solid line", controller.Style.Stroke == DefaultStroke && controller.Style.StrokePattern == StrokePattern.Solid);
+        uint initialColor = target == EditorTool.Arrow ? BuiltInColors.Blue : DefaultStroke;
+        double initialWidth = target switch { EditorTool.Arrow => 6, EditorTool.Highlighter => 24, _ => new ToolParameters().Style.StrokeWidth };
+        check(target + " first visit uses its independent default color and solid line", controller.Style.Stroke == initialColor && controller.Style.StrokePattern == StrokePattern.Solid);
         check(target + " first visit does not inherit the previous tools width or fill", controller.Style.Fill == (target == EditorTool.Number ? 0xFFFFFFFF : new ToolParameters().Style.Fill) &&
-            Math.Abs(controller.Style.StrokeWidth - (target == EditorTool.Highlighter ? 24 : new ToolParameters().Style.StrokeWidth)) < .001);
-        check(target + " first selected official definition uses independent defaults", library.Official.Single(p => p.Id == gallery.SelectedId).Parameters.Style.Stroke == DefaultStroke && library.Official.Single(p => p.Id == gallery.SelectedId).Parameters.Style.StrokePattern == StrokePattern.Solid);
+            Math.Abs(controller.Style.StrokeWidth - initialWidth) < .001);
+        check(target + " first selected official definition uses independent defaults", library.Official.Single(p => p.Id == gallery.SelectedId).Parameters.Style.Stroke == initialColor && library.Official.Single(p => p.Id == gallery.SelectedId).Parameters.Style.StrokePattern == StrokePattern.Solid);
         var previews = PreviewHashes(gallery);
         string baselineBefore = JsonSerializer.Serialize(library.Official.Single(p => p.Id == gallery.SelectedId).Parameters);
         controller.Style.Stroke = EditedTarget; controller.Style.StrokePattern = StrokePattern.Dashed; controller.Style.StrokeWidth = 9;
@@ -79,8 +83,8 @@ internal static class PresetIsolationTests
         Activate(session, EditorTool.Freehand); gallery.PrepareForShow();
         check(target + " switching back restores the edited pen state", controller.Style.Stroke == EditedPen && controller.Style.StrokePattern == StrokePattern.Dotted && controller.Style.StrokeWidth == 13);
         Activate(session, target); gallery.PrepareForShow();
-        check(target + " revisiting restores working state while an explicit arrow alias restores its factory preset", controller.Style.Stroke == (target == EditorTool.Arrow ? DefaultStroke : EditedTarget) &&
-            controller.Style.StrokeWidth == (target == EditorTool.Arrow ? 4 : target == EditorTool.Highlighter ? 16 : 9) && controller.Style.StrokePattern == (target == EditorTool.Arrow ? StrokePattern.Solid : StrokePattern.Dashed));
+        check(target + " revisiting restores working state while an explicit arrow alias restores its factory preset", controller.Style.Stroke == (target == EditorTool.Arrow ? initialColor : EditedTarget) &&
+            controller.Style.StrokeWidth == (target == EditorTool.Arrow ? initialWidth : target == EditorTool.Highlighter ? 16 : 9) && controller.Style.StrokePattern == (target == EditorTool.Arrow ? StrokePattern.Solid : StrokePattern.Dashed));
         check(target + " tool switching does not write user recipes or official definitions", fileBefore == Hash(File.ReadAllBytes(path)) && definitionsBefore == JsonSerializer.Serialize(library.Official));
     }
 

@@ -308,7 +308,17 @@ public static partial class ElementGeometry
             _ => [tip, basePoint + normal, basePoint - normal]
         };
     }
-    private static double ArrowHeadLength(CanvasElement element) => element.Style.ArrowHeadSize > 0 ? element.Style.ArrowHeadSize : Math.Max(10, element.Style.StrokeWidth * 4);
+    private static double ArrowHeadLength(CanvasElement element)
+    {
+        double width = element.Style.StrokeWidth;
+        double requested = element.Style.ArrowHeadSize > 0 ? element.Style.ArrowHeadSize : Math.Max(10, width * 4);
+        double chord = element.Points[0].DistanceTo(element.Points[^1]);
+        int heads = ArrowStyle(element, true) != ArrowHeadStyle.None && ArrowStyle(element) != ArrowHeadStyle.None ? 2 : 1;
+        // Leave a visible shaft. Use the end-to-end distance even on curves so heads
+        // cannot crowd each other when the arc is long but its endpoints are close.
+        double shaft = Math.Min(chord / 3, width * 2);
+        return Math.Min(requested, (chord - shaft) / heads);
+    }
 
     /// <summary>Filled heads replace the end of the shaft, rather than allowing its round cap to poke through the tip.</summary>
     public static IReadOnlyList<PointD> LineShaftPoints(CanvasElement element)

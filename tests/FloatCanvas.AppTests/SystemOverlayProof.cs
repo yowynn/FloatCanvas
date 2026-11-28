@@ -326,8 +326,10 @@ internal static class SystemOverlayProof
             if(color.Value!=0xFF123456 || display.IsOpen)throw new InvalidOperationException("Picker commit/close failed");
             AppWindowChrome.ApplyDialog(pickerWindow);
             AppWindowChrome.SetHelp(pickerWindow,"承载测试","帮助内容保持");pickerWindow.ApplyTemplate();Pump();
+            var helpButton=(System.Windows.Controls.Button)pickerWindow.Template.FindName("Help",pickerWindow);
+            helpButton.RaiseEvent(new System.Windows.RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent,helpButton));
             var help=PopupHandle.For((System.Windows.Controls.Primitives.Popup)pickerWindow.Template.FindName("HelpPopup",pickerWindow));
-            help.IsOpen=true;Pump();uint helpBand=Band(help.Child as Visual);
+            Pump();uint helpBand=Band(help.Child as Visual);
             Console.WriteLine($"HELP_BAND expected=16 actual={helpBand} open={help.IsOpen}");
             if(!help.IsOpen || helpBand!=16 || !AppWindowChrome.TryCloseHelp(pickerWindow))throw new InvalidOperationException("Help popup hosting failed");
         }

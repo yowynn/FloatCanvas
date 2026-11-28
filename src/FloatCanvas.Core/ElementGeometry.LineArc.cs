@@ -162,6 +162,7 @@ public static partial class ElementGeometry
     private static (PointD? Direction, double Trim) FitSampledLineHead(IReadOnlyList<PointD> points, bool reverse,
         ArrowHeadStyle style, double size, double radius)
     {
+        if (size <= 0) return (null, radius);
         int tipIndex = reverse ? 0 : points.Count - 1, step = reverse ? 1 : -1;
         var tip = points[tipIndex];
         var current = tip;

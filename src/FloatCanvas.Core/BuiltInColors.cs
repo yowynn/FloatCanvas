@@ -5,17 +5,18 @@ public readonly record struct ColorFamily(string Name, uint Ink, uint Tint, uint
 public static class BuiltInColors
 {
     public const uint Red = 0xFFE03E3E, Yellow = 0xFFCB912F, Blue = 0xFF2383E2, Green = 0xFF448361, PaleRed = 0xFFFFDCDC;
+    public const uint Black = 0xFF252525, PaleYellow = 0xFFFFF2BB;
     private static ColorFamily Family(string name, uint ink, uint tint, uint letter, uint outline, uint? border = null) =>
         new(name, ink, tint, letter, outline, border ?? ink);
 
     public static readonly IReadOnlyList<ColorFamily> Families = Array.AsReadOnly<ColorFamily>(
     [
-        Family("Black", 0xFF252525, 0xFFE4E4E4, 0xFF252525, 0xFFFFFFFF),
+        Family("Black", Black, 0xFFE4E4E4, 0xFF252525, 0xFFFFFFFF),
         Family("White", 0xFFFFFFFF, 0xFFFFFFFF, 0xFF252525, 0xFF252525, 0xFFAAB2BA),
         Family("Red", Red, PaleRed, 0xFF772625, 0xFFFFFFFF),
         Family("Brown", 0xFF9F6B53, 0xFFEADDD4, 0xFF503529, 0xFFFFFFFF),
         Family("Orange", 0xFFD9730D, 0xFFFFE5CC, 0xFF6A370D, 0xFF252525),
-        Family("Yellow", Yellow, 0xFFFFF2BB, 0xFF604315, 0xFF252525),
+        Family("Yellow", Yellow, PaleYellow, 0xFF604315, 0xFF252525),
         Family("Blue", Blue, 0xFFDCEEFF, 0xFF193F64, 0xFFFFFFFF),
         Family("Green", Green, 0xFFDCEFE5, 0xFF244C37, 0xFFFFFFFF),
         Family("Purple", 0xFF9065B0, 0xFFEBDFF5, 0xFF513466, 0xFFFFFFFF),

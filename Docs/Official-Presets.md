@@ -13,30 +13,30 @@
 
 ## 官方清单与顺序
 
-工具预设库有 19 个工具族、57 项官方预设，另有 5 项独立画布预设。每个工具族的第一项为标准配置，其余为常用组合。尺寸、线宽与字号使用逻辑像素。
+每个工具族的第一项为标准配置，其余为常用组合。尺寸、线宽与字号使用逻辑像素。
 
 | 工具 | 官方顺序（中文 / English） | 主要组合与用途 |
 | --- | --- | --- |
 | 选择 | 标准选择 / Standard selection | 标准指针选择；无外观变体。 |
 | 橡皮擦 | 标准橡皮擦 / Standard eraser | 标准擦除；无可保存的粗细或范围模式。 |
-| 画笔 | 标准画笔 / Standard pen、精细画笔 / Fine pen、粗笔标注 / Bold pen、点状画笔 / Dotted pen | 红色，线宽依次为 6、2、16、24 px。最后一项为点线。 |
-| 荧光笔 | 标准荧光笔 / Standard highlighter、黄色宽幅荧光笔 / Wide yellow highlighter、蓝色扁头荧光笔 / Blue flat-tip highlighter | 三个都是实线。红色圆头 24 px、黄色圆头 48 px、蓝色扁头 32 px（0°）。 |
-| 直线 | 标准直线 / Standard line、单向箭头 / Single arrow、双向箭头 / Double arrow、虚线 / Dashed line、点线 / Dotted line | 均为红色宽 4；无箭头、末端实心三角、双端实心三角、虚线、点线。 |
-| 矩形 | 自由比例矩形 / Free-aspect rectangle、圆角矩形 / Rounded rectangle、浅色填充矩形 / Tinted rectangle、实心矩形 / Solid rectangle | 自由比例默认 108×108、红色描边。圆角半径为 12，浅色填充采用浅红，实心使用一个填充色。 |
-| 圆形 | 自由比例椭圆 / Free-aspect ellipse、浅色椭圆区域 / Tinted ellipse region、实色椭圆标记 / Solid ellipse marker | 默认 108×108，拖动可改变比例。浅色区域保留描边，实色标记使用单一填充色。 |
+| 画笔 | 标准画笔 / Standard pen、精细画笔 / Fine pen、粗笔标注 / Bold pen、点状画笔 / Dotted pen | 红、蓝、橙、紫，线宽依次为 6、2、16、24 px。最后一项为点线。 |
+| 荧光笔 | 标准荧光笔 / Standard highlighter、黄色宽幅荧光笔 / Wide yellow highlighter、蓝色扁头荧光笔 / Blue flat-tip highlighter、点划荧光笔 / Dash-dot highlighter | 红色圆头 24 px、黄色圆头 48 px、蓝色扁头 32 px（0°），以及绿色圆头点划线 16 px。 |
+| 直线 | 标准直线 / Standard line、指示箭头 / Pointing arrow、弧形箭头 / Curved arrow、双向箭头 / Double arrow、参考虚线 / Dashed reference line | 红色直线宽 4、蓝色实心箭头宽 6、紫色弧线开放箭头宽 4、绿色双端开放箭头宽 3、黑色虚线宽 2。 |
+| 矩形 | 标准矩形 / Standard rectangle、圆角标注框 / Rounded annotation box、半透明重点区 / Translucent highlight box、虚线参考框 / Dashed reference box、深色底板 / Dark backing | 自由比例，首项为红色 4 px 描边。圆角框用蓝色 4 px 描边及 12 px 圆角，点按为 144×96。重点区用橙色 3 px 描边和 40% 不透明度的浅黄色填充。参考框用深灰 2 px 虚线，底板为深灰实心，点按为 144×96。 |
+| 圆形 | 标准圆形 / Standard circle、正圆圈注 / Circle annotation、椭圆高亮 / Ellipse highlight、实心圆点 / Solid dot | 首项为红色 4 px 描边，点按为 108×108，拖动为自由比例。正圆用蓝色 4 px 描边并锁定 1:1。椭圆高亮用橙色 2 px 描边和 40% 不透明度的浅黄色填充，点按为 144×96。实心圆点用绿色填充并锁定 1:1，点按直径 36 px。 |
 | 文字 | 标准文字 / Standard text、正文注释 / Body note、居中注释 / Centered annotation、白字深边 / Outlined white text、蓝色标签 / Blue label | 前三项是普通文字，分别为红色 36、黑色 24、蓝色居中 28。白字深边为 36，蓝色标签为 28。五项都可继续编辑主色、字体、字号和对齐。 |
 | 序号 | 一级序号 / Level 1、二级序号 / Level 2、三级序号 / Level 3 | 均为实心白字，从 1 开始、步长为 1。一级为 72 px 红底数字（1、2、3），二级为 64 px 蓝底小写字母（a、b、c），三级为 56 px 绿底小写罗马数字（i、ii、iii）。 |
-| 符号 | 标准轮廓 / Standard outline、浅色填充 / Tinted fill、实心填充 / Solid fill、虚线轮廓 / Dashed outline | 四项都用长边 72 px 的等边三角形示范。形状选择与实心、描边样式独立。 |
-| 表情 | 微笑 / Smile、赞许 / Thumbs up、完成 / Done、提醒 / Warning | 😀、👍、✅、⚠️，均为 72；保留原生表情颜色。 |
+| 符号 | 标准符号 / Standard symbol、对话注释 / Callout、完成标记 / Completion mark、错误标记 / Error mark、位置标记 / Location marker | 依次为红色空心五角星、蓝边半透明浅蓝对话框、绿色实心对勾、红色实心叉号和深灰实心定位针。点按长边分别为 72、160、48、48、64 px。 |
+| 表情 | 标准表情 / Standard emoji、看这里 / Look here、小提示 / Tip、请注意 / Heads up、庆祝一下 / Celebrate | 依次是 😀、👀、💡、⚠️、🎉，点按大小为 72、48、64、72、88 px，统一使用 Windows 样式。 |
 | 模糊 | 标准模糊 / Standard blur、强效模糊 / Strong blur | 强度分别为 12 和 24。 |
 | 马赛克 | 标准马赛克 / Standard mosaic、粗格马赛克 / Coarse mosaic | 标准和粗格预设分别使用默认格长和较大格长。 |
 | 裁剪 | 自由裁剪 / Free crop、正方形裁剪 / Square crop | 自由比例、锁定 1:1；由实际图片局部坐标约束路径执行。 |
-| 贴图 | 完全不透明 / Full opacity；半透明参考图 / Half-opacity reference；淡色描摹底图 / Faint tracing reference | 新图片不透明度 100%、50%、25%；适用新导入、粘贴和拖放的贴面及立牌图片。替换资源保留既有图片外观。 |
+| 置入内容 | 基础图片 / Basic image、半透明参考图 / Half-opacity reference、淡色描摹底图 / Faint tracing reference | 三项图片预设的不透明度为 100%、50%、25%，适用于导入、粘贴和拖放的贴面及立牌图片。替换资源保留既有图片外观。 |
 | 截图 | 矩形截图 / Rectangle capture、圆形截图 / Circle capture、含标注截图 / Capture with annotations、红框截图 / Red-border capture、自由套索截图 / Freehand lasso capture、多边形套索截图 / Polygon lasso capture | 首项矩形、仅背景、无边框；圆形；矩形且包含画布；矩形红框宽 4；自由套索；多边形套索。无边框组合仍保存红色边框色；全部官方项显式关闭持久等比，矩形／圆形仅按住 Shift 时临时 1:1。 |
 | 印章 | 标准印章 / Standard stamp | 使用素材库选择的实际印章。 |
-| 键盘演示 | 简洁记录 / Key log、仿真键帽 / Keycaps、实时键盘 / Live keyboard | 三种样式在同一行选择。前两项记录按键，实时键盘支持编辑布局。 |
-| 鼠标演示 | 光标高亮 / Cursor halo、点击提示 / Click effects、鼠标轨迹 / Pointer trail | 三个预设分别示范光标、点击和轨迹，这些效果可以同时启用。 |
-| 画布 | 透明画布 / Transparent canvas；白板 / Whiteboard；黑板 / Blackboard；方格纸 / Graph paper；透明点线网格 / Transparent dotted grid | 首三项关闭网格但留红色网格参数；白/深色背景；方格纸浅底蓝网格；透明背景红色点线网格。均为 8 列×6 行、线宽 1，默认关闭透视与深度优先遮挡。 |
+| 键盘演示 | 标准键盘演示 / Standard keyboard demo、按键跟练 / Key practice、实时键盘 / Live keyboard | 三项均为白字配半透明深灰底。标准预设记录快捷键，最多 2 条，松开后 1500 ms 淡出；按键跟练用仿真键帽记录所有按键，最多 3 条，1200 ms 淡出；实时键盘支持编辑布局。 |
+| 鼠标演示 | 标准鼠标演示 / Standard mouse demo、点击提示 / Click effects、拖动示意 / Drag demo | 标准预设显示 30% 不透明度的黄光圈和点击环；点击提示使用半径 30 px、时长 600 ms 的点击环；拖动示意显示黄光圈与 3 px 蓝色轨迹，轨迹在 600 ms 内淡出。左、右、中键点击环分别用色板黄、蓝、紫。 |
+| 画布 | 透明画布 / Transparent canvas；白板 / Whiteboard；黑板 / Blackboard；方格纸 / Graph paper；透明点线网格 / Transparent dotted grid | 首三项关闭网格但留红色网格参数；白板用白底，黑板用色板深灰底；方格纸用白底配半透明蓝网格；透明点线网格用透明背景配红色点线。均为 8 列×6 行、线宽 1，默认关闭透视与深度优先遮挡。 |
 
 符号形状选择器继续使用 `Symbol.*` 双语资源，四项预设与其余普通工具内容使用 `Recipe.*` 双语资源，画布沿用 `CanvasPreset.*`。工具显示名称与官方配方名称分离，今后调整配方名不会改动工具条显示名。
 
@@ -76,14 +76,15 @@
 
 ### 符号样式与几何
 
-符号工具提供实心和描边两种样式。四项官方预设用长边 72 px 的等边三角形示范不同的配色和线型。工具按图案紧贴轮廓的包围盒计算大小，普通拖动保持原比例，按住 Shift 可自由拉伸。图案选择器包含 18 项内置图案。外加一个自定义槽，可在提取预览中调整不透明度阈值和轮廓细节，将确认的矢量轮廓随个人预设保存，并在创建图层时留下独立的轮廓快照。
+符号工具提供实心和描边两种样式。五项官方预设分别用于提醒、注释、确认、标错和定位。点按以预设长边创建，尺寸按图案紧贴轮廓的包围盒计算。普通拖动保持原比例，按住 Shift 可自由拉伸。图案选择器包含 18 项内置图案，外加一个自定义槽。提取预览可调整不透明度阈值和轮廓细节，确认的矢量轮廓可随个人预设保存，并在创建图层时留下独立的轮廓快照。
 
 | 类别 | ID | 名称 | 参数 |
 | --- | --- | --- | --- |
-| 标准范式 | `official.triangle` | 标准轮廓 / Standard outline | 色板红色、宽 4、实线、无填充 |
-| 常用预设 | `official.symbol-soft` | 浅色填充 / Tinted fill | 红色轮廓宽 4、浅红填充 |
-| 常用预设 | `official.symbol-filled` | 实心填充 / Solid fill | 统一红色填充，保留浅红备用填充色 |
-| 常用预设 | `official.symbol-dashed` | 虚线轮廓 / Dashed outline | 红色、宽 4、虚线、无填充 |
+| 标准范式 | `official.triangle` | 标准符号 / Standard symbol | 72 px 五角星，红色 4 px 实线描边，透明填充 |
+| 常用预设 | `official.symbol-soft` | 对话注释 / Callout | 160 px 对话框，蓝色 3 px 实线描边，60% 不透明度的浅蓝填充 |
+| 常用预设 | `official.symbol-filled` | 完成标记 / Completion mark | 48 px 对勾，绿色实心 |
+| 常用预设 | `official.symbol-error` | 错误标记 / Error mark | 48 px 叉号，红色实心 |
+| 常用预设 | `official.symbol-dashed` | 位置标记 / Location marker | 64 px 定位针，深灰实心，中心圆孔透明 |
 
 三角形、五角星、爱心、对勾、叉号、菱形、五边形、六边形和对话框在选择器中切换，保留当前样式和尺寸，并创建对应的可编辑图层。矩形、圆形等独立工具预设保持独立，个人预设不删除。
 

@@ -43,14 +43,23 @@ internal sealed class PresentationInputTap
             now, Device: 0, VirtualKey: key, ScanCode: (int)scan, KeyFlags: physicalFlags,
             KeyLabel: Label(key, (int)scan, physicalFlags), InputOwner: owner)) ? Generation : 0;
     }
-    internal uint Pointer(uint message, int x, int y, long now, bool active)
+    internal uint Pointer(uint message, int x, int y, long now, bool active, uint mouseData = 0)
     {
         if (!pointer || !active) return 0;
-        int button = message switch { 0x201 or 0x202 => 0, 0x204 or 0x205 => 1, 0x207 or 0x208 => 2, _ => -1 };
+        if (message == 0x020A) // WM_MOUSEWHEEL carries a signed vertical delta in the high word.
+        {
+            short delta = unchecked((short)(mouseData >> 16));
+            if (delta == 0) return 0;
+            return buffer.Add(new(PresentationObservedKind.Wheel, now, Device: PresentationMouseSource.EditingHook,
+                Button: delta > 0 ? 5 : 6, DeviceKind: PresentationDeviceKind.Mouse)) ? Generation : 0;
+        }
+        int button = message switch { 0x201 or 0x202 => 0, 0x204 or 0x205 => 1, 0x207 or 0x208 => 2,
+            0x20B or 0x20C when mouseData >> 16 is 1 or 2 => 2 + (int)(mouseData >> 16), _ => -1 };
         if (button < 0) return 0;
-        bool up = message is 0x202 or 0x205 or 0x208;
+        bool up = message is 0x202 or 0x205 or 0x208 or 0x20C;
         return buffer.Add(new(up ? PresentationObservedKind.ButtonUp : PresentationObservedKind.ButtonDown,
-            now, X: x, Y: y, HasPosition: true, Button: button)) ? Generation : 0;
+            now, Device: PresentationMouseSource.EditingHook, X: x, Y: y, HasPosition: true, Button: button,
+            DeviceKind: PresentationDeviceKind.Mouse)) ? Generation : 0;
     }
     internal bool TryDrain(uint generation, out PresentationObservedBatch? batch)
     {

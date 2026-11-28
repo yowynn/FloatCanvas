@@ -159,7 +159,7 @@ internal sealed class LayerTreeRowPresenter : Grid
             EnterButton.ToolTip = L.Get(row.IsInstance ? "Prefab.EditDefinition" : "Layers.EnterGroup");
             kind.Content = row.Symbol is { } shape ? SymbolIcon.Create(shape) : LayerTypeIcon.Create(row.Kind, row.IsGroup, row.IsInstance, row.IsLinked, row.IsWindowSource);
             kind.ToolTip = row.IsInstance ? L.Get(row.IsLinked ? "Prefab.Linked" : "Prefab.DefaultName") : row.IsGroup ? L.Get("Layers.DefaultGroup") :
-                row.IsWindowSource ? L.Get("WindowSource.Menu") : row.Symbol is not null ? row.Name : row.Kind == ElementKind.Presentation ? L.Get("Tool.Presentation") : row.Kind is { } type ? InspectorWindow.ElementName(new() { Kind = type }) : "";
+                row.IsWindowSource ? L.Get("WindowSource.DefaultName") : row.Kind is { } type ? InspectorWindow.ElementTypeName(type) : "";
             System.Windows.Automation.AutomationProperties.SetName(kind, kind.ToolTip?.ToString() ?? "");
             legacy.Visibility = row.IsLegacy ? Visibility.Visible : Visibility.Hidden; legacy.ToolTip = L.Get("Layers.LegacyOrder");
             var eye = new Grid(); eye.Children.Add(LayersWindow.IconPath(row.Visible ? LayersWindow.Eye : LayersWindow.EyeOff));

@@ -13,8 +13,8 @@ internal static class ActionIconButton
 {
     internal static void UpdatePin(Button button,bool pinned)
     {
-        button.Width=button.Height=28;button.MinWidth=button.MinHeight=0;
-        button.Padding=new Thickness(0);button.Margin=new Thickness(3,0,3,0);
+        button.Width=button.Height=AppWindowChrome.CaptionButtonSize;button.MinWidth=button.MinHeight=0;
+        button.Padding=new Thickness(0);button.Margin=AppWindowChrome.CaptionActionMargin;
         button.SetResourceReference(FrameworkElement.StyleProperty,"CanvasCaptionButton");
         UpdateToggleAppearance(button,pinned);
         button.RenderTransformOrigin=new Point(.5,.5);

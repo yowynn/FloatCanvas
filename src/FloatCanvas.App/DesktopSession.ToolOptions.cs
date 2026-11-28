@@ -14,7 +14,6 @@ namespace FloatCanvas.App;
 internal sealed partial class DesktopSession
 {
     private Window _toolOptionsWindow = null!;
-    private ContentControl _toolOptionsHeaderContent = null!;
     private bool IsToolOptionsOpen => _toolOptionsWindow?.IsVisible == true;
     private bool HasCurrentToolOptions => _editor.Tool != EditorTool.Stamp;
 
@@ -37,15 +36,7 @@ internal sealed partial class DesktopSession
         {
             SetToolOptionsPinned(!_toolOptionsPinned);
         });
-        _toolOptionsPin.Width = 28; _toolOptionsPin.Height = 28;
-        _toolOptionsPin.Style = (Style)_app.FindResource("CanvasCaptionButton");
-        System.Windows.Shell.WindowChrome.SetIsHitTestVisibleInChrome(_toolOptionsPin, true);
-        _toolOptionsPin.Margin = new(3, 0, 3, 0);
-        _toolOptionsHeaderContent = new ContentControl();
-        var headerActions = new StackPanel { Orientation = Orientation.Horizontal };
-        headerActions.Children.Add(_toolOptionsHeaderContent); headerActions.Children.Add(_toolOptionsPin);
-        System.Windows.Shell.WindowChrome.SetIsHitTestVisibleInChrome(headerActions, true);
-        AppWindowChrome.SetHeaderActions(_toolOptionsWindow, headerActions);
+        AppWindowChrome.SetHeaderPin(_toolOptionsWindow, _toolOptionsPin);
         UpdateToolOptionsPin();
         _toolOptionsWindow.Closing += (_, e) =>
         {
@@ -125,10 +116,10 @@ internal sealed partial class DesktopSession
         var header = _toolOptionsPanel.Header;
         if (header == displayedToolHeader) return;
         displayedToolHeader = header;
-        _toolOptionsHeaderContent.Content = header.Actions;
+        AppWindowChrome.SetHeaderActions(_toolOptionsWindow, header.Actions);
         _toolOptionsWindow.Title = header.Title;
         System.Windows.Automation.AutomationProperties.SetName(_toolOptionsWindow, string.IsNullOrEmpty(header.Target) ? header.Title : header.Title + " · " + header.Target);
-        AppWindowChrome.SetHeaderDetail(_toolOptionsWindow, header.Target, besideTitle: true);
+        AppWindowChrome.SetHeaderDetail(_toolOptionsWindow, header.Target);
         AppWindowChrome.TryCloseHelp(_toolOptionsWindow);
         AppWindowChrome.SetHelp(_toolOptionsWindow, header.HelpTitle, header.HelpText);
     }
@@ -300,7 +291,7 @@ internal sealed partial class DesktopSession
         return false;
     });
     private bool IsToolbarInput(DependencyObject? source) => Ancestors(source).Any(v => ReferenceEquals(v,_toolbar));
-    private bool IsOptionsInput(DependencyObject? source) => Ancestors(source).Any(v =>
+    private bool IsOptionsInput(DependencyObject? source) => CaptionHelpPopup.ContainsInput(source, _toolOptionsWindow) || Ancestors(source).Any(v =>
         ReferenceEquals(v,_toolOptionsFrame) || ReferenceEquals(v,_toolOptionsWindow) ||
         v is ColorPickerPanel && _toolOptionsPanel.OwnsColorPickerInput(v) ||
         v is Window window && IsOwnedOptionsWindow(window));

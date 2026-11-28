@@ -39,6 +39,9 @@ internal static class OfficialPresetDesignTests
             var canvas = new CanvasPresetLibrary(Path.Combine(folder, "canvas.json"));
             Ordering(library, check);
             Appearance(library, check);
+            Shapes(library, check);
+            Emoji(library, check);
+            Palette(library, canvas, check);
             CropAspect(library, check);
             CanvasOptIns(canvas, check);
             PreservePersonalFiles(folder, check);
@@ -68,7 +71,7 @@ internal static class OfficialPresetDesignTests
         foreach (var (tool, id) in FirstIds)
         {
             var first = library.OfficialFor(tool).First();
-            check(tool + " starts with its standard recipe", first.Id == "official." + id && first.Parameters.Style.Foreground == (tool == EditorTool.Presentation ? 0xFFF8FAFC : ColorLibrary.ForegroundRed));
+            check(tool + " starts with its standard recipe", first.Id == "official." + id && first.Parameters.Style.Foreground == (tool == EditorTool.Presentation ? 0xFFFFFFFF : ColorLibrary.ForegroundRed));
         }
         check("the ellipse standard has equal default dimensions and allows free proportions", library.OfficialFor(EditorTool.Ellipse).First().Parameters is
             { ConstrainAspect: false, DefaultWidth: 108, DefaultHeight: 108 } && library.Apply("official.circle") is { ConstrainAspect: false, DefaultWidth: 108, DefaultHeight: 108 });
@@ -78,15 +81,45 @@ internal static class OfficialPresetDesignTests
 
     private static void Appearance(ToolPresetLibrary library, Action<string, bool> check)
     {
+        var lines = library.OfficialFor(EditorTool.Line);
+        check("official lines list the standard, pointing, curved, double and reference styles in order",
+            lines.Select(preset => preset.Id).SequenceEqual(
+                ["official.line", "official.arrow", "official.arc-arrow", "official.double-arrow", "official.dashed-line"]));
+        check("the line recipes have independent palette colors, widths, paths and ends",
+            lines.Count == 5 &&
+            lines[0].Parameters.Style is { PrimaryColor: BuiltInColors.Red, StrokeWidth: 4, StrokePattern: StrokePattern.Solid,
+                StartArrowHead: ArrowHeadStyle.None, EndArrowHead: ArrowHeadStyle.None, LineArcBulge: null } &&
+            lines[1].Parameters.Style is { PrimaryColor: BuiltInColors.Blue, StrokeWidth: 6, StrokePattern: StrokePattern.Solid,
+                StartArrowHead: ArrowHeadStyle.None, EndArrowHead: ArrowHeadStyle.FilledTriangle, LineArcBulge: null } &&
+            lines[2].Parameters.Style is { PrimaryColor: 0xFF9065B0, StrokeWidth: 4, StrokePattern: StrokePattern.Solid,
+                StartArrowHead: ArrowHeadStyle.None, EndArrowHead: ArrowHeadStyle.Open, LineArcBulge: ElementGeometry.DefaultLineArcBulge } &&
+            lines[3].Parameters.Style is { PrimaryColor: BuiltInColors.Green, StrokeWidth: 3, StrokePattern: StrokePattern.Solid,
+                StartArrowHead: ArrowHeadStyle.Open, EndArrowHead: ArrowHeadStyle.Open, LineArcBulge: null } &&
+            lines[4].Parameters.Style is { PrimaryColor: 0xFF252525, StrokeWidth: 2, StrokePattern: StrokePattern.Dashed,
+                StartArrowHead: ArrowHeadStyle.None, EndArrowHead: ArrowHeadStyle.None, LineArcBulge: null });
+        var brushes = library.OfficialFor(EditorTool.Freehand);
+        check("the four pens keep their geometry and use red, blue, orange and purple",
+            brushes.Select(preset => preset.Parameters.Style.PrimaryColor).SequenceEqual(
+                new uint[] { BuiltInColors.Red, BuiltInColors.Blue, 0xFFD9730D, 0xFF9065B0 }) &&
+            brushes.Select(preset => preset.Parameters.Style.StrokeWidth).SequenceEqual(new double[] { 6, 2, 16, 24 }) &&
+            brushes.Select(preset => preset.Parameters.Style.StrokePattern).SequenceEqual(
+                [StrokePattern.Solid, StrokePattern.Solid, StrokePattern.Solid, StrokePattern.Dotted]));
         var highlighters = library.OfficialFor(EditorTool.Highlighter);
-        check("all three official highlighters use solid strokes", highlighters.Count == 3 &&
-            highlighters.All(preset => preset.Parameters.Style.StrokePattern == StrokePattern.Solid));
+        check("the original three highlighters keep their positions and solid strokes",
+            highlighters.Take(3).Select(preset => preset.Id).SequenceEqual(
+                ["official.highlighter", "official.highlighter-yellow", "official.highlighter-flat-blue"]) &&
+            highlighters.Take(3).All(preset => preset.Parameters.Style.StrokePattern == StrokePattern.Solid));
         check("the third official highlighter uses the palette blue and a vertical flat tip at its original width",
             highlighters[2].Parameters.Style is { StrokeWidth: 32, Foreground: ColorLibrary.ForegroundBlue,
                 HighlighterTip: HighlighterTip.Flat, HighlighterTipAngle: 0 });
         check("the previous third highlighter preset IDs resolve to the blue flat tip",
             new[] { "official.highlighter-green", "official.highlighter-dotted" }
                 .All(id => ToolPresetLibrary.ResolveOfficialId(id) == highlighters[2].Id));
+        check("the fourth highlighter is a green 16 px round dash-dot preset",
+            highlighters.Count == 4 && highlighters[3].Id == "official.highlighter-dash-dot" &&
+            highlighters[3].Parameters.Style is { PrimaryColor: BuiltInColors.Green, StrokeWidth: 16,
+                HighlighterTip: HighlighterTip.Round, StrokePattern: StrokePattern.DashDot });
+        DashDotHighlighter(library.Apply("official.highlighter-dash-dot"), check);
         foreach (var preset in library.Official)
         {
             var p = library.Apply(preset.Id);
@@ -107,8 +140,7 @@ internal static class OfficialPresetDesignTests
             check(preset.Id + " cannot mutate the next official application", JsonSerializer.Serialize(library.Apply(preset.Id)) == snapshot);
         }
         check("common drawing recipes are distinct usable property combinations", library.Apply("official.freehand-fine").Style.StrokeWidth < library.Apply("official.freehand-bold").Style.StrokeWidth &&
-            library.Apply("official.freehand-dotted").Style.StrokePattern == StrokePattern.Dotted && library.Apply("official.highlighter-yellow").Style.Stroke != ColorLibrary.ForegroundRed &&
-            library.Apply("official.rectangle-soft").Style.Fill == ColorLibrary.BackgroundRed && library.Apply("official.rectangle-filled").Style.LinkColors);
+            library.Apply("official.freehand-dotted").Style.StrokePattern == StrokePattern.Dotted && library.Apply("official.highlighter-yellow").Style.Stroke != ColorLibrary.ForegroundRed);
         check("common content recipes retain functional variations without tool opacity", library.Apply("official.image-half").Style.Opacity == 1 && library.OfficialFor(EditorTool.Image).Count == 1 && library.Apply("official.crop-square").ConstrainAspect &&
             library.Apply("official.capture-annotated").CaptureSource == CaptureSource.BackgroundAndCanvas && library.Apply("official.capture-bordered").CaptureBorderWidth > 0 &&
             library.Apply("official.blur-fine").EffectStrength < library.Apply("official.blur-strong").EffectStrength);
@@ -122,6 +154,119 @@ internal static class OfficialPresetDesignTests
             var p = preset.Parameters.Clone(); p.Style.EndArrowHead = ArrowHeadStyle.FilledTriangle;
             check(preset.Id + " enables an arrowhead with one choice and automatic size", p.IsValid() && p.Style.ArrowHeadSize == 0 && Math.Max(10, p.Style.StrokeWidth * 4) > 0);
         }
+    }
+
+    private static void Shapes(ToolPresetLibrary library, Action<string, bool> check)
+    {
+        check("rectangle recipes are ordered from standard annotation to solid backing", library.OfficialFor(EditorTool.Rectangle).Select(p => p.Id).SequenceEqual(
+            ["official.rectangle", "official.rounded-rectangle", "official.rectangle-soft", "official.rectangle-dashed", "official.rectangle-filled"]));
+        check("ellipse recipes start with the free standard and end with the solid dot", library.OfficialFor(EditorTool.Ellipse).Select(p => p.Id).SequenceEqual(
+            ["official.ellipse", "official.circle-outline", "official.circle-soft", "official.circle-filled"]));
+
+        const uint orange = 0xFFD9730D, yellowFill = 0x66FFF2BB, darkGray = 0xFF252525;
+        (string Id, uint Color, uint? Fill, double Stroke, StrokePattern Pattern, string Variant, double? Radius, bool Locked, double Width, double Height)[] recipes =
+        [
+            ("rectangle", BuiltInColors.Red, 0, 4, StrokePattern.Solid, ElementAppearance.ShapeIndependent, 0, false, 108, 108),
+            ("rounded-rectangle", BuiltInColors.Blue, 0, 4, StrokePattern.Solid, ElementAppearance.ShapeIndependent, 12, false, 144, 96),
+            ("rectangle-soft", orange, yellowFill, 3, StrokePattern.Solid, ElementAppearance.ShapeIndependent, 0, false, 108, 108),
+            ("rectangle-dashed", darkGray, 0, 2, StrokePattern.Dashed, ElementAppearance.ShapeIndependent, 0, false, 108, 108),
+            ("rectangle-filled", darkGray, null, 4, StrokePattern.Solid, ElementAppearance.ShapeUniform, 0, false, 144, 96),
+            ("ellipse", BuiltInColors.Red, 0, 4, StrokePattern.Solid, ElementAppearance.ShapeIndependent, null, false, 108, 108),
+            ("circle-outline", BuiltInColors.Blue, 0, 4, StrokePattern.Solid, ElementAppearance.ShapeIndependent, null, true, 108, 108),
+            ("circle-soft", orange, yellowFill, 2, StrokePattern.Solid, ElementAppearance.ShapeIndependent, null, false, 144, 96),
+            ("circle-filled", BuiltInColors.Green, null, 4, StrokePattern.Solid, ElementAppearance.ShapeUniform, null, true, 36, 36)
+        ];
+        foreach (var recipe in recipes)
+        {
+            var preset = library.Apply("official." + recipe.Id);
+            var style = preset.Style;
+            check(recipe.Id + " specifies the intended official shape appearance", style.PrimaryColor == recipe.Color &&
+                (recipe.Fill is null || style.SecondaryColor == recipe.Fill) && style.StrokeWidth == recipe.Stroke &&
+                style.StrokePattern == recipe.Pattern && style.Variant == recipe.Variant && preset.CornerRadius == recipe.Radius);
+            check(recipe.Id + " renders visible gallery artwork", VisibleIcon(ToolPresetGallery.CreatePreview(preset, true)));
+
+            var session = new EditorSession(new SceneDocument { Viewport = new(0, 0, 600, 400) });
+            var controller = new EditorController(session);
+            controller.ApplyParameters(preset);
+            controller.Pointer(new(OverlayPointerKind.Down, new(100, 100), OverlayMouseButton.Left, OverlayModifiers.None));
+            controller.Pointer(new(OverlayPointerKind.Up, new(100, 100), OverlayMouseButton.Left, OverlayModifiers.None));
+            var clicked = session.Document.Elements.Single();
+            check(recipe.Id + " places the expected size and aspect lock on click", clicked.Width == recipe.Width &&
+                clicked.Height == recipe.Height && ElementGeometry.PreservesAspect(clicked) == recipe.Locked);
+
+            controller.Pointer(new(OverlayPointerKind.Down, new(300, 100), OverlayMouseButton.Left, OverlayModifiers.None));
+            controller.Pointer(new(OverlayPointerKind.Move, new(460, 180), OverlayMouseButton.Left, OverlayModifiers.None));
+            controller.Pointer(new(OverlayPointerKind.Up, new(460, 180), OverlayMouseButton.Left, OverlayModifiers.None));
+            var dragged = session.Document.Elements.Last();
+            check(recipe.Id + " drag follows the preset aspect lock", session.Document.Elements.Count == 2 &&
+                (recipe.Locked ? dragged.Width == dragged.Height : dragged.Width == 160 && dragged.Height == 80));
+        }
+    }
+
+    private static void Emoji(ToolPresetLibrary library, Action<string, bool> check)
+    {
+        var official = library.OfficialFor(EditorTool.Emoji);
+        check("the five emoji recipes use the intended ordered glyphs and click sizes", official.Select(p => (p.Parameters.Emoji, p.Parameters.Style.FontSize))
+            .SequenceEqual([("😀", 72d), ("👀", 48d), ("💡", 64d), ("⚠️", 72d), ("🎉", 88d)]));
+        foreach (var recipe in official)
+        {
+            var preset = library.Apply(recipe.Id);
+            var session = new EditorSession(new SceneDocument { Viewport = new(0, 0, 240, 200) });
+            var controller = new EditorController(session);
+            controller.ApplyParameters(preset);
+            var position = new OverlayPoint(120, 100);
+            controller.Pointer(new(OverlayPointerKind.Down, position, OverlayMouseButton.Left, OverlayModifiers.None));
+            controller.Pointer(new(OverlayPointerKind.Up, position, OverlayMouseButton.Left, OverlayModifiers.None));
+            var element = session.Document.Elements.Single();
+            check(recipe.Id + " uses a catalog glyph and the Windows style at the authored click size", EmojiCatalog.TryFind(preset.Emoji, out _) &&
+                preset.Style.EmojiFontId == EmojiFontIds.SystemSegoe && element.Kind == ElementKind.Emoji && element.Text == preset.Emoji &&
+                element.Style.EmojiFontId == EmojiFontIds.SystemSegoe && element.Width == preset.Style.FontSize && element.Height == preset.Style.FontSize);
+        }
+    }
+
+    private static void DashDotHighlighter(ToolParameters preset, Action<string, bool> check)
+    {
+        var session = new EditorSession(new SceneDocument { Viewport = new(0, 0, 148, 96) });
+        var controller = new EditorController(session);
+        controller.ApplyParameters(preset);
+        controller.Pointer(new(OverlayPointerKind.Down, new(24, 48), OverlayMouseButton.Left, OverlayModifiers.None));
+        controller.Pointer(new(OverlayPointerKind.Move, new(124, 48), OverlayMouseButton.Left, OverlayModifiers.None));
+        controller.Pointer(new(OverlayPointerKind.Up, new(124, 48), OverlayMouseButton.Left, OverlayModifiers.None));
+        using var renderer = new SceneRenderer();
+        using var bitmap = SKBitmap.Decode(renderer.ExportPng(session.Document, session.Assets, true));
+        check("a 100 px drag with the new highlighter renders a green dash, gap, and round dot",
+            bitmap.GetPixel(42, 48).Alpha > 0 && bitmap.GetPixel(72, 48).Alpha == 0 &&
+            bitmap.GetPixel(88, 48).Alpha > 0 && bitmap.GetPixel(104, 48).Alpha == 0 &&
+            bitmap.GetPixel(88, 48).Green > bitmap.GetPixel(88, 48).Red);
+        check("the new preset also has visible gallery artwork", VisibleIcon(ToolPresetGallery.CreatePreview(preset, true)));
+    }
+
+    private static void Palette(ToolPresetLibrary tools, CanvasPresetLibrary canvases, Action<string, bool> check)
+    {
+        var palette = new[] { ColorRole.Foreground, ColorRole.Background }.SelectMany(ColorLibrary.Palette)
+            .Select(color => color.Value & 0x00FFFFFF).ToHashSet();
+        bool IsPaletteColor(uint color) => (color >> 24) == 0 || palette.Contains(color & 0x00FFFFFF);
+        foreach (var recipe in tools.Official)
+        {
+            var preset = tools.Apply(recipe.Id);
+            var style = preset.Style;
+            check(recipe.Id + " uses palette RGB for configured style colors", IsPaletteColor(style.PrimaryColor) &&
+                IsPaletteColor(style.SecondaryColor) && style.AdditionalColors.Values.All(IsPaletteColor));
+            if (preset.PointerPresentation is { } pointer)
+            {
+                check(recipe.Id + " uses palette RGB for every pointer effect", new[] { pointer.CursorColor, pointer.TrailColor,
+                    pointer.LeftClick.Color, pointer.RightClick.Color, pointer.MiddleClick.Color }.All(IsPaletteColor));
+                check(recipe.Id + " uses a 30 percent yellow halo, blue trail, and yellow blue purple click rings",
+                    pointer is { CursorColor: 0x4DCB912F, TrailColor: 0xE62383E2, LeftClick.Color: BuiltInColors.Yellow,
+                        RightClick.Color: BuiltInColors.Blue, MiddleClick.Color: 0xFF9065B0 });
+            }
+            if (preset.Tool == EditorTool.Presentation)
+                check(recipe.Id + " uses white over the original keyboard background alpha", style.PrimaryColor == 0xFFFFFFFF && style.SecondaryColor == 0xDD252525);
+        }
+        foreach (var recipe in canvases.Official)
+            check(recipe.Id + " uses palette RGB for background and grid", IsPaletteColor(recipe.Parameters.BackgroundColor) && IsPaletteColor(recipe.Parameters.GridColor));
+        var graph = canvases.Official.Single(recipe => recipe.Id == "official.canvas-graph").Parameters;
+        check("graph paper uses white with blue grid and its original alpha", graph.BackgroundColor == 0xFFFFFFFF && graph.GridColor == (0x70000000 | (BuiltInColors.Blue & 0x00FFFFFF)));
     }
 
     private static void CanvasOptIns(CanvasPresetLibrary library, Action<string, bool> check)

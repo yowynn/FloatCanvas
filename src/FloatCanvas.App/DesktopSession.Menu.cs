@@ -62,7 +62,7 @@ internal sealed partial class DesktopSession
         foreach (var tool in new[] { EditorTool.Select, EditorTool.Eraser, EditorTool.Freehand, EditorTool.Highlighter, EditorTool.Line, EditorTool.Rectangle,
             EditorTool.Ellipse, EditorTool.Text, EditorTool.Number, EditorTool.Symbol, EditorTool.Emoji }) drawing.Items.Add(ToolMenuItem(tool));
         var images = Group("ToolbarV2.ImageTools", CommandGlyphs.ImageTools);
-        Item(images, L.Get("Toolbar.Image"), CommandGlyphs.Image, () => _ = RunCommand(() => ImportImagesAsync()), "Image.Import");
+        Item(images, ToolName(EditorTool.Image), CommandGlyphs.Image, () => _ = RunCommand(() => ImportImagesAsync()), "Image.Import");
         Item(images, L.Get("Menu.ReplaceImage"), CommandGlyphs.ReplaceImage, () => _ = RunCommand(() => ImportImagesAsync(null, true)), command: "replace-image");
         images.Items.Add(new Controls.Separator());
         foreach (var tool in new[] { EditorTool.Crop, EditorTool.Blur, EditorTool.Pixelate }) images.Items.Add(ToolMenuItem(tool));
@@ -159,11 +159,13 @@ internal sealed partial class DesktopSession
     {
         string shortcut = ToolShortcutCatalog.Hint(tool);
         var item = new Controls.MenuItem { Header = ToolName(tool), Tag = tool, InputGestureText = shortcut, Icon = CommandGlyphs.Create(CommandGlyphs.Tool(tool)) };
-        item.ToolTip = L.Get("ToolOptions.Title") + " · " + EditorCommandCatalog.Hint("Panel.Tools");
+        string optionsShortcut = EditorCommandCatalog.Hint("Panel.Tools");
+        item.ToolTip = ToolName(tool) + (shortcut.Length == 0 ? "" : " · " + shortcut) +
+            (optionsShortcut.Length == 0 ? "" : "\n" + L.Get("ToolOptions.Title") + " · " + optionsShortcut);
         if (tool == EditorTool.Crop)
         {
             item.IsEnabled = _editor.CanCropSelection;
-            item.ToolTip = L.Get("Editor.CropImageHint") + "\n" + item.ToolTip; Controls.ToolTipService.SetShowOnDisabled(item, true);
+            item.ToolTip += "\n" + L.Get("Editor.CropImageHint"); Controls.ToolTipService.SetShowOnDisabled(item, true);
             _cropMenuItems.Add(item);
         }
         item.Click += (_, _) => RunUiAction(() => ActivateTool(tool)); return item;

@@ -318,9 +318,8 @@ internal sealed partial class InspectorWindow : Wpf.Window
         };
         AppWindowChrome.Apply(this); Icon = AppIcon.WindowImage;
         pin=ActionIconButton.Create(PanelActionIcon.Pin,L.Get("ToolbarV2.PinOptions"),()=>{IsPinned=!IsPinned;UpdatePin();});
-        pin.Width=28;pin.Height=28;
-        System.Windows.Shell.WindowChrome.SetIsHitTestVisibleInChrome(pin,true);
-        AppWindowChrome.SetHeaderActions(this,pin);UpdatePin();
+        AppWindowChrome.SetHeaderPin(this,pin);UpdatePin();
+        InitializeLayerActions();
         foreach(var color in colorFields.Values)color.PickerClosed+=QueueFocusCheck;
         fontPicker.DropDownClosed+=(_,_)=>QueueFocusCheck();
         Closed += (_, _) => textMeasurements?.Dispose();
@@ -422,6 +421,7 @@ internal sealed partial class InspectorWindow : Wpf.Window
         var session = getSession();
         if (IsVisible) ObserveSession(session);
         nodeTransforms.Refresh();
+        RefreshLayerActions(session);
         var groupIds = session.Document.Groups.Select(group => group.Id).Concat(session.Document.Instances.Select(instance => instance.Id)).ToHashSet();
         if (session.Selection.Any(groupIds.Contains))
         {
@@ -431,7 +431,7 @@ internal sealed partial class InspectorWindow : Wpf.Window
             propertyPanel.Visibility = Wpf.Visibility.Collapsed;
             presentationSourceSelection = false; RefreshPresentationRuntime();
             selectionLabel.Text = L.Format("GroupTransform.Selection", session.Selection.Count); selectionLabel.Visibility = Wpf.Visibility.Visible;
-            AppWindowChrome.SetHeaderDetail(this, selectionLabel.Text); return;
+            AppWindowChrome.SetHeaderDetail(this, L.Format("Feedback4.Inspector.MultipleHeader", session.Selection.Count)); return;
         }
         var selected = session.SelectedElements().ToArray();
         presentationSourceSelection = selected.Any(element => element.Kind == ElementKind.Presentation); RefreshPresentationRuntime();
@@ -463,7 +463,7 @@ internal sealed partial class InspectorWindow : Wpf.Window
             selectionLabel.Text = selected.Length > 1 ? L.Format("Feedback4.Inspector.MultipleSelection", selected.Length) : element is null ? L.Get("Inspector.SelectElement")
                 : L.Format("Inspector.ElementSelection", ElementName(element), element.Locked ? L.Get("Inspector.LockedSuffix") : "", !element.Visible ? L.Get("Inspector.HiddenSuffix") : "");
             selectionLabel.Visibility = selected.Length == 1 ? Wpf.Visibility.Collapsed : Wpf.Visibility.Visible;
-            AppWindowChrome.SetHeaderDetail(this, selected.Length > 1 ? L.Get("Feedback4.Inspector.MultipleHeader") : selected.Length == 1 ? selectionLabel.Text : "");
+            AppWindowChrome.SetHeaderDetail(this, selected.Length > 1 ? L.Format("Feedback4.Inspector.MultipleHeader", selected.Length) : selected.Length == 1 ? selectionLabel.Text : "");
             foreach (var (key, color) in colorFields)
                 if (IsFieldVisible(key)) { color.Value = (uint)PropertyValue(element!, key)!; color.IsMixed = false; color.PrepareForShow(); }
             if (IsFieldVisible("LinkColors"))
@@ -1234,7 +1234,7 @@ internal sealed partial class InspectorWindow : Wpf.Window
         {
             effectOptionsSignature = signature;
             effectChoice.ItemsSource = compatibleEffects.Select(index => new EffectOption(index, (index + 1) + ". " +
-                L.Get("Tool." + element.Effects[index].Kind))).ToArray();
+                ToolDisplayName.Get(element.Effects[index].Kind == ImageEffectKind.Pixelate ? EditorTool.Pixelate : EditorTool.Blur))).ToArray();
         }
         effectChoice.SelectedValue = effectIndex;
     }
@@ -1535,33 +1535,74 @@ internal sealed partial class InspectorWindow : Wpf.Window
     }
 
     private static double Angle(Affine2D transform) => Math.Atan2(transform.M21, transform.M11) * 180 / Math.PI;
+    internal static string ElementTypeName(ElementKind kind) => kind switch
+    {
+        ElementKind.Freehand => ToolDisplayName.Get(EditorTool.Freehand),
+        ElementKind.Highlighter => ToolDisplayName.Get(EditorTool.Highlighter),
+        ElementKind.Line or ElementKind.Arrow or ElementKind.DoubleArrow => ToolDisplayName.Get(EditorTool.Line),
+        ElementKind.Rectangle or ElementKind.RoundedRectangle => ToolDisplayName.Get(EditorTool.Rectangle),
+        ElementKind.Ellipse => ToolDisplayName.Get(EditorTool.Ellipse),
+        ElementKind.Triangle or ElementKind.Symbol => ToolDisplayName.Get(EditorTool.Symbol),
+        ElementKind.Text => ToolDisplayName.Get(EditorTool.Text),
+        ElementKind.Number => ToolDisplayName.Get(EditorTool.Number),
+        ElementKind.Image => L.Get("Editor.ElementKind.Image"),
+        ElementKind.LiveBlur => ToolDisplayName.Get(EditorTool.Blur),
+        ElementKind.LivePixelate => ToolDisplayName.Get(EditorTool.Pixelate),
+        ElementKind.Presentation => ToolDisplayName.Get(EditorTool.Presentation),
+        ElementKind.Emoji => ToolDisplayName.Get(EditorTool.Emoji),
+        _ => L.Get("Editor.ElementKind.Unknown")
+    };
+
     internal static string ElementName(CanvasElement element)
     {
         if (!string.IsNullOrWhiteSpace(element.Name)) return element.Name;
-        if (element.Kind == ElementKind.Emoji) return string.IsNullOrEmpty(element.Text) ? L.Get("Tool.Emoji") :
-            L.Format("Inspector.TextName", L.Get("Tool.Emoji"), element.Text);
+        var type = ElementTypeName(element.Kind);
+        if (element.Kind == ElementKind.Emoji) return string.IsNullOrEmpty(element.Text) ? type :
+            L.Format("Inspector.TextName", type, element.Text);
         if (element.WindowSource is not null) return L.Get("WindowSource.DefaultName");
         if (element.Kind == ElementKind.Presentation)
             return L.Get(element.Presentation?.DisplayStyle switch
             {
-                PresentationDisplayStyle.Keyboard => "Editor.ElementKind.Presentation.Keyboard",
-                PresentationDisplayStyle.Keycaps => "Editor.ElementKind.Presentation.Keycaps",
-                _ => "Editor.ElementKind.Presentation.Log"
+                PresentationDisplayStyle.Keyboard => "Presentation.DisplayStyle.Keyboard",
+                PresentationDisplayStyle.Keycaps => "Presentation.DisplayStyle.Keycaps",
+                _ => "Presentation.DisplayStyle.Log"
             });
-        var name = element.Kind switch
+        if (ElementGeometry.IsLine(element.Kind))
         {
-            ElementKind.Freehand => L.Get("Editor.ElementKind.Freehand"), ElementKind.Highlighter => L.Get("Editor.ElementKind.Highlighter"), ElementKind.Line => L.Get("Editor.ElementKind.Line"), ElementKind.Arrow => L.Get("Editor.ElementKind.Arrow"),
-            ElementKind.DoubleArrow => L.Get("Editor.ElementKind.DoubleArrow"), ElementKind.Rectangle => L.Get("Editor.ElementKind.Rectangle"), ElementKind.RoundedRectangle => L.Get("Editor.ElementKind.RoundedRectangle"),
-            ElementKind.Ellipse => L.Get("Editor.ElementKind.Ellipse"), ElementKind.Triangle => L.Get("Editor.ElementKind.Triangle"), ElementKind.Symbol => L.Get(element.Symbol == SymbolKind.Custom ? "Symbol.CustomLayer" : "Symbol." + element.Symbol), ElementKind.Text => L.Get("Editor.ElementKind.Text"), ElementKind.Number => L.Get("Editor.ElementKind.Number"), ElementKind.Image => L.Get("Editor.ElementKind.Image"), ElementKind.LivePixelate => L.Get("Feedback4.Effect.LivePixelate"), ElementKind.LiveBlur => L.Get("Editor.ElementKind.LiveBlur"), _ => L.Get("Editor.ElementKind.Unknown")
-        };
+            bool startHead = ElementGeometry.ArrowStyle(element, reverse: true) != ArrowHeadStyle.None;
+            bool endHead = ElementGeometry.ArrowStyle(element) != ArrowHeadStyle.None;
+            bool curved = element.Style.LineArcBulge.HasValue;
+            return (startHead, endHead, curved) switch
+            {
+                (true, true, true) => L.Get("Layers.CurvedDoubleArrow"),
+                (true, true, false) => L.Get("Editor.ElementKind.DoubleArrow"),
+                (false, false, true) => L.Get("Layers.Arc"),
+                (false, false, false) => type,
+                (_, _, true) => L.Get("Layers.CurvedArrow"),
+                _ => L.Get("Editor.ElementKind.Arrow")
+            };
+        }
+        if ((element.Kind is ElementKind.RoundedRectangle or ElementKind.Rectangle) && ElementGeometry.CornerRadius(element) > 0)
+            return L.Get("Editor.ElementKind.RoundedRectangle");
+        if (element.Kind == ElementKind.Ellipse)
+        {
+            var size = GeometricSize(element);
+            return L.Get(Math.Abs(size.X - size.Y) <= Math.Max(size.X, size.Y) * 1e-6
+                ? "Preset.Circle" : "Editor.ElementKind.Ellipse");
+        }
+        if (element.Kind is ElementKind.Symbol or ElementKind.Triangle)
+        {
+            var symbol = element.Kind == ElementKind.Triangle ? SymbolKind.Triangle : element.Symbol;
+            return L.Get(symbol == SymbolKind.Custom ? "Symbol.CustomLayer" : "Symbol." + symbol);
+        }
         if (element.Kind == ElementKind.Number)
         {
             string label = NumberSequence.Label(element);
-            return L.Format("Inspector.NumberName", name, label.Length == 0 ? element.Number.ToString(CultureInfo.InvariantCulture) : label);
+            return L.Format("Inspector.NumberName", type, label.Length == 0 ? element.Number.ToString(CultureInfo.InvariantCulture) : label);
         }
-        if (element.Kind != ElementKind.Text) return name;
+        if (element.Kind != ElementKind.Text) return type;
         var text = element.Text.Replace('\r', ' ').Replace('\n', ' ').Trim();
-        return L.Format("Inspector.TextName", name, text.Length > 18 ? text[..18] + "…" : text);
+        return text.Length == 0 ? type : L.Format("Inspector.TextName", type, text.Length > 18 ? text[..18] + "…" : text);
     }
 
 }

@@ -15,13 +15,11 @@
     "zh": "按键显示区",
     "en": "Key display region"
   },
-  "Editor.ElementKind.Presentation.Log": { "zh": "按键记录", "en": "Key log" },
-  "Editor.ElementKind.Presentation.Keycaps": { "zh": "键帽记录", "en": "Keycap log" },
-  "Editor.ElementKind.Presentation.Keyboard": { "zh": "实时键盘", "en": "Live keyboard" },
   "Presentation.KeyboardScope": { "zh": "采集范围", "en": "Input scope" },
+  "Presentation.HideWhileTyping": { "zh": "输入文字时隐藏按键", "en": "Hide keys in text fields" },
   "Recipe.PresentationKeys": {
-    "zh": "简洁记录",
-    "en": "Key log"
+    "zh": "标准键盘演示",
+    "en": "Standard keyboard demo"
   },
   "Recipe.PresentationPointer": {
     "zh": "鼠标演示区",
@@ -368,12 +366,12 @@
     "en": "Enable all"
   },
   "Recipe.PresentationPointerTrail": {
-    "zh": "鼠标轨迹",
-    "en": "Pointer trail"
+    "zh": "拖动示意",
+    "en": "Drag demo"
   },
   "Recipe.PresentationPointerHalo": {
-    "zh": "光标高亮",
-    "en": "Cursor halo"
+    "zh": "标准鼠标演示",
+    "en": "Standard mouse demo"
   },
   "Presentation.DisplayStyle.Keycaps": {
     "zh": "仿真键帽",
@@ -409,8 +407,8 @@
     "en": "No keys selected. Click a key to select it, or restore the standard keyboard if the layout is empty."
   },
   "Recipe.PresentationKeycaps": {
-    "zh": "仿真键帽",
-    "en": "Keycaps"
+    "zh": "按键跟练",
+    "en": "Key practice"
   },
   "Recipe.PresentationKeyboard": {
     "zh": "实时键盘",
@@ -581,8 +579,8 @@
     "en": "Reset selected keys"
   },
   "Presentation.Layout.CaptureHint": {
-    "zh": "按下键盘键、鼠标键或手柄键。已有键会直接选中。再次点击「捕获按键」可取消。",
-    "en": "Press a keyboard, mouse, or controller button. An existing button will be selected. Click Capture key again to cancel."
+    "zh": "按下键盘键、鼠标键或手柄键。已有绑定会选中所有对应键帽。再次点击「捕获按键」可取消。",
+    "en": "Press a keyboard, mouse, or controller button. All keycaps already bound to that input will be selected. Click Capture key again to cancel."
   },
   "Presentation.Layout.GamepadButton": {
     "zh": "手柄 {0}",

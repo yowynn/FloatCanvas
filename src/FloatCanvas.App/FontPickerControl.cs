@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Globalization;
+using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
@@ -7,13 +8,14 @@ using System.Windows.Data;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
+using FloatCanvas.Rendering;
 using L = FloatCanvas.Localization.AppText;
 
 namespace FloatCanvas.App;
 
 internal sealed class FontPickerControl : OverlayComboBox
 {
-    internal sealed record FontChoice(string Name, string DisplayName, FontFamily Family, bool Installed);
+    internal sealed record FontChoice(string Name, string DisplayName, FontFamily Family, bool Installed, string? EmojiFontId = null);
     private enum PickerMode { Display, Search, Browse }
     private readonly record struct EditorState(string Text, int Start, int Length);
     private static readonly MouseButtonEventHandler candidateMouseUp = CandidateMouseUp;
@@ -29,6 +31,7 @@ internal sealed class FontPickerControl : OverlayComboBox
     private PickerMode mode;
     private int updating, inputVersion;
     private bool openingSearch, viewNeedsRefresh;
+    private int emojiFontRevision = -1;
     internal bool IsSelectionRefresh { get; private set; }
     internal event Action<string>? FontCommitted;
 
@@ -56,6 +59,7 @@ internal sealed class FontPickerControl : OverlayComboBox
             (query.Length == 0 || item.Name.Contains(query, StringComparison.CurrentCultureIgnoreCase) ||
              item.DisplayName.Contains(query, StringComparison.CurrentCultureIgnoreCase));
         ItemsSource = choices;
+        RefreshAppFonts();
         // ComboBox handles the first editor press while forwarding focus. Observe
         // that press too, so entry from an empty focus still starts editing.
         AddHandler(Mouse.PreviewMouseDownEvent, new MouseButtonEventHandler(PickerMouseDown), handledEventsToo: true);
@@ -79,12 +83,59 @@ internal sealed class FontPickerControl : OverlayComboBox
             ApplySearch(editor.Text);
             OpenSearch();
         };
-        Unloaded += (_, _) => RestoreDisplay(closePopup: true, refreshView: false, returnFocus: false);
+        Loaded += (_, _) => { EmojiFontSources.Changed += OnAppFontsChanged; RefreshAppFonts(); };
+        Unloaded += (_, _) =>
+        {
+            EmojiFontSources.Changed -= OnAppFontsChanged;
+            RestoreDisplay(closePopup: true, refreshView: false, returnFocus: false);
+        };
         IsVisibleChanged += (_, _) =>
         {
             if (!IsVisible) RestoreDisplay(closePopup: true, refreshView: false, returnFocus: false);
             else if (viewNeedsRefresh) RestoreDisplay(closePopup: false);
         };
+    }
+
+    private void OnAppFontsChanged() => Dispatcher.BeginInvoke(() =>
+    {
+        if (IsLoaded) RefreshAppFonts();
+    });
+
+    private void RefreshAppFonts()
+    {
+        int revision = EmojiFontSources.Revision;
+        if (emojiFontRevision == revision) return;
+        emojiFontRevision = revision;
+        var saved = CaptureEditor();
+        updating++;
+        try
+        {
+            foreach (var (id, name) in EmojiFontSources.AppFontFamilies)
+            {
+                int index = catalog.FindIndex(font => StringComparer.OrdinalIgnoreCase.Equals(font.Name, name));
+                var previous = index >= 0 ? catalog[index] : null;
+                if (previous is { Installed: true, EmojiFontId: null }) continue;
+                bool available = File.Exists(EmojiFontSources.PathFor(id));
+                if (available == (previous?.EmojiFontId is not null)) continue;
+                FontChoice? replacement = available ? new(name, name, PropertyPanelLayout.LabelFontFamily, true, id) :
+                    ReferenceEquals(previous, displayed) ? MissingChoice(name) : null;
+                if (index >= 0) catalog.RemoveAt(index);
+                if (replacement is not null)
+                {
+                    if (index < 0) index = catalog.FindIndex(font => StringComparer.CurrentCultureIgnoreCase.Compare(name, font.Name) < 0);
+                    catalog.Insert(index < 0 ? catalog.Count : index, replacement);
+                }
+                if (previous is not null && ReferenceEquals(previous, displayed)) displayed = replacement;
+                if (previous is not null && ReferenceEquals(previous, candidate)) candidate = replacement;
+                viewNeedsRefresh = true;
+            }
+            if (!viewNeedsRefresh) return;
+            SetQuery(query);
+            SelectedItem = mode == PickerMode.Search ? candidate : displayed;
+            if (mode == PickerMode.Search) RestoreEditor(saved);
+            else SetDisplayText();
+        }
+        finally { updating--; }
     }
 
     public override void OnApplyTemplate()
@@ -137,8 +188,7 @@ internal sealed class FontPickerControl : OverlayComboBox
             var item = catalog.FirstOrDefault(item => StringComparer.OrdinalIgnoreCase.Equals(item.Name, name));
             if (item is null)
             {
-                using var resolved = SkiaSharp.SKTypeface.FromFamilyName(name) ?? SkiaSharp.SKTypeface.FromFamilyName("Segoe UI");
-                item = new(name, L.Format("Audit.MissingFont", name, resolved.FamilyName), new FontFamily("Segoe UI"), false);
+                item = MissingChoice(name);
                 catalog.Insert(0, item); viewNeedsRefresh = true;
             }
             committed = name; displayed = candidate = item;
@@ -487,6 +537,12 @@ internal sealed class FontPickerControl : OverlayComboBox
     {
         string friendly = font.FamilyNames.TryGetValue(System.Windows.Markup.XmlLanguage.GetLanguage(CultureInfo.CurrentUICulture.IetfLanguageTag), out string? localized) ? localized : name;
         return new(name, friendly, font, true);
+    }
+
+    private static FontChoice MissingChoice(string name)
+    {
+        using var resolved = SkiaSharp.SKTypeface.FromFamilyName(name) ?? SkiaSharp.SKTypeface.FromFamilyName("Segoe UI");
+        return new(name, L.Format("Audit.MissingFont", name, resolved.FamilyName), new FontFamily("Segoe UI"), false);
     }
 
     private static ToolTip NameHint(string name, string friendly)

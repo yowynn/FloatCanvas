@@ -20,9 +20,9 @@
   "ToolDescription.Image": {"zh":"从文件、剪贴板或拖放置入图片与工程内容。","en":"Import images and project content from files, the clipboard, or drag and drop."},
   "ToolDescription.Eraser": {"zh":"拖动擦除接触到的整个元素。","en":"Drag to erase whole elements under the pointer."},
   "ToolDescription.Crop": {"zh":"选中一张可编辑图片，拖动设置其裁剪范围。","en":"Select one editable image, then drag its crop area."},
-  "ToolDescription.Blur": {"zh":"在实时画布上拖出动态模糊区域，随下层画面更新。","en":"Drag a live blur region that follows changes underneath."},
+  "ToolDescription.Blur": {"zh":"拖动设置模糊区域，效果随下层画面更新。","en":"Drag a live blur region that follows changes underneath."},
   "ToolDescription.Pixelate": {"zh":"拖动设置需要马赛克的区域。","en":"Drag to mark a pixelated region."},
-  "ToolDescription.CaptureRegion": {"zh":"圈选后原位插入静像。矩形／圆形默认自由比例，按住 Shift 临时约束为 1:1、拉直自由套索当前段、约束多边形八方向。多边形点回起点、Enter 或双击完成；Backspace 撤点，Esc 取消。","en":"Select a region to insert a snapshot. Rectangle and circle selections resize freely. Hold Shift to constrain them to 1:1, straighten the current freehand segment or snap polygon edges to eight directions. Finish a polygon at its start, with Enter or double-click; Backspace removes a vertex, Esc cancels."},
+  "ToolDescription.CaptureRegion": {"zh":"圈选后原位插入截图。矩形／圆形默认自由比例，按住 Shift 临时约束为 1:1、拉直自由套索当前段、约束多边形八方向。多边形点回起点、Enter 或双击完成；Backspace 撤点，Esc 取消。","en":"Select a region to insert a snapshot. Rectangle and circle selections resize freely. Hold Shift to constrain them to 1:1, straighten the current freehand segment or snap polygon edges to eight directions. Finish a polygon at its start, with Enter or double-click; Backspace removes a vertex, Esc cancels."},
   "ToolDescription.Emoji": {"zh":"选择表情，单击连续插入。","en":"Choose an emoji, then click to insert copies."},
   "ToolDescription.Stamp": {"zh":"选择已保存的印章并放置到画布。","en":"Choose a saved stamp and place it on the canvas."}
 }

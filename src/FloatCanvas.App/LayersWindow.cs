@@ -52,7 +52,11 @@ internal sealed partial class LayersWindow : Wpf.Window
     private string? editContextName;
     private bool editContextSource;
     private Action? completeContextAction, cancelContextAction;
-    private readonly Controls.Button locateSelection = new() { Width = 28, Height = 28, MinWidth = 0, MinHeight = 0, Padding = new(0), Margin = new(3, 0, 3, 0), Visibility = Wpf.Visibility.Collapsed };
+    private readonly Controls.Button locateSelection = new()
+    {
+        Width = AppWindowChrome.CaptionActionWidth(1), Height = AppWindowChrome.CaptionButtonSize, MinWidth = 0, MinHeight = 0,
+        Padding = new(0), Margin = AppWindowChrome.CaptionActionMargin, Visibility = Wpf.Visibility.Collapsed
+    };
 
     public LayersWindow(Func<EditorSession> getSession, Func<bool>? canMutate = null)
     {
@@ -119,7 +123,6 @@ internal sealed partial class LayersWindow : Wpf.Window
         var details = new Controls.DockPanel { Margin = new(0, 4, 0, 0), Height = 30 };
         Controls.DockPanel.SetDock(actions, Controls.Dock.Right); details.Children.Add(actions);
         details.Children.Add(groupStorage); header.Children.Add(details); header.Children.Add(scopeNotice); header.Children.Add(scopeNoticeActions);
-        groupCanvasChoice.Width = 62; groupCanvasChoice.Height = 28; groupCanvasChoice.Margin = new(3,0,3,0);
         var titleActions = new Controls.StackPanel { Orientation = Controls.Orientation.Horizontal };
         titleActions.Children.Add(locateSelection); titleActions.Children.Add(groupCanvasChoice);
         AppWindowChrome.SetHeaderActions(this, titleActions);
@@ -627,5 +630,5 @@ internal sealed partial class LayersWindow : Wpf.Window
     internal const string Eye = "M1,8 C5,2 11,2 15,8 C11,14 5,14 1,8 Z M8,5 A3,3 0 1 1 8,11 A3,3 0 1 1 8,5";
     internal const string EyeOff = "M1,8 C5,2 11,2 15,8 C11,14 5,14 1,8 M2,2 L14,14";
     internal const string Lock = "M4,7 V4 A4,4 0 0 1 12,4 V7 M3,7 H13 V15 H3 Z M8,10 V12";
-    internal const string Unlock = "M6,7 V4 A4,4 0 0 1 14,4 M3,7 H13 V15 H3 Z M8,10 V12";
+    internal const string Unlock = "M4,7 V4 A4,4 0 0 1 12,4 M3,7 H13 V15 H3 Z M8,10 V12";
 }

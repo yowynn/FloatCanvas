@@ -315,10 +315,6 @@
     "zh": "颜色：#AARRGGBB 或 #RRGGBB",
     "en": "Colors: #AARRGGBB or #RRGGBB"
   },
-  "Editor.ElementKind.Freehand": {
-    "zh": "自由曲线",
-    "en": "Freehand"
-  },
   "Editor.ElementKind.Highlighter": {
     "zh": "荧光笔",
     "en": "Highlighter"
@@ -327,10 +323,10 @@
     "zh": "直线",
     "en": "Line"
   },
-  "Editor.ElementKind.Arrow": {
-    "zh": "箭头",
-    "en": "Arrow"
-  },
+  "Editor.ElementKind.Arrow": { "zh": "单向箭头", "en": "Single arrow" },
+  "Layers.Arc": { "zh": "弧线", "en": "Arc" },
+  "Layers.CurvedArrow": { "zh": "弧形箭头", "en": "Curved arrow" },
+  "Layers.CurvedDoubleArrow": { "zh": "双向弧形箭头", "en": "Double curved arrow" },
   "Editor.ElementKind.DoubleArrow": {
     "zh": "双向箭头",
     "en": "Double-headed arrow"
@@ -447,6 +443,7 @@
     "zh": "请只选中一张图片后再裁剪或添加效果。",
     "en": "Select a single image before cropping or applying image effects."
   },
+  "Editor.History.DrawPenStroke": { "zh": "绘制笔迹", "en": "Draw pen stroke" },
   "Editor.History.Draw": {
     "zh": "绘制{0}",
     "en": "Draw {0}"

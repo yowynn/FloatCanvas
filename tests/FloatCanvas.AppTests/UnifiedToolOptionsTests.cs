@@ -28,8 +28,11 @@ internal static class UnifiedToolOptionsTests
             var window = new Window { Content = panel, Width = 699, Height = 520, MinWidth = 640, MinHeight = 420,
                 ShowActivated = false, ShowInTaskbar = false, Left = -12000, Top = -12000 };
             AppWindowChrome.Apply(window);
+            var pin = ActionIconButton.Create(PanelActionIcon.Pin, L.Get("ToolbarV2.PinOptions"), () => { });
+            ActionIconButton.UpdatePin(pin, false);
+            AppWindowChrome.SetHeaderPin(window, pin);
             panel.HeaderChanged += () =>
-            { var header = panel.Header; window.Title = header.Title; AppWindowChrome.SetHeaderActions(window, header.Actions ?? new ContentControl()); AppWindowChrome.SetHeaderDetail(window, header.Target, true); AppWindowChrome.SetHelp(window, header.HelpTitle, header.HelpText); };
+            { var header = panel.Header; window.Title = header.Title; AppWindowChrome.SetHeaderActions(window, header.Actions); AppWindowChrome.SetHeaderDetail(window, header.Target); AppWindowChrome.SetHelp(window, header.HelpTitle, header.HelpText); };
             try
             {
                 canvas.TargetLabel = L.Get("RootCanvas.Main");

@@ -22,7 +22,23 @@ internal static class ArrowHeadRenderingTests
             check(degrees + " degree thick arrow connects shaft and filled head", InkNear(result, joint) && ElementGeometry.HitTest(thick, joint, 0));
         }
         var shortArrow = new CanvasElement { Kind = ElementKind.DoubleArrow, Points = [new(80, 80), new(85, 80)], Style = new() { StrokeWidth = 20, ArrowHeadSize = 30 } };
-        check("overlapping arrow heads do not create a reversed shaft outside their endpoints", ElementGeometry.LineShaftPoints(shortArrow).Count == 0);
+        check("a chord shorter than the stroke width does not reverse the shaft outside its endpoints", ElementGeometry.LineShaftPoints(shortArrow).Count == 0);
+        var shortLine = new CanvasElement
+        {
+            Kind = ElementKind.DoubleArrow, Points = [new(16, 18), new(40, 18)],
+            Style = new() { PrimaryColor = 0x80E03E3E, StrokeWidth = 4 }
+        };
+        using (var shortInk = SKBitmap.Decode(renderer.ExportPng(
+            new() { Viewport = new(0, 0, 56, 36), Elements = [shortLine] }, assets, true)))
+        {
+            check("a short double arrow draws a narrower shaft between its two connected heads",
+                shortInk.GetPixel(27, 18).Alpha == 128 && shortInk.GetPixel(27, 15).Alpha == 0 &&
+                shortInk.GetPixel(22, 15).Alpha > 0 && shortInk.GetPixel(33, 15).Alpha > 0 &&
+                ElementGeometry.HitTest(shortLine, new(27.5, 18.5), 0));
+            check("the shortened arrow keeps single translucent coverage and empty exterior pixels",
+                shortInk.Pixels.All(pixel => pixel.Alpha <= 128) &&
+                shortInk.GetPixel(14, 18).Alpha == 0 && shortInk.GetPixel(42, 18).Alpha == 0);
+        }
         var diamonds = new CanvasElement
         {
             Kind = ElementKind.Line, Points = [new(24, 40), new(168, 40)],

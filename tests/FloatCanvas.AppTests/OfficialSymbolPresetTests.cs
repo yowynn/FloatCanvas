@@ -18,12 +18,12 @@ internal static class OfficialSymbolPresetTests
         current.NormalizeAppearance();
         string original = JsonSerializer.Serialize(current);
         var official = library.OfficialFor(EditorTool.Symbol);
-        check("official symbol recipes focus on four reusable styles with a shared standard shape", official.Count == 4 && official.All(p => p.Parameters.Symbol == SymbolKind.Triangle));
         foreach (var preset in official)
         {
             var applied = library.Apply(preset.Id);
-            check(preset.Id + " applies a 72 px long edge with the triangle's natural proportions",
-                preset.Parameters.SymbolSize == 72 && applied.DefaultWidth == 72 && Math.Abs(applied.DefaultHeight - 36 * Math.Sqrt(3)) < 1e-8);
+            var size = SymbolGeometry.Shape(preset.Parameters.Symbol).SizeAtLongEdge(preset.Parameters.SymbolSize);
+            check(preset.Id + " applies its click size at the shape's natural proportions",
+                Math.Abs(applied.DefaultWidth - size.X) < 1e-8 && Math.Abs(applied.DefaultHeight - size.Y) < 1e-8);
             check(preset.Id + " restores complete symbol geometry and fixed style",
                 applied.Tool == EditorTool.Symbol && applied.Symbol == preset.Parameters.Symbol && applied.ConstrainAspect &&
                 applied.CornerRadius == preset.Parameters.CornerRadius && applied.EffectStrength == preset.Parameters.EffectStrength &&

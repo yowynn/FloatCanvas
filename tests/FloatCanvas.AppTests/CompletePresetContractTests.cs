@@ -68,8 +68,10 @@ internal static class CompletePresetContractTests
         gallery.Apply("official.line"); gallery.PrepareForShow(); controller.Style.Stroke = 0xFF252525; controller.Style.StrokeWidth = 17; gallery.PrepareForShow();
         foreach (var preset in library.OfficialFor(EditorTool.Line).Skip(1))
         {
+            controller.Style.Stroke = 0xFF252525; controller.Style.StrokeWidth = 17;
             gallery.Apply(preset.Id); gallery.PrepareForShow();
-            check(preset.Id + " restores factory color and width on first click after editing another line preset", controller.Style.Stroke == ColorLibrary.ForegroundRed && controller.Style.StrokeWidth == 4);
+            check(preset.Id + " restores its factory color and width after editing another line preset",
+                controller.Style.Stroke == preset.Parameters.Style.Stroke && controller.Style.StrokeWidth == preset.Parameters.Style.StrokeWidth);
         }
         foreach (var preset in library.OfficialFor(EditorTool.Line))
         {
@@ -77,11 +79,20 @@ internal static class CompletePresetContractTests
             state.OfficialBaselines[preset.Id] = legacy;
         }
         state.PreviewSources[EditorTool.Line] = Custom(); state.PreviewSources[EditorTool.Line].Tool = EditorTool.Line;
-        state.Tools[EditorTool.Line] = controller.Parameters; state.Save();
+        var dotted = library.Apply("official.line");
+        dotted.Style.StrokePattern = StrokePattern.Dotted;
+        state.Tools[EditorTool.Line] = dotted;
+        state.Selections[EditorTool.Line] = "official.dotted-line";
+        state.Save();
         string bytes = File.ReadAllText(statePath);
         state = new ToolStateStore(statePath);
         controller = new EditorController(new EditorSession()) { Tool = EditorTool.Line };
+        controller.ApplyParameters(state.Tools[EditorTool.Line]);
         gallery = new ToolPresetGallery(controller, library, state);
+        gallery.PrepareForShow();
+        check("legacy dotted selections find the reference tile and retain their saved working line",
+            gallery.SelectedId == "official.dashed-line" && controller.Style.StrokePattern == StrokePattern.Dotted &&
+            controller.Style.Stroke == BuiltInColors.Red && controller.Style.StrokeWidth == 4);
         foreach (var preset in library.OfficialFor(EditorTool.Line))
         {
             gallery.Apply(preset.Id); gallery.PrepareForShow();
@@ -89,7 +100,8 @@ internal static class CompletePresetContractTests
             check(preset.Id + " ignores inherited official cache values after reconstruction", Snapshot(controller.Parameters) == Snapshot(expected.Parameters));
         }
         check("opening and applying official presets does not rewrite the legacy cache file", File.ReadAllText(statePath) == bytes);
-        check("official selections still restore through the tool-state store", gallery.SelectedId == "official.dotted-line");
+        check("the reference preset is explicitly selectable after restoring a dotted working line", gallery.SelectedId == "official.dashed-line" &&
+            controller.Style.StrokePattern == StrokePattern.Dashed && controller.Style.StrokeWidth == 2);
     }
 
     private static void LegacyDefaults(string folder, Action<string, bool> check)

@@ -57,6 +57,66 @@ internal static class InspectorLayerPanelTests
         }
         finally { L.Initialize(preference); }
     }
+
+    internal static void RunHeaderActions(Action<string, bool> check)
+    {
+        _ = Wpf.Application.Current ?? new Wpf.Application { ShutdownMode = Wpf.ShutdownMode.OnExplicitShutdown };
+        AppTheme.Apply("light");
+        foreach (string language in new[] { "zh-CN", "en" })
+        {
+            L.Initialize(language);
+            var session = new EditorSession();
+            var element = new CanvasElement { Kind = ElementKind.Rectangle, Width = 80, Height = 60 };
+            session.Add(element);
+            var inspector = new InspectorWindow(() => session);
+            CheckHeaderActions(inspector, session, element.Id, language, check);
+            inspector.Close();
+        }
+    }
+
+    private static void CheckHeaderActions(InspectorWindow inspector, EditorSession session, Guid first, string language, Action<string, bool> check)
+    {
+        var second = new CanvasElement { Kind = ElementKind.Rectangle, Width = 20, Height = 20 };
+        session.Add(second);
+        session.SetNodeVisible(second.Id, false);
+        session.SetNodeLocked(second.Id, true);
+        session.SetSelection([first, second.Id]);
+        inspector.PrepareForShow();
+        var actions = (Controls.StackPanel)inspector.Resources["CanvasWindowActions"];
+        var visibility = (Controls.Button)actions.Children[0];
+        var locking = (Controls.Button)actions.Children[1];
+        var more = (Controls.Button)actions.Children[2];
+        var menu = more.ContextMenu.Items.OfType<Controls.MenuItem>().ToArray();
+        check(language + " mixed header actions name their next action and expose explicit alternatives",
+            Wpf.Automation.AutomationProperties.GetName(visibility) == L.Get("Layers.ShowSelected") &&
+            Wpf.Automation.AutomationProperties.GetName(locking) == L.Get("Layers.UnlockSelected") &&
+            new[] { "Layers.ShowSelected", "Layers.HideSelected", "Layers.LockSelected", "Layers.UnlockSelected", "Layers.Group", "Layers.Ungroup",
+                "Layers.Rename", "Inspector.Duplicate", "Inspector.LocateLayers" }.All(key => menu.Any(item => Equals(item.Header, L.Get(key)))));
+        int undo = session.UndoCount;
+        visibility.RaiseEvent(new Wpf.RoutedEventArgs(Controls.Button.ClickEvent));
+        locking.RaiseEvent(new Wpf.RoutedEventArgs(Controls.Button.ClickEvent));
+        check(language + " mixed header actions show and unlock the selection with one undo each",
+            session.Document.Elements.All(element => element.Visible && !element.Locked) && session.Selection.SetEquals([first, second.Id]) &&
+            session.UndoCount == undo + 2);
+        inspector.PrepareForShow();
+        visibility.RaiseEvent(new Wpf.RoutedEventArgs(Controls.Button.ClickEvent));
+        locking.RaiseEvent(new Wpf.RoutedEventArgs(Controls.Button.ClickEvent));
+        check(language + " uniform header actions hide and lock without losing the selection",
+            session.Document.Elements.All(element => !element.Visible && element.Locked) && session.Selection.SetEquals([first, second.Id]));
+        session.Undo(); session.Undo();
+        Guid group = session.GroupSelection()!.Value;
+        session.SetNodeLocked(group, true);
+        session.SetSelection([first]);
+        inspector.PrepareForShow();
+        check(language + " an inherited lock disables the action and identifies its group",
+            !locking.IsEnabled && locking.ToolTip?.ToString()?.Contains(SceneGraph.Read(session.Document).FindGroup(group)!.Name) == true);
+        session.SetSelection([group]);
+        inspector.PrepareForShow();
+        locking.RaiseEvent(new Wpf.RoutedEventArgs(Controls.Button.ClickEvent));
+        check(language + " selecting a group changes its own flag while preserving its children and selection",
+            !SceneGraph.Read(session.Document).FindGroup(group)!.Locked && session.Document.Elements.All(element => !element.Locked && element.Visible) &&
+            session.Selection.SetEquals([group]));
+    }
     private static object Field(object target, string name) => target.GetType().GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(target)!;
     private static IEnumerable<Wpf.DependencyObject> Descendants(Wpf.DependencyObject parent)
     {

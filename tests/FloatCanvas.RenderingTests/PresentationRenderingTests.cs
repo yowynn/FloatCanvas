@@ -141,6 +141,25 @@ internal static class PresentationRenderingTests
         using var physical = Render(renderer, scene); check("all-physical mode explicitly renders a semantic Shift-letter chord", physical.Pixels.Any(pixel => pixel.Alpha > 0));
         renderer.PresentationFrame = new(2, 5, TimeSpan.FromSeconds(2), pressedKeys: caps, recentChords: [new(caps, TimeSpan.FromSeconds(2), true)], keyboardSuppressed: true);
         using var suppressed = Render(renderer, scene); check("keyboard suppression renders no held or recent key data", suppressed.Pixels.All(pixel => pixel.Alpha == 0));
+        var now = TimeSpan.FromSeconds(2);
+        var typing = new PresentationFrame(2, 5, now, recentChords: [new(caps, now)]);
+        var vacant = new PresentationFrame(2, 5, now);
+        var filtered = PresentationFrame.WithKeyboardScopes(vacant, vacant, vacant);
+        foreach (var style in new[] { PresentationDisplayStyle.Log, PresentationDisplayStyle.Keycaps })
+        {
+            region.Presentation.DisplayStyle = style;
+            renderer.PresentationFrame = PresentationFrame.WithKeyboardScopes(typing, typing, typing, filtered);
+            region.Presentation.HideWhileTyping = false;
+            using var visible = Render(renderer, scene);
+            region.Presentation.HideWhileTyping = true;
+            using var hidden = Render(renderer, scene);
+            check(style + " draws ordinary input only for the unfiltered layer", !InkBounds(visible).IsEmpty && InkBounds(hidden).IsEmpty);
+            region.Presentation.HideWhileTyping = false;
+            renderer.PresentationFrame = new(2, 6, now, recentChords: [new(caps, now)], keyboardSuppressed: true, showPreviousChords: true);
+            using var pending = Render(renderer, scene);
+            check(style + " retains accepted log pixels during a focus transition", visible.Pixels.SequenceEqual(pending.Pixels));
+        }
+        region.Presentation.DisplayStyle = PresentationDisplayStyle.Log;
         region.Presentation.Modules |= PresentationModules.Cursor;
         renderer.PresentationFrame = new(2, 6, TimeSpan.FromSeconds(2), pressedKeys: caps, cursorScreen: new(100, 100), keyboardSuppressed: true);
         using var pointer = Render(renderer, scene); check("keyboard suppression cannot revive legacy scene-bound pointer ink", pointer.Pixels.All(pixel => pixel.Alpha == 0));

@@ -43,12 +43,11 @@ internal sealed partial class DesktopSession
         _canvasSamplingStage = stage; _canvasGridDraft = new();
         _canvasReferenceLines.Clear(); _canvasSampleStart = _canvasSampleEnd = null;
         _canvasSampleDragging = false; _canvasLineHandle = -1; _canvasGridCalibrationDialogPending = false;
-        if (_canvasPlacementSession is null)
+        if (!TrySuspendCanvasPlacementWindows(_canvasGridCalibrationTarget, stage == CanvasSamplingStage.Lines ? "FourLines" : "GridCalibration"))
         {
-            _canvasPlacementSession = Active; _canvasPlacementEditingVersion = _host.EditingSessionVersion;
-            _canvasPlacementTarget = _canvasGridCalibrationTarget;
-            _canvasPlacementWindows = _app.Windows.Cast<Window>().Where(w => w.IsVisible && !WindowRevealGate.IsConcealed(w) && !ReferenceEquals(w, _toolbar)).ToArray();
-            _windowCoordinator?.HideTemporarily(_canvasPlacementWindows);
+            ClearCanvasGridCalibration();
+            SynchronizeCanvasTool();
+            return;
         }
         SetCanvasSampleHint(); _canvasDraftRevision++; RequestRender();
     }
@@ -195,7 +194,10 @@ internal sealed partial class DesktopSession
         var target = _canvasGridCalibrationTarget;
         if (target is null) return;
         _canvasGridCalibrationDialogPending = true;
-        _app.Dispatcher.BeginInvoke(DispatcherPriority.Input, new Action(() =>
+        // Opening the initial sample dialog is input feedback. Let the pointer
+        // handler finish, then open it ahead of any queued canvas redraw.
+        var priority = _canvasSamplingStage == CanvasSamplingStage.Rectangle ? DispatcherPriority.Normal : DispatcherPriority.Input;
+        _app.Dispatcher.BeginInvoke(priority, new Action(() =>
         {
             if (!ReferenceEquals(target, _canvasGridCalibrationTarget)) return;
             _canvasGridCalibrationDialogPending = false;

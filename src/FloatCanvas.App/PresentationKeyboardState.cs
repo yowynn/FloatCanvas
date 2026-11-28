@@ -11,15 +11,20 @@ internal sealed class PresentationKeyboardState
     internal enum ChangeKind { Pressed, Released, Cancelled, Reset }
     internal readonly record struct Change(ChangeKind Kind, Identity Key, PresentationKeyCap Cap);
     private readonly Dictionary<Identity, PresentationKeyCap> held = [];
+    private readonly Dictionary<Identity, HashSet<long>> rawOwners = [];
+    private readonly HashSet<Identity> sharedKeys = [];
     internal IReadOnlyDictionary<Identity, PresentationKeyCap> Held => held;
     internal bool HasHeldKeys => held.Count != 0;
 
     internal void Clear()
-    { held.Clear(); }
+    { held.Clear(); rawOwners.Clear(); sharedKeys.Clear(); }
 
-    internal void ReleaseAll(Action<Change> changed)
+    internal void ReleaseAll(Action<Change> changed, bool keepFocusNavigation = false)
     {
-        foreach (var key in held.Keys.ToArray()) Release(key, changed, cancelled: true);
+        foreach (var (key, cap) in held.ToArray())
+            if (!keepFocusNavigation || cap.VirtualKey is not (0x09 or 0x1B)) Release(key, changed, cancelled: true);
+        foreach (var key in rawOwners.Keys.Where(key => !held.ContainsKey(key)).ToArray())
+        { rawOwners.Remove(key); sharedKeys.Remove(key); }
     }
     internal void RemoveDevice(long device, PresentationDeviceKind kind, Action<Change> changed)
     {
@@ -27,7 +32,9 @@ internal sealed class PresentationKeyboardState
         // when Windows positively identifies a removed keyboard. Unknown can be an
         // uncached mouse removal and must not manufacture a keyboard release.
         bool anonymous = kind == PresentationDeviceKind.Keyboard;
-        foreach (var key in held.Keys.Where(key => key.Device == device || anonymous && key.Device == 0).ToArray())
+        foreach (var key in rawOwners.Keys.ToArray())
+            RemoveRawOwner(key, device, changed, cancelled: true);
+        foreach (var key in held.Keys.Where(key => key.Device == device || anonymous && key.Device == 0 && !rawOwners.ContainsKey(key)).ToArray())
             Release(key, changed, cancelled: true);
     }
     internal void Apply(PresentationObservedInput input, bool allPhysicalKeys, Action<Change> changed)
@@ -35,9 +42,23 @@ internal sealed class PresentationKeyboardState
         int vk = input.VirtualKey;
         if (vk is <= 0 or >= 255) return;
         var key = new Identity(input.Device, input.ScanCode, input.ScanCode is 0 or 0x45 ? vk : 0, input.KeyFlags);
+        if (input.Kind is PresentationObservedKind.RawKeyDown or PresentationObservedKind.RawKeyUp)
+        {
+            if (input.Device == 0) return;
+            var hookKey = key with { Device = 0, Flags = input.KeyFlags & 2 };
+            if (input.Kind == PresentationObservedKind.RawKeyUp) RemoveRawOwner(hookKey, input.Device, changed);
+            else
+            {
+                if (!rawOwners.TryGetValue(hookKey, out var owners)) rawOwners[hookKey] = owners = [];
+                owners.Add(input.Device);
+                if (owners.Count > 1) sharedKeys.Add(hookKey);
+            }
+            return; // Device attribution alone never creates a displayed keystroke.
+        }
         bool up = input.Kind == PresentationObservedKind.KeyUp;
         if (up)
         {
+            if (sharedKeys.Contains(key)) return;
             Release(key, changed);
             return;
         }
@@ -47,6 +68,12 @@ internal sealed class PresentationKeyboardState
         string label = input.KeyLabel is { Length: > 0 and <= 64 } text && !text.Any(char.IsControl) ? text : "Key " + vk;
         var cap = new PresentationKeyCap(vk, label, modifier, input.ScanCode, (input.KeyFlags & 2) != 0);
         Add(key, cap, changed);
+    }
+    private void RemoveRawOwner(Identity key, long device, Action<Change> changed, bool cancelled = false)
+    {
+        if (!rawOwners.TryGetValue(key, out var owners) || !owners.Remove(device) || owners.Count != 0) return;
+        rawOwners.Remove(key);
+        if (sharedKeys.Remove(key)) Release(key, changed, cancelled);
     }
     private void Add(Identity key, PresentationKeyCap cap, Action<Change> changed)
     {

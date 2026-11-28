@@ -5,6 +5,7 @@ internal static class PresentationEditingInputRouteTests
 {
     internal static void Run(Action<string, bool> check)
     {
+        foreach (bool editing in new[] { false, true }) SharedKeyboards(editing, check);
         using var h = new PresentationHookTestHarness(false);
         var b = h.Broker; long token = b.InputEpoch;
         PresentationObservedInput Click() => new(PresentationObservedKind.ButtonDown, h.Now, X: 70, Y: 80, HasPosition: true);
@@ -34,5 +35,26 @@ internal static class PresentationEditingInputRouteTests
         b.SetArmed(false); b.SetArmed(true);
         b.ObserveHookInput(new(token, [new(PresentationObservedKind.KeyDown, h.Now, VirtualKey: 0x5B, KeyLabel: "Win")], null, false));
         check("a retired subscription cannot replay delayed hook packets", b.InputEpoch != token && b.Frame.PressedKeys.Count == 0);
+    }
+    private static void SharedKeyboards(bool editing, Action<string, bool> check)
+    {
+        using var h = new PresentationHookTestHarness(editing);
+        void Raw(long device, bool released)
+        {
+            h.Input.Queue([new(released ? PresentationObservedKind.RawKeyUp : PresentationObservedKind.RawKeyDown,
+                h.Now, Device: device, ScanCode: 30, VirtualKey: 0x41, DeviceKind: PresentationDeviceKind.Keyboard,
+                InputOwner: editing ? PresentationInputOwner.FloatCanvas : PresentationInputOwner.OtherApplication)]);
+            h.Drain();
+        }
+        var scope = editing ? PresentationKeyboardScope.FloatCanvasOnly : PresentationKeyboardScope.OutsideFloatCanvas;
+        Raw(17, false);
+        check($"device attribution alone creates no displayed key in editing={editing}", h.Broker.Frame.PressedKeys.Count == 0);
+        h.Send(0x41, 30, 0); Raw(18, false); h.Send(0x41, 30, 0);
+        Raw(17, true); h.Send(0x41, 30, 0x80, true);
+        check($"two keyboards survive the first release in editing={editing}",
+            h.Broker.Frame.PressedKeys.Count == 1 && h.Broker.Frame.ForKeyboardScope(scope).PressedKeys.Count == 1);
+        h.Send(0x41, 30, 0x80, true); Raw(18, true);
+        check($"the last device releases global and scoped keycaps in editing={editing}",
+            h.Broker.Frame.PressedKeys.Count == 0 && h.Broker.Frame.ForKeyboardScope(scope).PressedKeys.Count == 0);
     }
 }
