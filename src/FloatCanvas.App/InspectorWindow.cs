@@ -116,15 +116,18 @@ internal sealed partial class InspectorWindow : Wpf.Window
         selectionLabel.FontSize = 12;
         selectionLabel.Margin = new(0, 2, 0, 8);
         body.Children.Add(selectionLabel);
-        nodeTransforms = new(getSession, this.canMutate); nodeTransforms.EditPrefabRequested += id => PrefabEditRequested?.Invoke(id); body.Children.Add(nodeTransforms);
+        nodeTransforms = new(getSession, this.canMutate, CompletePendingEdit); nodeTransforms.EditPrefabRequested += id => PrefabEditRequested?.Invoke(id); body.Children.Add(nodeTransforms);
         body.Children.Add(propertyPanel);
         geometrySection = SectionHeading("Inspector.GeometrySection", L.Get("Inspector.GeometryHint"));
         propertyPanel.Children.Add(geometrySection);
         propertyPanel.Children.Add(FieldPair("X", "X", "Y", "Y"));
         propertyPanel.Children.Add(FieldPair("W", L.Get("Inspector.Width"), "H", L.Get("Inspector.Height")));
         propertyPanel.Children.Add(FieldPair("Angle", L.Get("Inspector.Angle"), null, null));
+        var flipRow = NodeTransformPanel.CreateFlipRow(getSession, this.canMutate, CompletePendingEdit, message => SetStatus(message, true));
+        fieldContainers.Add("Flip", flipRow); propertyPanel.Children.Add(flipRow);
         fieldContainers.Add("ConstrainAspect",keepAspect);
         keepAspect.Click += (_,_) => ChangeField("ConstrainAspect");
+        var geometryRows = propertyPanel.Children.Cast<Wpf.UIElement>().ToArray();
         propertyPanel.Children.Add(SectionHeading("Inspector.AppearanceSection"));
         AddPicker("LinePathMode", L.Get("Color.Style"), linePathMode, [L.Get("Line.Straight"), L.Get("Line.Arc")]);
         InitializeWindowSourceFitControl();
@@ -261,7 +264,6 @@ internal sealed partial class InspectorWindow : Wpf.Window
         text.AcceptsReturn = true; text.TextWrapping = Wpf.TextWrapping.Wrap;
         text.Height = 76; text.VerticalScrollBarVisibility = Controls.ScrollBarVisibility.Auto;
         text.VerticalContentAlignment=Wpf.VerticalAlignment.Top; text.HorizontalContentAlignment=Wpf.HorizontalAlignment.Left;
-        var geometryRows=propertyPanel.Children.Cast<Wpf.UIElement>().Take(4).ToArray();
         var textRows=propertyPanel.Children.Cast<Wpf.UIElement>().SkipWhile(row=>!ReferenceEquals(row,textSection)).ToArray();
         foreach(var row in geometryRows.Concat(textRows))propertyPanel.Children.Remove(row);
         foreach(var row in geometryRows)propertyPanel.Children.Add(row);
@@ -423,6 +425,7 @@ internal sealed partial class InspectorWindow : Wpf.Window
         if (IsVisible) ObserveSession(session);
         nodeTransforms.Refresh();
         RefreshLayerActions(session);
+        fieldContainers["Flip"].IsEnabled = canMutate() && session.CanFlipSelection;
         var groupIds = session.Document.Groups.Select(group => group.Id).Concat(session.Document.Instances.Select(instance => instance.Id)).ToHashSet();
         if (session.Selection.Any(groupIds.Contains))
         {
@@ -1332,7 +1335,7 @@ internal sealed partial class InspectorWindow : Wpf.Window
         if (selected.All(e => e.Kind == ElementKind.Number)) fieldContainers["LinkColors"].Visibility = Wpf.Visibility.Collapsed;
         RefreshPresentationSettings(selected);
         if (nodeTransforms.IsApplicable)
-            foreach (var key in new[] { "X", "Y", "W", "H", "Angle", "ConstrainAspect", "Opacity" }) fieldContainers[key].Visibility = Wpf.Visibility.Collapsed;
+            foreach (var key in new[] { "X", "Y", "W", "H", "Angle", "Flip", "ConstrainAspect", "Opacity" }) fieldContainers[key].Visibility = Wpf.Visibility.Collapsed;
         linkedColorsGroup.Visibility = new[] { "Stroke", "Fill", "LinkColors", "StyleVariant", "StrokeWidth", "StrokePattern" }.Any(key => fieldContainers[key].Visibility == Wpf.Visibility.Visible) ? Wpf.Visibility.Visible : Wpf.Visibility.Collapsed;
         object paletteContext = selected.Length > 0 && selected.All(e => e.Kind == selected[0].Kind) ? selected[0].Kind : "mixed";
         colorFields["Stroke"].SetPaletteContext(paletteContext); colorFields["Fill"].SetPaletteContext(paletteContext);

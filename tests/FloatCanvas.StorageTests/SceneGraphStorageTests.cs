@@ -20,6 +20,16 @@ internal static class SceneGraphStorageTests
         check(reopened.Document.Groups.Any(group => group.Name == "empty" && group.ChildOrder is { Count: 0 }) &&
             reopened.Document.ReferencedAssets.SequenceEqual([resource]) && reopened.Assets.Get(resource).Data.Span.SequenceEqual(new byte[] { 1, 2, 3, 4 }),
             "empty groups remain positioned while nested resources retain their original encoded bytes");
+        var flipSession = new EditorSession(source.Clone());
+        var outer = flipSession.Document.Groups.Single(group => group.Name == "outer");
+        flipSession.SetSelection([outer.Id]);
+        flipSession.FlipSelection(false);
+        var flippedPath = Path.Combine(root, "flipped.floatcanvas");
+        await store.SaveAsync(flippedPath, flipSession.Document, assets);
+        var flipped = await store.LoadAsync(flippedPath);
+        check(outer.Transform.M22 < 0 && JsonSerializer.Serialize(flipped.Document) == JsonSerializer.Serialize(flipSession.Document),
+            "a reflected group reopens with its transformed placement and original image crop and effects");
+
         var frozen = SceneEvaluation.Build(source);
         var currentBytes = await File.ReadAllBytesAsync(path);
         foreach (var runtime in new[] { frozen.RenderDocument, frozen.RenderDocument.Clone(), frozen.RenderDocument.CloneElements(frozen.RenderDocument.Elements.Select(element => element.Id)) })

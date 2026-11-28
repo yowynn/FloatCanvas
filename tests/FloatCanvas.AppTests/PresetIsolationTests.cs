@@ -96,10 +96,10 @@ internal static class PresetIsolationTests
         controller.Style.Stroke = 0xBE456789; controller.Style.Fill = 0x77123456; controller.Style.StrokeWidth = 11;
         controller.Style.StrokePattern = StrokePattern.Dotted;
         gallery.Apply("official.rounded-rectangle"); gallery.PrepareForShow();
-        check("explicit first use of another official preset restores its fixed colors and width", controller.Style.Stroke == DefaultStroke && controller.Style.Fill == 0 && controller.Style.StrokeWidth == 4 && controller.CornerRadius == 12);
+        check("explicit first use of another official preset restores its fixed colors and width", controller.Style.Stroke == BuiltInColors.Blue && controller.Style.Fill == 0 && controller.Style.StrokeWidth == 4 && controller.CornerRadius == 12);
         controller.Style.Stroke = 0xFF000000; controller.Style.StrokeWidth = 21; gallery.PrepareForShow();
         gallery.Apply("official.rounded-rectangle"); gallery.PrepareForShow();
-        check("clicking an explicitly applied official preset restores the same factory parameters", controller.Style.Stroke == DefaultStroke && controller.Style.StrokeWidth == 4 && controller.CornerRadius == 12);
+        check("clicking an explicitly applied official preset restores the same factory parameters", controller.Style.Stroke == BuiltInColors.Blue && controller.Style.StrokeWidth == 4 && controller.CornerRadius == 12);
     }
 
     private static void HeadingLayout(ToolPresetLibrary library, ColorLibrary colors, string theme, double scale, Action<string, bool> check)

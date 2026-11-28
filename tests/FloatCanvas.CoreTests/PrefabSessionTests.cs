@@ -67,6 +67,14 @@ internal static class PrefabSessionTests
         check(Json(session.Document.Definitions) == originalSource, "moving an instance keeps all shared source geometry unchanged");
         check(SameBounds(detachedBefore, Bounds(SceneEvaluation.Build(session.Document).OccurrencesOfHostNode(creation.InstanceId))), "moving one instance does not move another occurrence");
 
+        var otherPlacement = session.Document.Instances.Single(instance => instance.Id == creation.InstanceId).Transform;
+        var originalPlacement = session.Document.Instances.Single(instance => instance.Id == second).Transform;
+        session.FlipSelection(true);
+        var mirroredPlacement = session.Document.Instances.Single(instance => instance.Id == second).Transform;
+        check(mirroredPlacement.M11 == -originalPlacement.M11 && Json(session.Document.Definitions) == originalSource &&
+            session.Document.Instances.Single(instance => instance.Id == creation.InstanceId).Transform == otherPlacement,
+            "flipping an instance mirrors only its occurrence and preserves the shared definition");
+
         // Definition IDs live in a table; graph node IDs are deliberately scoped to each definition.
         var childLeaf = Box("child", 0); childLeaf.Locked = true; var child = new PrefabDefinition { Name = "child", Graph = new() { Elements = [childLeaf] } };
         var nested = new PrefabInstance { DefinitionId = child.Id, Transform = Affine2D.Translation(30, 0) };

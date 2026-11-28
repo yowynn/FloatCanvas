@@ -17,6 +17,7 @@ internal sealed class NodeTransformPanel : StackPanel
     private readonly SegmentedChoice placement = new();
     private readonly FrameworkElement placementRow;
     private readonly FrameworkElement heightRow;
+    private readonly FrameworkElement flipRow;
     private readonly AspectRatioButton aspect = new() { IsChecked = true };
     private readonly Button enter = new() { Height = PropertyPanelLayout.ControlHeight, Margin = PropertyPanelLayout.RowMargin };
     private readonly TextBlock status = new() { TextWrapping = TextWrapping.Wrap, FontSize = 11 };
@@ -32,7 +33,7 @@ internal sealed class NodeTransformPanel : StackPanel
         session.TransactionId == transaction && session.Selection.SetEquals(selection);
     internal bool IsApplicable => getSession().Selection.Count > 1 || getSession().Selection.Any(id => getSession().Document.Groups.Any(group => group.Id == id) || getSession().Document.Instances.Any(instance => instance.Id == id));
 
-    internal NodeTransformPanel(Func<EditorSession> getSession, Func<bool> canMutate)
+    internal NodeTransformPanel(Func<EditorSession> getSession, Func<bool> canMutate, Action? completeInspectorEdit = null)
     {
         this.getSession = getSession; this.canMutate = canMutate;
         placement.Add(L.Get("Billboard.GroupSurface"), false, SegmentedChoicePreviews.Icon("surface"));
@@ -74,6 +75,8 @@ internal sealed class NodeTransformPanel : StackPanel
                 if (e.Key == Key.Escape && IsEditing) { CancelEditing(); Refresh(); e.Handled = true; }
             };
         }
+        flipRow = CreateFlipRow(getSession, canMutate, completeInspectorEdit ?? CompletePendingEdit, message => status.Text = message);
+        Children.Insert(2, flipRow); // After rotation and before opacity.
         Children.Insert(1, PropertyPanelLayout.Row(new PropertyLabel(L.Get("Property.Position")), PropertyPanelLayout.Pair(fields["X"], fields["Y"])));
         Children.Insert(2, PropertyPanelLayout.Row(new PropertyLabel(L.Get("Property.Size")), PropertyPanelLayout.Pair(fields["W"], fields["H"], aspect)));
         heightRow = PropertyPanelLayout.Row(new PropertyLabel(L.Get("Billboard.Height")), fields["CardHeight"]);
@@ -116,6 +119,7 @@ internal sealed class NodeTransformPanel : StackPanel
             var opacity = graph.NormalizeSelection(session.Selection).Select(graph.NodeOpacity).Distinct().ToArray();
             fields["Opacity"].SetModelValue(opacity.FirstOrDefault(1) * 100);
             if (opacity.Length > 1) fields["Opacity"].ShowPlaceholder("");
+            flipRow.IsEnabled = editable && session.CanFlipSelection;
             foreach (var field in fields.Values) field.IsEnabled = editable;
             fields["W"].IsEnabled = fields["H"].IsEnabled = editable && current.Width > 0 && current.Height > 0;
             enter.Visibility = session.Selection.Count == 1 && (graph.FindGroup(session.Selection.First()) is not null || graph.FindInstance(session.Selection.First()) is not null) ? Visibility.Visible : Visibility.Collapsed;
@@ -124,6 +128,34 @@ internal sealed class NodeTransformPanel : StackPanel
         }
         finally { refreshing = false; }
     }
+    internal static FrameworkElement CreateFlipRow(Func<EditorSession> getSession, Func<bool> canMutate,
+        Action completeEdit, Action<string> showError)
+    {
+        var buttons = new System.Windows.Controls.Primitives.UniformGrid { Rows = 1, Columns = 2 };
+        foreach (bool horizontal in new[] { true, false })
+        {
+            string label = L.Get(horizontal ? "GroupTransform.FlipHorizontal" : "GroupTransform.FlipVertical");
+            var icon = CommandGlyphs.Create(horizontal ? CommandGlyphs.FlipHorizontal : CommandGlyphs.FlipVertical);
+            icon.Margin = new Thickness(0, 0, 4, 0);
+            var content = new DockPanel { VerticalAlignment = VerticalAlignment.Center };
+            content.Children.Add(icon);
+            content.Children.Add(new TextBlock { Text = label, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center });
+            var button = new Button { Content = content, MinHeight = PropertyPanelLayout.ControlHeight,
+                HorizontalContentAlignment = HorizontalAlignment.Center, ToolTip = label,
+                Padding = new Thickness(3, 0, 3, 0), Margin = new Thickness(horizontal ? 0 : 2, 0, horizontal ? 2 : 0, 0) };
+            AutomationProperties.SetName(button, label);
+            button.Click += (_, _) =>
+            {
+                completeEdit();
+                if (!canMutate()) return;
+                try { getSession().FlipSelection(horizontal); }
+                catch (InvalidOperationException error) { showError(error.Message); }
+            };
+            buttons.Children.Add(button);
+        }
+        return PropertyPanelLayout.Row(new PropertyLabel(L.Get("GroupTransform.Flip")), buttons);
+    }
+
     private static RectD Bounds(EditorSession session)
     {
         if (session.SelectionBounds() is { } bounds) return bounds;

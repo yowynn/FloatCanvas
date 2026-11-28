@@ -135,6 +135,52 @@ internal static class NodeSessionTests
             }
         });
 
+        Case("flip applies a world-axis reflection about the chosen pivot", () =>
+        {
+            foreach (bool horizontal in new[] { true, false })
+            foreach (bool individual in new[] { false, true })
+            {
+                var fixture = TwoGroups();
+                var session = new EditorSession(fixture.Document) { TransformIndividually = individual };
+                var graph = new SceneGraph(session.Document);
+                var left = graph.FindGroup(fixture.Left)!;
+                left.Transform = Affine2D.Translation(22, 35).Compose(Affine2D.Rotation(37));
+                session.SetSelection([fixture.Left, fixture.Right]);
+                var common = session.SelectionBounds()!.Value.Center;
+                var pivot = individual ? session.NodeBounds(fixture.Left)!.Value.Center : common;
+                var mirror = Affine2D.Around(pivot, horizontal ? Affine2D.Scale(-1, 1) : Affine2D.Scale(1, -1));
+                var start = left.Transform;
+                string before = Json(session.Document);
+                session.FlipSelection(horizontal);
+                Near(left.Transform.TransformPoint(new(3, 7)), mirror.TransformPoint(start.TransformPoint(new(3, 7))),
+                    "rotated group mirrors about the active pivot in canvas axes");
+                check(session.UndoCount == 1 && session.Selection.SetEquals([fixture.Left, fixture.Right]), "flip owns one history entry and retains selection");
+                string flipped = Json(session.Document);
+                session.Undo(); check(Json(session.Document) == before, "undo restores exact original placements");
+                session.Redo(); check(Json(session.Document) == flipped, "redo restores exact reflected placements");
+                session.FlipSelection(horizontal);
+                Near(new SceneGraph(session.Document).FindGroup(fixture.Left)!.Transform.TransformPoint(new(3, 7)),
+                    start.TransformPoint(new(3, 7)), "flipping twice restores the original orientation and position");
+            }
+        });
+
+        Case("elevated layer flips in place and locked selection does not create history", () =>
+        {
+            var card = Box("card", 0, 0);
+            card.IsBillboard = true; card.BillboardAnchor = new(85, 73); card.BillboardHeight = 27;
+            var session = new EditorSession(new SceneDocument { Elements = [card] });
+            session.SetSelection([card.Id]);
+            var original = session.NodeBounds(card.Id)!.Value.Center;
+            session.FlipSelection(false);
+            Near(session.NodeBounds(card.Id)!.Value.Center, original, "vertical mirror keeps an elevated billboard centered");
+            check(card.BillboardAnchor == new PointD(85, 73) && card.BillboardHeight == 27 &&
+                card.Transform.M22 == -1, "vertical mirror preserves the ground anchor and elevation");
+            session.SetNodeLocked(card.Id, true);
+            int history = session.UndoCount;
+            session.FlipSelection(true);
+            check(!session.CanFlipSelection && session.UndoCount == history, "a locked selection cannot be flipped");
+        });
+
         Case("gesture snapshots are absolute and cancelable", () =>
         {
             var fixture = Nested(); var session = new EditorSession(fixture.Document); session.SetSelection([fixture.Outer]);

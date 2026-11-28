@@ -118,19 +118,27 @@ public sealed partial class EditorSession
         var graph = SceneGraph.Read(Document);
         return NodeBounds(graph, id, Document.Instances.Count > 0 ? SceneEvaluation.Build(Document) : null);
     }
-    private static RectD? NodeBounds(SceneGraph graph, Guid id, EvaluatedScene? evaluated = null)
+    private static RectD? NodeBounds(SceneGraph graph, Guid id, EvaluatedScene? evaluated = null, bool groundPivot = false)
     {
+        // A mirror acts on ground placement; elevation is applied after that transform.
+        // Inside an existing card the parent's flat placement already includes its height.
+        bool useGround = groundPivot && graph.ScopeContainerPlacement(graph.ParentId(id)).Surface is null;
+        RectD Bounds(CanvasElement element)
+        {
+            var bounds = WorldBounds(element);
+            return useGround && element.IsBillboard ? bounds with { Y = bounds.Y + element.BillboardHeight } : bounds;
+        }
         if (evaluated is not null)
         {
             var occurrences = evaluated.OccurrencesOfHostNode(id);
-            if (occurrences.Count > 0) return occurrences.Select(leaf => WorldBounds(leaf.RenderElement)).Aggregate(RectD.Union);
+            if (occurrences.Count > 0) return occurrences.Select(leaf => Bounds(leaf.RenderElement)).Aggregate(RectD.Union);
             var point = graph.NodeWorldPlacement(id).PlaneTransform.TransformPoint(default); return new(point.X, point.Y, 0, 0);
         }
-        if (graph.FindElement(id) is { } element) return WorldBounds(graph.ResolveElement(element));
+        if (graph.FindElement(id) is { } element) return Bounds(graph.ResolveElement(element));
         var leaves = graph.DescendantElementIds(id).Select(leaf => graph.ResolveElement(graph.FindElement(leaf)!)).ToArray();
         return leaves.Length == 0 ? graph.FindGroup(id) is not null
             ? new RectD(graph.NodeWorldPlacement(id).PlaneTransform.OffsetX, graph.NodeWorldPlacement(id).PlaneTransform.OffsetY, 0, 0) : null
-            : leaves.Select(WorldBounds).Aggregate(RectD.Union);
+            : leaves.Select(Bounds).Aggregate(RectD.Union);
     }
     private static RectD WorldBounds(CanvasElement element) => element.IsBillboard
         ? BillboardGeometry.ElementToTarget(element, Projective2D.Identity).TransformBounds(ElementGeometry.StrokedLocalBounds(element))
@@ -253,7 +261,32 @@ public sealed partial class EditorSession
         for (int index = 0; index < slots.Length; index++) order[slots[index]] = sameRoot[index];
     }
 
-    public SelectionTransformSnapshot CaptureSelectionTransform()
+    public bool CanFlipSelection
+    {
+        get
+        {
+            if (IsReadOnly || IsTransactionActive || !CanInsertInEditScope || Selection.Count == 0) return false;
+            var graph = SceneGraph.Read(Document);
+            return Selection.All(id => (graph.FindElement(id) is not null || graph.FindGroup(id) is not null ||
+                graph.FindInstance(id) is not null) && InActiveRoot(graph, id) && !graph.IsLocked(id));
+        }
+    }
+
+    public void FlipSelection(bool horizontal)
+    {
+        if (!CanFlipSelection) return;
+        var original = CaptureSelectionTransform(groundPivot: true);
+        var mirror = horizontal ? Affine2D.Scale(-1, 1) : Affine2D.Scale(1, -1);
+        Execute(L.Get(horizontal ? "GroupTransform.FlipHorizontal" : "GroupTransform.FlipVertical"), _ =>
+        {
+            if (!TryApplySelectionTransform(original, Affine2D.Around(original.CommonCenter, mirror)))
+                throw new InvalidOperationException(L.Get("Perspective.InputOutsidePlane"));
+        });
+    }
+
+    public SelectionTransformSnapshot CaptureSelectionTransform() => CaptureSelectionTransform(groundPivot: false);
+
+    private SelectionTransformSnapshot CaptureSelectionTransform(bool groundPivot)
     {
         var result = new SelectionTransformSnapshot(); var graph = new SceneGraph(Document);
         var evaluated = Document.Instances.Count > 0 ? SceneEvaluation.Build(Document) : null;
@@ -263,7 +296,7 @@ public sealed partial class EditorSession
             if (graph.FindGroup(id) is { } group) result.Groups.Add(id, group.Clone());
             else if (graph.FindInstance(id) is { } instance) result.Instances.Add(id, instance.Clone());
             else result.Elements.Add(id, graph.FindElement(id)!.Clone());
-            var bounds = NodeBounds(graph, id, evaluated);
+            var bounds = NodeBounds(graph, id, evaluated, groundPivot);
             result.Centers[id] = bounds?.Center ?? default;
             result.Positions[id] = bounds is { } box ? new(box.Left, box.Top) : graph.NodeWorldPlacement(id).PlaneTransform.TransformPoint(default);
             if (bounds is { } value) combined = combined is { } previous ? RectD.Union(previous, value) : value;
