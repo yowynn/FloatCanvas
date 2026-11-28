@@ -379,6 +379,7 @@ internal static class Program
             if (args.Contains("--diagnostics-only")) { ApplicationDiagnosticsTests.Run(Assert); return 0; }
             if (args.Contains("--windows-compatibility-only")) { LegacyWindowsEffectsTests.Run(Assert); return 0; }
             if (args.Contains("--tool-state-store-only")) { ToolStateStoreTests.Run(Assert); return 0; }
+            if (args.Contains("--layer-tool-actions-only")) { ToolWorkingStateTests.Run(Assert, layerActionsOnly: true); return 0; }
             if (args.Contains("--tool-state-only")) { ToolStateStoreTests.Run(Assert); ToolWorkingStateTests.Run(Assert); return 0; }
             if (args.Contains("--clear-canvas-only")) { NewCanvasButtonTests.Run(Assert); return 0; }
             if (args.Contains("--updates-client-only")) { Task.Run(() => GitHubUpdateClientTests.Run(Assert)).GetAwaiter().GetResult(); return 0; }
@@ -660,6 +661,7 @@ internal static class Program
             ToolbarInteractionTests.Run(Assert);
             ToolbarOpacitySliderTests.Run(Assert);
             CompletePresetContractTests.Run(Assert);
+            ToolWorkingStateTests.Run(Assert, layerActionsOnly: true);
             ToolPresetAndColorTests.Run(Assert);
             PresetFallbackTests.Run(Assert);
             PresetSizingCompatibilityTests.Run(Assert);

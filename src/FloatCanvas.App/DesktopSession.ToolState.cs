@@ -60,17 +60,7 @@ internal sealed partial class DesktopSession
             _editor.Tool = EditorTool.Canvas;
             return;
         }
-        bool remembered = _toolbarToolMemory.TryGetValue(family, out var saved);
-        var next = remembered ? saved!.Clone() :
-            _toolPresets.Apply(_toolPresets.OfficialFor(family).First().Id);
-        next.Tool = family;
-        if (!remembered)
-        {
-            next.NumberStart = Math.Clamp(_settings.NumberStart, -999999, 999999);
-            next.NumberStep = Math.Clamp(_settings.NumberStep, -999999, 999999);
-            if (family == EditorTool.Highlighter) next.Style.StrokeWidth = Math.Max(24, next.Style.StrokeWidth);
-            if (family == EditorTool.Number) next.Style.Fill = 0xFFFFFFFF;
-        }
+        var next = WorkingParameters(family);
         if (applyAlias && tool is EditorTool.Arrow or EditorTool.DoubleArrow)
             next = ApplyToolbarPreset(tool == EditorTool.Arrow ? "official.arrow" : "official.double-arrow", next);
         if (applyAlias && tool == EditorTool.RoundedRectangle) next = ApplyToolbarPreset("official.rounded-rectangle", next);
@@ -83,5 +73,26 @@ internal sealed partial class DesktopSession
         if (family == EditorTool.PointerPresentation) next.PointerPresentation = _settings.PresentationGlobal.Pointer.Clone();
         _editor.ApplyParameters(next);
         _toolStateStore?.MarkChanged();
+    }
+
+    private ToolParameters WorkingParameters(EditorTool family)
+    {
+        if (ToolFamily(_editor.Tool) == family) return _editor.Parameters;
+        if (_toolbarToolMemory.TryGetValue(family, out var saved))
+        {
+            var copy = saved.Clone();
+            // A personal preset saved from a legacy subtool retains that exact tool
+            // in its snapshot. Restoring it as a different enum would mark it modified.
+            if (copy.Tool != family && !(_toolStateStore?.Selections.TryGetValue(family, out var selected) == true &&
+                _toolPresets.UserFor(family).Any(p => p.Id == selected && p.Parameters.Tool == copy.Tool)))
+                copy.Tool = family;
+            return copy;
+        }
+        var next = ToolPresetLibrary.OfficialDefault(family);
+        next.NumberStart = Math.Clamp(_settings.NumberStart, -999999, 999999);
+        next.NumberStep = Math.Clamp(_settings.NumberStep, -999999, 999999);
+        if (family == EditorTool.Highlighter) next.Style.StrokeWidth = Math.Max(24, next.Style.StrokeWidth);
+        if (family == EditorTool.Number) next.Style.Fill = 0xFFFFFFFF;
+        return next;
     }
 }

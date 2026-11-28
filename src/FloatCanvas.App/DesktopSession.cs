@@ -935,7 +935,7 @@ internal sealed partial class DesktopSession : IDisposable
         if (_inspector == null)
         {
             _inspector = new InspectorWindow(() => Active, () => !DocumentOperationBusy && _host.IsVisible && !Active.IsReadOnly, hasSharedCardContext: () => _editor.HasSharedCardContext,
-                numberSequence: () => _editor.Numbering) { Owner = _toolbar };
+                numberSequence: () => _editor.Numbering, addLayerToolActions: AddLayerToolActions) { Owner = _toolbar };
             ConfigurePresentationUi(_inspector);
             ConfigureWindowSourcesUi(_inspector);
             ConfigureAppWindow(_inspector);

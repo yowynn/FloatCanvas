@@ -2,6 +2,16 @@
   "ToolOptions.DefaultWidth": { "zh": "默认宽度", "en": "Default width" },
   "ToolOptions.DefaultHeight": { "zh": "默认高度", "en": "Default height" },
   "ToolOptions.DefaultLength": { "zh": "默认长度", "en": "Default length" },
+  "LayerTool.ApplyGeneric": { "zh": "将图层参数用于对应工具", "en": "Apply layer parameters to tool" },
+  "LayerTool.CreateGeneric": { "zh": "从图层新建工具预设…", "en": "Create tool preset from layer…" },
+  "LayerTool.Apply": { "zh": "将图层参数用于{0}工具", "en": "Apply layer parameters to {0} tool" },
+  "LayerTool.Create": { "zh": "从图层新建{0}预设…", "en": "Create {0} preset from layer…" },
+  "LayerTool.Prompt": { "zh": "新建{0}预设", "en": "New {0} preset" },
+  "LayerTool.Applied": { "zh": "已应用到{0}工具", "en": "Applied to {0} tool" },
+  "LayerTool.Created": { "zh": "已新建{0}预设「{1}」", "en": "Created {0} preset “{1}”" },
+  "LayerTool.SelectOne": { "zh": "请选择一个支持的图层", "en": "Select one supported layer" },
+  "LayerTool.Opacity": { "zh": "新建图层的不透明度为 100%", "en": "New layers use 100% layer opacity" },
+  "LayerTool.OutOfRange": { "zh": "图层参数超出了此工具支持的范围。", "en": "The layer parameters exceed the range supported by this tool." },
   "ToolOptions.NewPresetHint": { "zh": "保存当前参数为新预设", "en": "Save current parameters as a new preset" },
   "ToolOptions.RenameHint": { "zh": "重命名所选预设；修改名称后按 Enter", "en": "Rename the selected preset; edit its name and press Enter" }
 }

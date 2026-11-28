@@ -327,6 +327,8 @@ internal sealed partial class LayersWindow : Wpf.Window
         ChangeScope(parent);
         if (session.EditScopeId != current && FindNode(current) is not null) SelectNode(current);
     }
+    internal Action<OverlayContextMenu, Wpf.Window, Guid?>? AddLayerToolActions { get; init; }
+
     internal OverlayContextMenu CreateContextMenu(Guid id)
     {
         var menu = new OverlayContextMenu();
@@ -397,6 +399,11 @@ internal sealed partial class LayersWindow : Wpf.Window
             createPrefab.IsEnabled &= CreatePrefabRequested is not null;
             menu.Items.OfType<Controls.MenuItem>().Single(i => Equals(i.Tag, "Layers.MoveOut")).IsEnabled = allowed && CanWrite && session.EditScopeId is not null && session.Selection.Any(node => !session.IsNodeLocked(node));
         };
+        if (AddLayerToolActions is { } addActions)
+        {
+            menu.Items.Add(new Controls.Separator());
+            addActions(menu, this, id);
+        }
         return menu;
     }
     private void ConvertEmojiToText(Guid id)

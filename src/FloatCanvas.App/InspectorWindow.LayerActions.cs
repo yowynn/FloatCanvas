@@ -18,7 +18,7 @@ internal sealed partial class InspectorWindow
     internal event Action<EditorCommand>? HeaderCommandRequested;
     internal event Action? LocateLayersRequested;
 
-    private void InitializeLayerActions()
+    private void InitializeLayerActions(Action<OverlayContextMenu, Wpf.Window, Guid?>? addLayerToolActions)
     {
         visibilityAction = AddButton(LayersWindow.Eye, "Layers.HideSelected", () => ToggleSelectionFlag(visibility: true));
         lockingAction = AddButton(LayersWindow.Unlock, "Layers.LockSelected", () => ToggleSelectionFlag(visibility: false));
@@ -42,6 +42,11 @@ internal sealed partial class InspectorWindow
         menu.Items.Add(new Controls.Separator());
         AddItem("Inspector.LocateLayers", () => LocateLayersRequested is not null && !getSession().IsTransactionActive,
             () => LocateLayersRequested?.Invoke());
+        if (addLayerToolActions is not null)
+        {
+            menu.Items.Add(new Controls.Separator());
+            addLayerToolActions(menu, this, null);
+        }
 
         Controls.Button AddButton(string glyph, string label, Action action)
         {

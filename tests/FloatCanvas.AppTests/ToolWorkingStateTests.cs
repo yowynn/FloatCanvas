@@ -14,7 +14,7 @@ internal static class ToolWorkingStateTests
 {
     private const BindingFlags Private = BindingFlags.Instance | BindingFlags.NonPublic;
 
-    internal static void Run(Action<string, bool> check)
+    internal static void Run(Action<string, bool> check, bool layerActionsOnly = false)
     {
         string originalProfile = ApplicationPaths.ProfileDirectory;
         var originalScope = ApplicationPaths.RequestedMonitorScope;
@@ -36,6 +36,11 @@ internal static class ToolWorkingStateTests
             var panel = Field<ToolOptionsPanel>(session!, "_toolOptionsPanel");
             var gallery = Field<ToolPresetGallery>(panel, "presets");
             var state = Field<ToolStateStore>(session!, "_toolStateStore");
+            if (layerActionsOnly)
+            {
+                LayerToolActionsTests.Run(session!, editor, gallery, state, check);
+                return;
+            }
             Change(p => { p.Style.Stroke = 0xFF448361; p.Style.Fill = 0; p.Style.StrokePattern = StrokePattern.Dotted; p.Style.StrokeWidth = 9; });
             check("working state changes use the real options entry without changing its selected official recipe", gallery.SelectedId == "official.freehand" && editor.Style.Stroke == 0xFF448361);
             string penBaseline = JsonSerializer.Serialize(Official(session!, "official.freehand"));

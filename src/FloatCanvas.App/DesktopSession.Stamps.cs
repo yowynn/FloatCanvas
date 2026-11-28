@@ -303,7 +303,8 @@ internal sealed partial class DesktopSession
         _editor.Cancel(); _layersWanted = !_layersWanted;
         if (_layers is null)
         {
-            _layers = new LayersWindow(() => Active, () => !DocumentOperationBusy && _host.IsVisible);
+            _layers = new LayersWindow(() => Active, () => !DocumentOperationBusy && _host.IsVisible)
+                { AddLayerToolActions = AddLayerToolActions };
             ConfigureAppWindow(_layers);
             _layers.CommandKey += OnKey;
             _layers.RootCanvasRequested += SwitchRootCanvas;

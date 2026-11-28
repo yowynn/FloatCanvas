@@ -91,7 +91,8 @@ internal sealed partial class InspectorWindow : Wpf.Window
     internal event Action<Guid>? PrefabEditRequested;
 
     public InspectorWindow(Func<EditorSession> getSession, Func<bool>? canMutate = null, ColorLibrary? colorLibrary = null,
-        Func<bool>? hasSharedCardContext = null, Func<NumberSequenceSettings>? numberSequence = null)
+        Func<bool>? hasSharedCardContext = null, Func<NumberSequenceSettings>? numberSequence = null,
+        Action<OverlayContextMenu, Wpf.Window, Guid?>? addLayerToolActions = null)
     {
         this.getSession = getSession;
         this.canMutate = canMutate ?? (() => true);
@@ -319,7 +320,7 @@ internal sealed partial class InspectorWindow : Wpf.Window
         AppWindowChrome.Apply(this); Icon = AppIcon.WindowImage;
         pin=ActionIconButton.Create(PanelActionIcon.Pin,L.Get("ToolbarV2.PinOptions"),()=>{IsPinned=!IsPinned;UpdatePin();});
         AppWindowChrome.SetHeaderPin(this,pin);UpdatePin();
-        InitializeLayerActions();
+        InitializeLayerActions(addLayerToolActions);
         foreach(var color in colorFields.Values)color.PickerClosed+=QueueFocusCheck;
         fontPicker.DropDownClosed+=(_,_)=>QueueFocusCheck();
         Closed += (_, _) => textMeasurements?.Dispose();
@@ -553,6 +554,7 @@ internal sealed partial class InspectorWindow : Wpf.Window
         ApplyLive();
     }
 
+    internal bool HasInvalidLayerDraft => invalidDraft;
     public void CompletePendingEdit()
     {
         CancelNumericGestures();
@@ -1485,7 +1487,7 @@ internal sealed partial class InspectorWindow : Wpf.Window
         else edited.Transform = edited.Transform.Compose(Affine2D.Translation(shift.X, shift.Y));
     }
 
-    private static PointD GeometricSize(CanvasElement element)
+    internal static PointD GeometricSize(CanvasElement element)
     {
         if (!element.IsBillboard&&element.ProjectivePlacement is not null)
         {

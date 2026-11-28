@@ -31,6 +31,7 @@ internal sealed partial class DesktopSession
         if (Active.Selection.Count > 0)
         {
             AddCommand("Selection.Properties", L.Get("ToolbarV2.Properties"), CommandGlyphs.Properties);
+            AddLayerToolActions(menu, _toolbar, null);
             menu.Items.Add(new Separator());
         }
         foreach(var id in new[]{"Edit.Copy","Edit.Cut","Edit.Paste","Edit.Duplicate","Edit.Delete","Edit.Group","Edit.Ungroup",
