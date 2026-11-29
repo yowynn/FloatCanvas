@@ -15,7 +15,7 @@ internal sealed partial class DesktopSession
         menu.Items.Add(create);
         EditorSession? session = null;
         Guid? sourceId = null;
-        menu.Opened += (_, _) =>
+        menu.PreparingToOpen += () =>
         {
             session = Active;
             var layer = SelectedLayer();

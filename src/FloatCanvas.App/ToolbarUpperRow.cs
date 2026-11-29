@@ -14,6 +14,9 @@ internal sealed class ToolbarUpperRow : Grid
     internal const double CornerRadiusValue = 3;
     internal const double OuterCornerRadius = CornerRadiusValue + 3;
     internal const double Headroom = ExtensionHeight + SurfaceGap + 3 - ToolbarLauncher.BodyTop;
+    private const int ExtraToolsColumn = 12;
+    private readonly ColumnDefinition trailingEdge = new() { Width = new GridLength(0) };
+    private readonly double expandedHeaderWidth;
     private readonly Border strip;
     private readonly Border confirmation;
     private readonly RootCanvasToolbarHeader header;
@@ -33,9 +36,9 @@ internal sealed class ToolbarUpperRow : Grid
         Height = ExtensionHeight; HorizontalAlignment = HorizontalAlignment.Left; VerticalAlignment = VerticalAlignment.Top;
         Margin = new(103, 3, 0, 0);
         foreach (var column in main.ColumnDefinitions) ColumnDefinitions.Add(new() { Width = column.Width });
-        header.Margin = new(-1,0,1,0); header.VerticalAlignment = VerticalAlignment.Top; header.Height = ExtensionHeight;
-        header.MaxWidth = main.ColumnDefinitions.Take(12).Sum(column => column.Width.Value);
-        SetColumnSpan(header, 12); Children.Add(header);
+        header.VerticalAlignment = VerticalAlignment.Top; header.Height = ExtensionHeight;
+        expandedHeaderWidth = ColumnDefinitions.Take(ExtraToolsColumn).Sum(column => column.Width.Value);
+        Children.Add(header);
         // Keep the buttons at their original top position; the extra DIP below
         // absorbs fractional-DPI border rounding without clipping their frames.
         var slots = new Grid { VerticalAlignment = VerticalAlignment.Top }; slots.Resources["CanvasButtonCornerRadius"] = new CornerRadius(CornerRadiusValue);
@@ -55,7 +58,8 @@ internal sealed class ToolbarUpperRow : Grid
         strip = new Border { Child = slots, Width = tools.Count * 30 + (tools.Count > 2 ? 10 : 0) + 2, Height = ExtensionHeight, HorizontalAlignment = HorizontalAlignment.Left,
             VerticalAlignment = VerticalAlignment.Top, Margin = new(-1, 0, 0, 0),
             Padding = new(0, 2, 0, 2), BorderThickness = new(1), BorderBrush = Brushes.Transparent };
-        SetColumn(strip, 12); SetColumnSpan(strip, ColumnDefinitions.Count - 12); Children.Add(strip);
+        SetColumn(strip, ExtraToolsColumn); SetColumnSpan(strip, ColumnDefinitions.Count - ExtraToolsColumn); Children.Add(strip);
+        ColumnDefinitions.Add(trailingEdge);
         var text = new TextBlock { Text = FloatCanvas.Localization.AppText.Get("Toolbar.NewCanvasConfirm"), FontSize = 12,
             FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
         text.SetResourceReference(TextBlock.ForegroundProperty, "CanvasText");
@@ -73,23 +77,38 @@ internal sealed class ToolbarUpperRow : Grid
         SetExpanded(false);
     }
 
-    internal void AttachSurface(Grid surface, Border mainBody, ToolbarLauncher mainLauncher)
+    internal void AttachSurface(Grid surface, Border mainBody, ToolbarLauncher mainLauncher, Grid main)
     {
         shell = surface; body = mainBody; launcher = mainLauncher;
         shell.Children.Insert(0, outline);
         shell.Children.Add(connector);
-        shell.LayoutUpdated += (_, _) => RefreshOutline();
+        trailingEdge.Width = new GridLength(mainBody.Padding.Right + mainBody.BorderThickness.Right);
+        shell.LayoutUpdated += (_, _) =>
+        {
+            if (mainBody.Visibility == Visibility.Visible)
+            {
+                double left = main.TranslatePoint(new(), surface).X;
+                double right = mainBody.TranslatePoint(new(mainBody.ActualWidth, 0), surface).X;
+                double width = Math.Max(main.ActualWidth, right - left);
+                var edge = new GridLength(width - main.ActualWidth);
+                var margin = new Thickness(left, 3, 0, 0);
+                if (trailingEdge.Width != edge) trailingEdge.Width = edge;
+                if (Margin != margin) Margin = margin;
+                if (Width != width) Width = width;
+            }
+            RefreshOutline();
+        };
         IsVisibleChanged += (_, _) => RefreshSurface();
         RefreshSurface();
     }
 
     private void RefreshSurface()
     {
-        if (body is null || launcher is null) return;
         bool expanded = IsExpanded && Visibility == Visibility.Visible;
         double offset = expanded ? Headroom : 0;
+        header.Margin = new(-1, offset, expanded ? 1 : 0, 0);
+        if (body is null || launcher is null) return;
         Height = ExtensionHeight;
-        header.Margin = new(-1, offset, 1, 0);
         confirmation.Margin = new(0, offset, 0, 0);
         body.Margin = new(ToolbarLauncher.BodyLeft, ToolbarLauncher.BodyTop + offset, 3, 3);
         launcher.Margin = new(0, offset, 0, 0);
@@ -129,6 +148,8 @@ internal sealed class ToolbarUpperRow : Grid
     {
         bool changed = IsExpanded != expanded; IsExpanded = expanded;
         strip.Visibility = expanded ? Visibility.Visible : Visibility.Collapsed;
+        SetColumnSpan(header, expanded ? ExtraToolsColumn : ColumnDefinitions.Count);
+        header.MaxWidth = expanded ? expandedHeaderWidth : double.PositiveInfinity;
         RefreshSurface();
         if (changed) ExpansionChanged?.Invoke();
     }

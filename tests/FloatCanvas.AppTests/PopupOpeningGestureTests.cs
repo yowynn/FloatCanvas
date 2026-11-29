@@ -8,6 +8,8 @@ using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Threading;
 using FloatCanvas.App;
+using FloatCanvas.Core;
+using FloatCanvas.Windows;
 
 /// <summary>Screen-edge popups that cover their anchor: the opening press never completes on an item.</summary>
 /// <remarks>Uses a controlled WPF mouse device and a scripted cursor; no desktop input is injected.</remarks>
@@ -120,6 +122,8 @@ internal static class PopupOpeningGestureTests
                 windowWidth >= contentWidth - 1 && windowWidth >= naturalWidth - 1);
             longMenu.IsOpen = false; Pump();
             menu.IsOpen = false;
+
+            CheckLayerMenuAtBottom(check, work);
         }
         finally
         {
@@ -128,6 +132,52 @@ internal static class PopupOpeningGestureTests
             OverlayPopupWindow.IsButtonPressed = previousButtons;
             window.Close(); Pump();
         }
+    }
+
+    private static void CheckLayerMenuAtBottom(Action<string, bool> check, System.Drawing.Rectangle work)
+    {
+        var emoji = new CanvasElement { Kind = ElementKind.Emoji, Text = "🌼", Width = 24, Height = 24 };
+        var rectangle = new CanvasElement { Kind = ElementKind.Rectangle, Width = 24, Height = 24 };
+        var session = new EditorSession(new SceneDocument { Elements = [rectangle, emoji] });
+        var layers = new LayersWindow(() => session);
+        try
+        {
+            using var host = new GroupCanvasUiTests.NativeHost(layers, 400, 340);
+            layers.PrepareForShow();
+            host.Layout();
+            var row = layers.Container(emoji.Id)!;
+            var center = Center(row);
+            OverlayCoordinates.PositionToolWindow(host.Handle, new OverlayPoint(work.Left + 32, work.Bottom - 8 - center.Y));
+            host.Layout();
+            Point click = row.PointToScreen(new(84, row.ActualHeight / 2));
+            OverlayPopupWindow.Cursor = () => click;
+            OverlayPopupWindow.IsButtonPressed = _ => false;
+            check("the layer row click is near the bottom of the screen", click.Y >= work.Bottom - 16 && click.Y < work.Bottom);
+
+            // The recycled row keeps its menu as commands disappear and reappear.
+            foreach (bool multiple in new[] { false, true, false })
+            {
+                session.SetSelection(multiple ? [emoji.Id, rectangle.Id] : [emoji.Id]);
+                Press(row, MouseButton.Right);
+                var opening = (ContextMenuEventArgs)Activator.CreateInstance(typeof(ContextMenuEventArgs), Private, null,
+                    [row, true, 84d, row.ActualHeight / 2], null)!;
+                row.RaiseEvent(opening);
+                Pump();
+                var menu = (OverlayContextMenu)row.ContextMenu!;
+                try
+                {
+                    var popup = (OverlayPopupWindow?)typeof(OverlayContextMenu).GetField("window", Private)!.GetValue(menu);
+                    check("the layer row's right click opens its context menu", popup is not null);
+                    Rect bounds = popup!.ScreenBounds;
+                    check($"layer menu stays above and meets the click with the final height (multi={multiple}, clickY={click.Y:F1}, bottom={bounds.Bottom:F1})",
+                        bounds.Top >= work.Top && bounds.Top < click.Y && Math.Abs(bounds.Bottom - click.Y) <= 1);
+                    var convert = menu.Items.OfType<MenuItem>().Single(item => Equals(item.Tag, "Emoji.ConvertText"));
+                    check("each open measures the current selection's menu items", convert.Visibility == (multiple ? Visibility.Collapsed : Visibility.Visible));
+                }
+                finally { menu.IsOpen = false; Pump(); }
+            }
+        }
+        finally { layers.Close(); }
     }
 
     private static OverlayPopupWindow OpenPopup(ComboBox combo)

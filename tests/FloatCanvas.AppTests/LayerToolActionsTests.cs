@@ -46,6 +46,7 @@ internal static class LayerToolActionsTests
         var create = L.Format("LayerTool.Create", tool);
         foreach (var menu in new[] { canvas, row, more })
         {
+            menu.PrepareForOpen();
             menu.RaiseEvent(new RoutedEventArgs(ContextMenu.OpenedEvent, menu));
             check("single-layer menu offers both transfer commands", Item(menu, apply).IsEnabled && Item(menu, create).IsEnabled);
             menu.RaiseEvent(new RoutedEventArgs(ContextMenu.ClosedEvent, menu));
@@ -117,6 +118,7 @@ internal static class LayerToolActionsTests
             number.NumberStep == 3 && number.Numbering!.Items == numbering.Numbering!.Items && number.Numbering.Format == NumberFormat.Custom && number.Style.FontSize == 64);
         editor.Session.Add(marker);
         editor.Session.SetSelection([source.Id, marker.Id]);
+        more.PrepareForOpen();
         more.RaiseEvent(new RoutedEventArgs(ContextMenu.OpenedEvent, more));
         check("multi-selection disables both commands", !Item(more, L.Get("LayerTool.ApplyGeneric")).IsEnabled &&
             !Item(more, L.Get("LayerTool.CreateGeneric")).IsEnabled);
@@ -128,6 +130,7 @@ internal static class LayerToolActionsTests
 
     private static void Click(OverlayContextMenu menu, string header)
     {
+        menu.PrepareForOpen();
         menu.RaiseEvent(new RoutedEventArgs(ContextMenu.OpenedEvent, menu));
         var item = Item(menu, header);
         item.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent, item));

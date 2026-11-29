@@ -252,7 +252,7 @@ internal sealed class OverlayPopupWindow : IDisposable
         Reposition();
         return window;
     }
-    internal OverlayPopupWindow(UIElement child,UIElement? target,PlacementMode placement,double offsetX,double offsetY,Action close,CustomPopupPlacementCallback? custom=null,Func<bool>? closeOnOutside=null,bool hitTestVisible=true,bool targetPressToggles=false,OverlayWindowScope? ownerScope=null,bool returnFocus=true,Size? measuredSize=null)
+    internal OverlayPopupWindow(UIElement child,UIElement? target,PlacementMode placement,double offsetX,double offsetY,Action close,CustomPopupPlacementCallback? custom=null,Func<bool>? closeOnOutside=null,bool hitTestVisible=true,bool targetPressToggles=false,OverlayWindowScope? ownerScope=null,bool returnFocus=true,Size? measuredSize=null,bool placeAfterLayout=false)
     {
         scope=ownerScope??OverlayWindowScope.Current??throw new InvalidOperationException("No active system overlay window owner.");
         this.close=close;this.target=target;
@@ -267,36 +267,39 @@ internal sealed class OverlayPopupWindow : IDisposable
         if(measuredSize is null)child.Measure(MeasurementLimit);
         var size=measuredSize??child.DesiredSize;
         Point origin=target?.PointToScreen(new Point())??CursorPosition();
-        Point position=origin;
+        Point preferred=origin;
         Point monitorAnchor=target is FrameworkElement monitorTarget
-            ? monitorTarget.PointToScreen(new(monitorTarget.ActualWidth/2,monitorTarget.ActualHeight/2)) : position;
+            ? monitorTarget.PointToScreen(new(monitorTarget.ActualWidth/2,monitorTarget.ActualHeight/2)) : preferred;
         var dpi=target is Visual visual?VisualTreeHelper.GetDpi(visual):new DpiScale(1,1);
         double scaleX=dpi.DpiScaleX,scaleY=dpi.DpiScaleY;
         int width=Math.Max(1,(int)Math.Ceiling(size.Width*scaleX)),height=Math.Max(1,(int)Math.Ceiling(size.Height*scaleY));
         double physicalOffsetX=offsetX*scaleX,physicalOffsetY=offsetY*scaleY;
-        if(placement==PlacementMode.Bottom && target is FrameworkElement element) position.Y+=element.ActualHeight*scaleY;
-        if(placement==PlacementMode.Right && target is FrameworkElement right) position.X+=right.ActualWidth*scaleX;
-        if(placement==PlacementMode.MousePoint) position=CursorPosition();
-        // Like WPF Popup, flip to the opposite side before clamping onto the anchor.
-        // Mirrored candidates subtract the offset twice; Place adds it once to all.
-        Point[] candidates=[position];
-        if(placement==PlacementMode.Bottom && target is FrameworkElement)
-            candidates=[position,new(position.X,origin.Y-height-2*physicalOffsetY)];
-        if(placement==PlacementMode.Right && target is FrameworkElement)
-            candidates=[position,new(origin.X-width-2*physicalOffsetX,position.Y)];
-        if(placement==PlacementMode.MousePoint)
-        {
-            double left=position.X-width-2*physicalOffsetX,top=position.Y-height-2*physicalOffsetY;
-            candidates=[position,new(left,position.Y),new(position.X,top),new(left,top)];
-        }
-        if(placement==PlacementMode.Custom && custom is not null && target is FrameworkElement anchor)
-        {
-            var choices=custom(size,anchor.RenderSize,new Point(offsetX,offsetY));
-            if(choices.Length!=0) candidates=choices.Select(choice=>anchor.PointToScreen(choice.Point)).ToArray();
-        }
-        if(placement==PlacementMode.MousePoint) monitorAnchor=position;
+        if(placement==PlacementMode.Bottom && target is FrameworkElement element) preferred.Y+=element.ActualHeight*scaleY;
+        if(placement==PlacementMode.Right && target is FrameworkElement right) preferred.X+=right.ActualWidth*scaleX;
+        if(placement==PlacementMode.MousePoint) monitorAnchor=preferred=CursorPosition();
         var area=System.Windows.Forms.Screen.FromPoint(new System.Drawing.Point((int)monitorAnchor.X,(int)monitorAnchor.Y)).WorkingArea;
-        if(candidates.Length!=0) position=OverlayPopupPlacement.Place(candidates,new Size(width,height),Area(area),new Vector(physicalOffsetX,physicalOffsetY));
+        Point Place(Size physicalSize, Size logicalSize)
+        {
+            // Flip to the opposite side before clamping. Mirrored candidates subtract the offset twice.
+            double left=origin.X-physicalSize.Width-2*physicalOffsetX,top=origin.Y-physicalSize.Height-2*physicalOffsetY;
+            Point[] candidates=[preferred];
+            if(placement==PlacementMode.Bottom && target is FrameworkElement)
+                candidates=[preferred,new(preferred.X,top)];
+            if(placement==PlacementMode.Right && target is FrameworkElement)
+                candidates=[preferred,new(left,preferred.Y)];
+            if(placement==PlacementMode.MousePoint)
+            {
+                left=preferred.X-physicalSize.Width-2*physicalOffsetX; top=preferred.Y-physicalSize.Height-2*physicalOffsetY;
+                candidates=[preferred,new(left,preferred.Y),new(preferred.X,top),new(left,top)];
+            }
+            if(placement==PlacementMode.Custom && custom is not null && target is FrameworkElement anchor)
+            {
+                var choices=custom(logicalSize,anchor.RenderSize,new Point(offsetX,offsetY));
+                if(choices.Length!=0) candidates=choices.Select(choice=>anchor.PointToScreen(choice.Point)).ToArray();
+            }
+            return OverlayPopupPlacement.Place(candidates,physicalSize,Area(area),new Vector(physicalOffsetX,physicalOffsetY));
+        }
+        var position=Place(new Size(width,height),size);
         if(hitTestVisible)
         {
             foreach(var button in new[]{MouseButton.Left,MouseButton.Right,MouseButton.Middle,MouseButton.XButton1,MouseButton.XButton2})
@@ -324,6 +327,18 @@ internal sealed class OverlayPopupWindow : IDisposable
             // Content is measured before its items have templates, so the measurement may be
             // smaller than the realized menu; the window must keep growing to fit its content.
             source.SizeToContent=SizeToContent.WidthAndHeight;
+            if (placeAfterLayout)
+            {
+                // Reopening a detached menu can reuse its old desired size until the
+                // native presentation source lays out the updated items.
+                child.UpdateLayout();
+                var bounds=ScreenBounds;
+                if (!bounds.IsEmpty && (bounds.Width!=width || bounds.Height!=height))
+                {
+                    var final=Place(bounds.Size,new Size(bounds.Width/scaleX,bounds.Height/scaleY));
+                    OverlayCoordinates.PositionToolWindow(source.Handle,new OverlayPoint(Math.Round(final.X),Math.Round(final.Y)));
+                }
+            }
             source.AddHook(NoActivate);
             AppInputPolicy.AttachKeyboardSource(source);
             if(!hitTestVisible)source.AddHook((nint hwnd,int message,nint wparam,nint lparam,ref bool handled)=>
@@ -483,9 +498,16 @@ internal sealed class OverlayContextMenu : ContextMenu
     }
     protected override void OnOpened(RoutedEventArgs e)
     {
-        PrepareItems();
+        PrepareForOpen();
         base.OnOpened(e);
     }
+    internal event Action? PreparingToOpen;
+    internal void PrepareForOpen()
+    {
+        PrepareItems();
+        PreparingToOpen?.Invoke();
+    }
+
     internal Action? BuildItems { private get; set; }
     internal void PrepareItems()
     {
@@ -590,14 +612,15 @@ internal sealed class OverlayContextMenu : ContextMenu
         {
             if(value && window is null)
             {
-                PrepareItems();
+                // Mouse-point placement needs the final item visibility before measuring.
+                PrepareForOpen();
                 var scope=OverlayWindowScope.Current;
                 if(scope is null || PlacementTarget is { } target && Window.GetWindow(target) is { } owner && OverlayWindowScope.IsRegularWindow(owner))
                 {
                     var source=PlacementTarget is { } anchor?PresentationSource.FromVisual(anchor) as HwndSource:null;
                     scope=ordinaryScope=new OverlayWindowScope(source?.Handle??0,()=>false,installAsCurrent:false);
                 }
-                window=new OverlayPopupWindow(this,PlacementTarget,Placement,HorizontalOffset,VerticalOffset,()=>IsOpen=false,CustomPopupPlacementCallback,targetPressToggles:TargetPressToggles,ownerScope:scope);
+                window=new OverlayPopupWindow(this,PlacementTarget,Placement,HorizontalOffset,VerticalOffset,()=>IsOpen=false,CustomPopupPlacementCallback,targetPressToggles:TargetPressToggles,ownerScope:scope,placeAfterLayout:PreparingToOpen is not null);
                 window.Show();RaiseEvent(new RoutedEventArgs(OpenedEvent,this));
                 if(Items.OfType<MenuItem>().FirstOrDefault(item=>item.IsEnabled) is { } first) window.Focus(first);
                 if(Mouse.Captured is DependencyObject captured && OverlayPopupWindow.BelongsTo(captured,this))Mouse.Capture(null);

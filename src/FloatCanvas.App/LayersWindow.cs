@@ -351,18 +351,17 @@ internal sealed partial class LayersWindow : Wpf.Window
         Controls.MenuItem AddCommand(string key, string icon, string commandId, Action action)
         {
             var item = Add(key, icon, EditorCommandCatalog.Hint(commandId), action);
-            menu.Opened += (_, _) => item.InputGestureText = EditorCommandCatalog.Hint(commandId);
+            menu.PreparingToOpen += () => item.InputGestureText = EditorCommandCatalog.Hint(commandId);
             return item;
         }
         foreach (var (key, visible, value) in new[] { ("Layers.HideSelected", true, false), ("Layers.ShowSelected", true, true), ("Layers.LockSelected", false, true), ("Layers.UnlockSelected", false, false) })
         {
-            var flag = Add(key, visible ? Eye : Lock, "", () =>
+            Add(key, visible ? Eye : Lock, "", () =>
             {
                 LayerFlagResult result = new(0,0,0);
                 if (RunLayerCommand(s => result = s.SetNodesFlagDetailed(s.Selection, visible, value), flags: true))
                     status.Text = L.Format("LayerExperience.FlagResult", result.Changed, result.Unchanged, result.Skipped);
             });
-            menu.Opened += (_, _) => flag.IsEnabled = CanRunSelectionCommand(key);
         }
         Add("Layers.MoveTo", Folder, "", ShowMoveDialog);
         var enter = Add("Layers.EnterGroup", Folder, "Enter", () => EnterGroup(id));
@@ -392,7 +391,7 @@ internal sealed partial class LayersWindow : Wpf.Window
         menu.Items.Add(new Controls.Separator());
         AddCommand("Layers.Group", "M1,1 H8 V8 H1 Z M6,6 H14 V14 H6 Z", "Edit.Group", () => RunLayerCommand(s => s.GroupSelection(), operationKind: LayerOperation.Group));
         AddCommand("Layers.Ungroup", "M1,1 H6 V6 H1 Z M9,9 H14 V14 H9 Z", "Edit.Ungroup", () => RunLayerCommand(s => s.UngroupSelection(), operationKind: LayerOperation.Ungroup));
-        menu.Opened += (_, _) =>
+        menu.PreparingToOpen += () =>
         {
             var session = getSession();
             if (!session.Selection.Contains(id) && canMutate() && !session.IsTransactionActive) session.SetSelection([id]);

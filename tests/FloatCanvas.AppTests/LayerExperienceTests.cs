@@ -176,7 +176,7 @@ internal static class LayerExperienceTests
         var locked = document.Elements[0].Id; var editable=document.Elements[1].Id;
         session.SetNodeLocked(locked,true); session.SetSelection([locked,editable]);window.PrepareForShow();host.Layout();
         var lockedMenu=window.CreateContextMenu(locked);var editableMenu=window.CreateContextMenu(editable);
-        lockedMenu.RaiseEvent(new RoutedEventArgs(ContextMenu.OpenedEvent));editableMenu.RaiseEvent(new RoutedEventArgs(ContextMenu.OpenedEvent));
+        lockedMenu.PrepareForOpen();editableMenu.PrepareForOpen();
         string[] eligible(ContextMenu menu)=>menu.Items.OfType<MenuItem>().Where(i=>i.IsEnabled&&i.Tag is string key&&key is "Inspector.Delete" or "Inspector.Duplicate" or "Inspector.BringToFront" or "Layers.Group" or "Layers.HideSelected" or "Layers.UnlockSelected").Select(i=>(string)i.Tag).ToArray();
         check("mixed selection menu eligibility is independent of right-click row",eligible(lockedMenu).SequenceEqual(eligible(editableMenu))&&eligible(lockedMenu).Contains("Inspector.Delete"));
         lockedMenu.Items.OfType<MenuItem>().Single(i=>Equals(i.Tag,"Layers.HideSelected")).RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));

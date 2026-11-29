@@ -903,6 +903,31 @@ internal static class ToolbarAcceptanceTests
                 header.SetScope(empty,false);file.Refresh(@"C:\Projects\S.floatcanvas",false,true);Measure(shell);double shortWidth=header.ActualWidth,shortLeft=header.TranslatePoint(new(),shell).X;
                 file.Refresh(@"C:\Projects\This is a deliberately long linked project filename.floatcanvas",true,true);Measure(shell);
                 check(locale+theme+" filename strip grows to the right while its left edge stays fixed",shortWidth<header.ActualWidth&&header.ActualWidth<=header.MaxWidth&&Near(shortLeft,header.TranslatePoint(new(),shell).X));
+
+                var body = Field<Controls.Border>(upper, "body");
+                double Right(Wpf.FrameworkElement element) => element.TranslatePoint(new(element.ActualWidth, 0), shell).X;
+                bool FillsTitleSpace(double limit) => Right(header) <= limit + .1 && Right(header) >= limit - 8;
+                file.Refresh(Path.Combine(@"C:\Projects", new string('W', 220) + ".floatcanvas"), true, true);
+                Measure(shell);
+                double expandedLimit = strip.TranslatePoint(new(), shell).X;
+                check($"{locale}{theme} long filename stops at the expanded tools ({Right(header):F2} <= {expandedLimit:F2})",
+                    Right(header) <= expandedLimit + .1);
+                upper.SetExpanded(false); Measure(shell);
+                check($"{locale}{theme} long filename reaches the main toolbar edge with the tools closed ({Right(header):F2} / {Right(body):F2})",
+                    FillsTitleSpace(Right(body)) && Near(shortLeft, header.TranslatePoint(new(), shell).X));
+                file.Refresh(@"C:\Projects\S.floatcanvas", false, true); Measure(shell);
+                check(locale+theme+" short filename stays compact with the tools closed",
+                    Near(header.ActualWidth, shortWidth) && Near(shortLeft, header.TranslatePoint(new(), shell).X));
+
+                string longName = string.Concat(Enumerable.Repeat(group + " ", 40));
+                header.SetScope(new(root + " › " + longName, mode, "", [(root, () => { })], longName), true);
+                Measure(shell);
+                check($"{locale}{theme} long group name uses the main toolbar width with the tools closed ({Right(header):F2} / {Right(body):F2})",
+                    FillsTitleSpace(Right(body)) && Near(shortLeft, header.TranslatePoint(new(), shell).X));
+                Save(shell, Path.Combine(output, $"header-long-collapsed-{locale}-{theme}.png"), 1);
+                upper.SetExpanded(true); Measure(shell);
+                check($"{locale}{theme} reopening tools restores the original right limit ({Right(header):F2} / {expandedLimit:F2})",
+                    FillsTitleSpace(expandedLimit) && Near(shortLeft, header.TranslatePoint(new(), shell).X));
             }
             check("direct parent buttons and dropdown items both retain navigation",navigated==16);
         }

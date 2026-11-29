@@ -170,15 +170,7 @@ internal sealed partial class DesktopSession
         _toolbarUpperRow.ExpansionChanged += () => { RefreshMoreToolPreviews(); RefreshToolbarToolSelection(); RepositionToolOptions(); };
         _toolbarUpperRow.Visibility = _toolbarExpandedContent.Visibility;
         shell.Children.Add(_toolbarUpperRow);
-        _toolbarUpperRow.AttachSurface(shell, _toolbarExpandedContent, _toolbarLauncher);
-        shell.LayoutUpdated+=(_,_)=>
-        {
-            if(_toolbarExpandedContent.Visibility!=Visibility.Visible)return;
-            var contentLeft = content.TranslatePoint(new Point(), shell).X;
-            var upperMargin = new Thickness(contentLeft, 3, 0, 0);
-            if (_toolbarUpperRow.Margin != upperMargin) _toolbarUpperRow.Margin = upperMargin;
-            if (_toolbarUpperRow.Width != content.ActualWidth) _toolbarUpperRow.Width = content.ActualWidth;
-        };
+        _toolbarUpperRow.AttachSurface(shell, _toolbarExpandedContent, _toolbarLauncher, content);
         var window = new Window { Title = L.Get("Toolbar.Title"), Content = shell, WindowStyle = WindowStyle.None, AllowsTransparency = true,
             Background = Brushes.Transparent, ResizeMode = ResizeMode.NoResize, SizeToContent = SizeToContent.WidthAndHeight,
             Topmost = true, ShowInTaskbar = true, Icon = _host.IsVisible?AppIcon.WindowImage:AppIcon.HiddenWindowImage, FontSize = 14, FontFamily = new FontFamily("Segoe UI, Microsoft YaHei UI"),

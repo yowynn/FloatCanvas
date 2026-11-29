@@ -171,9 +171,14 @@ internal sealed class RootCanvasToolbarHeader : Grid
             {
                 foreach (var ancestor in ancestors.SkipLast(1)) ancestor.Button.Visibility = ancestor.Separator.Visibility = Visibility.Collapsed;
                 double remaining = Math.Max(0, budget - (overflow.Visibility == Visibility.Visible ? ToolbarUpperRow.ButtonSlot : 0));
-                double parentWidth = ancestors.Count > 0 ? Math.Min(90, Math.Max(0, remaining - Math.Min(current.DesiredSize.Width + currentChrome, remaining * .62) - 24)) : 0;
+                double parentWidth = ancestors.Count > 0
+                    ? Math.Min(Math.Min(90, ancestors[^1].Text.DesiredSize.Width),
+                        Math.Max(0, remaining - Math.Min(current.DesiredSize.Width + currentChrome, remaining * .62) - 24))
+                    : 0;
                 if (ancestors.Count > 0) ancestors[^1].Text.MaxWidth = parentWidth;
                 current.MaxWidth = Math.Max(0, remaining - (ancestors.Count > 0 ? parentWidth + 24 : 0) - currentChrome);
+                var size = base.MeasureOverride(available);
+                return new Size(capacity + content.Margin.Left + content.Margin.Right, size.Height);
             }
         }
         return base.MeasureOverride(available);

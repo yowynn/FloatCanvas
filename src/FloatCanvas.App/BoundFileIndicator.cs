@@ -11,7 +11,7 @@ namespace FloatCanvas.App;
 internal sealed class BoundFileIndicator : Grid
 {
     private readonly TextBlock label = new() { FontSize=12, FontWeight=FontWeights.SemiBold,
-        TextTrimming=TextTrimming.CharacterEllipsis, VerticalAlignment=VerticalAlignment.Center, MaxWidth=300 };
+        TextTrimming=TextTrimming.CharacterEllipsis, VerticalAlignment=VerticalAlignment.Center };
     private readonly Border unsaved;
     private readonly TextBlock state;
     private readonly Button entry;
@@ -67,10 +67,13 @@ internal sealed class BoundFileIndicator : Grid
     }
     protected override Size MeasureOverride(Size constraint)
     {
-        unsaved.Measure(new Size(double.PositiveInfinity, constraint.Height));
+        var natural = new Size(double.PositiveInfinity, constraint.Height);
+        unsaved.Measure(natural);
+        projectIcon.Measure(natural);
         // Reserve icon, padding and save status before trimming the filename.
-        double width = double.IsFinite(constraint.Width) ? Math.Max(0, constraint.Width - 40 - unsaved.DesiredSize.Width) : 300;
-        label.MaxWidth = Math.Min(300, width);
+        double chrome = entry.Margin.Left + entry.Margin.Right + entry.Padding.Left + entry.Padding.Right
+            + entry.BorderThickness.Left + entry.BorderThickness.Right;
+        label.MaxWidth = Math.Max(0, constraint.Width - projectIcon.DesiredSize.Width - unsaved.DesiredSize.Width - chrome);
         return base.MeasureOverride(constraint);
     }
     internal void Refresh(string? path,bool dirty,bool expanded)
