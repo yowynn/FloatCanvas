@@ -34,7 +34,7 @@ public sealed class PointCollection : IList<PointD>, IReadOnlyList<PointD>
     public PointCollection Snapshot()
     {
         sharedTable = true; writableTail = null;
-        return new PointCollection { chunks = chunks, count = count, sharedTable = true, contiguous = contiguous };
+        return (PointCollection)MemberwiseClone();
     }
     public bool ContentEquals(PointCollection other)
     {

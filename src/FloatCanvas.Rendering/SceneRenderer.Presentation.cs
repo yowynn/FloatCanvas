@@ -71,10 +71,10 @@ public sealed partial class SceneRenderer
             for (int index = 0; index < document.Elements.Count; index++)
             {
                 var element = document.Elements[index];
-                var mapping = ElementMapping(document, element);
-                if (SceneEvaluation.RuntimeView(document) is { } runtime && runtime.FindElement(element.Id) is null) continue;
                 if (element.Kind != ElementKind.Presentation || element.Presentation is null ||
                     !element.Visible || element.Style.Opacity <= 0) continue;
+                if (SceneEvaluation.RuntimeView(document) is { } runtime && runtime.FindElement(element.Id) is null) continue;
+                var mapping = ElementMapping(document, element);
                 var local = ElementGeometry.LocalBounds(element); if (local.IsEmpty) continue;
                 var transform = space == SceneRenderSpace.PlaneContent ? ElementGeometry.LocalToPlane(element) : mapping.ElementToScreen(element);
                 var natural = PresentationLayout.NaturalSize(element.Presentation, element.Style, this);

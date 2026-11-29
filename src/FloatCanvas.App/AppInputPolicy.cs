@@ -151,6 +151,8 @@ internal static class AppInputPolicy
         formSubmits.Add(window, new(submit, canFinishField));
     }
 
+    internal static void DetachFormSubmit(Window window) => formSubmits.Remove(window);
+
     internal static void AllowPromptSubmit(TextBox input) => input.SetValue(SubmitFromTextProperty, true);
 
     internal static void AttachSearchEnter(TextBox input, Action search)

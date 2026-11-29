@@ -25,10 +25,11 @@ public sealed class ElementStyle
     [JsonIgnore] public uint Foreground { get => PrimaryColor; set => PrimaryColor = value; }
     [JsonIgnore] public uint Background { get => SecondaryColor; set => SecondaryColor = value; }
     [JsonIgnore]
-    public Dictionary<string, uint> AdditionalColors { get; set; } = new(StringComparer.Ordinal);
+    public Dictionary<string, uint> AdditionalColors { get => additionalColors ??= new(StringComparer.Ordinal); set => additionalColors = value; }
+    private Dictionary<string, uint>? additionalColors;
     // Retain archived roles from older documents without creating extra color slots in new styles.
     [JsonPropertyName("AdditionalColors"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull), JsonConverter(typeof(AppearanceColorRolesConverter))]
-    public Dictionary<string, uint>? ArchivedColorsWire { get => AdditionalColors.Count == 0 ? null : AdditionalColors; set => AdditionalColors = value ?? new(StringComparer.Ordinal); }
+    public Dictionary<string, uint>? ArchivedColorsWire { get => additionalColors is { Count: > 0 } ? additionalColors : null; set => AdditionalColors = value ?? new(StringComparer.Ordinal); }
     private string variant = ElementAppearance.Default;
     public string? Variant { get => variant; set => variant = value ?? ElementAppearance.Default; }
     [JsonIgnore] public uint Stroke { get => Foreground; set => Foreground = value; }
@@ -76,7 +77,9 @@ public sealed class ElementStyle
     public TextAlignment TextAlignment { get; set; }
     public ElementStyle Clone()
     {
-        var copy = (ElementStyle)MemberwiseClone(); copy.AdditionalColors = new(AdditionalColors, StringComparer.Ordinal); return copy;
+        var copy = (ElementStyle)MemberwiseClone();
+        copy.additionalColors = additionalColors is { Count: > 0 } ? new(additionalColors, StringComparer.Ordinal) : null;
+        return copy;
     }
 }
 
@@ -166,7 +169,7 @@ public sealed class CanvasElement
         if (newId) copy.Id = Guid.NewGuid();
         copy.Points = Points.Snapshot(); copy.Style = Style.Clone(); copy.Presentation = Presentation?.Clone();
         copy.WindowSource = WindowSource?.Clone(); copy.ImageFrame = ImageFrame?.ToList();
-        copy.Effects = Effects.Select(effect => effect.Clone(newId)).ToList();
+        copy.Effects = Effects.Count == 0 ? [] : Effects.ConvertAll(effect => effect.Clone(newId));
         return copy;
     }
 }
@@ -212,15 +215,27 @@ public sealed partial class SceneDocument : SceneNodeGraph
         .Distinct(StringComparer.Ordinal);
     public SceneDocument Clone(bool newIds = false, IReadOnlyDictionary<string, string>? assetIdMap = null)
     {
-        var cloned = SceneGraphClone.CloneGraph(this, newIds ? GraphCloneIdentity.NewNodes : GraphCloneIdentity.Preserve, assetIds: assetIdMap);
-        var graph = cloned.Graph;
+        return CloneCore(newIds, assetIdMap, validated: false);
+    }
+
+    internal SceneDocument CloneValidated() => CloneCore(false, null, validated: true);
+
+    private SceneDocument CloneCore(bool newIds, IReadOnlyDictionary<string, string>? assetIdMap, bool validated)
+    {
+        var cloned = validated ? null : SceneGraphClone.CloneGraph(this, newIds ? GraphCloneIdentity.NewNodes : GraphCloneIdentity.Preserve, assetIds: assetIdMap);
+        var graph = cloned?.Graph ?? new SceneNodeGraph
+        {
+            IsRuntimeEvaluated = IsRuntimeEvaluated, Elements = Elements.ConvertAll(element => element.Clone()),
+            Groups = Groups.ConvertAll(group => group.Clone()), Instances = Instances.ConvertAll(instance => instance.Clone()),
+            RootOrder = RootOrder?.ToList()
+        };
         var background = Background?.Clone(newIds);
         if (background?.AssetId is { } asset && assetIdMap is not null) background.AssetId = assetIdMap[asset];
         var result = new SceneDocument
         {
             Version = Version, Provenance = Provenance, IsRuntimeEvaluated = graph.IsRuntimeEvaluated, Kind = Kind, IndependentCanvasOrigin = IndependentCanvasOrigin,
             Elements = graph.Elements, Groups = graph.Groups, Instances = graph.Instances, RootOrder = graph.RootOrder,
-            RootCanvasAssignments = RootCanvasAssignments.ToDictionary(pair => cloned.NodeIdMap[pair.Key], pair => pair.Value),
+            RootCanvasAssignments = cloned is null ? new(RootCanvasAssignments) : RootCanvasAssignments.ToDictionary(pair => cloned.NodeIdMap[pair.Key], pair => pair.Value),
             RootPreviewCanvases = RootPreviewCanvases.ToDictionary(pair => pair.Key, pair => pair.Value.Clone(assetIdMap)),
             Definitions = Definitions.Select(definition => definition.Clone(assetIdMap)).ToList(), Background = background, Canvas = Canvas.Clone(assetIdMap),
             Viewport = Viewport, AuthoringReference = AuthoringReference, LayerOpacity = LayerOpacity, NextNumber = NextNumber, DisplayLayout = DisplayLayout.Select(d => d.Clone()).ToList()

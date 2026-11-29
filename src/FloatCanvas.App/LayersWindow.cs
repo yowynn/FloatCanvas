@@ -140,9 +140,18 @@ internal sealed partial class LayersWindow : Wpf.Window
         Automation.AutomationProperties.SetName(layers, L.Get("Inspector.LayerList"));
         AppWindowChrome.Apply(this); AppWindowChrome.SetHelp(this, L.Get("Layers.Help"), L.Get("Layers.TreeHelp"));
         layers.SelectionChanged += (_, _) => SelectRows();
-        Closing += (_, e) => { e.Cancel = true; CommitRename(); CancelDrag(); SessionWindowCoordinator.Hide(this); Dismissed?.Invoke(); };
+        Closing += (_, e) =>
+        {
+            e.Cancel = true;
+            if (finishMovePicker is { } finish) { finish(); return; }
+            CommitRename(); CancelDrag(); SessionWindowCoordinator.Hide(this); Dismissed?.Invoke();
+        };
         Deactivated += (_, _) => { if (SessionWindowCoordinator.Find(this)?.IsInputMethodSwitchPending != true) { CommitRename(); CancelDrag(); } };
-        IsVisibleChanged += (_, _) => { if (IsVisible) PrepareForShow(); else { CommitRename(); CancelDrag(); } };
+        IsVisibleChanged += (_, _) =>
+        {
+            if (IsVisible) PrepareForShow();
+            else { finishMovePicker?.Invoke(); CommitRename(); CancelDrag(); }
+        };
         AppInputPolicy.AttachToolbarToggle(this, () => CommandKey?.Invoke(0x09), () => !IsRenaming && this.canMutate());
         PreviewKeyDown += OnKeyDown;
     }
@@ -506,6 +515,7 @@ internal sealed partial class LayersWindow : Wpf.Window
 
     private void OnKeyDown(object sender, Input.KeyEventArgs e)
     {
+        if (finishMovePicker is not null) return;
         var key = e.Key == Input.Key.System ? e.SystemKey : e.Key; var modifiers = Input.Keyboard.Modifiers;
         var source = e.OriginalSource as Wpf.DependencyObject;
         if (e.Handled || (modifiers & Input.ModifierKeys.Windows) != 0 || EditorShortcutPolicy.OwnsMenu(source)) return;

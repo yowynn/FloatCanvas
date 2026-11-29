@@ -13,7 +13,7 @@ internal static class IsolatedUiDesktop
         var process = new ProcessInfo();
         try
         {
-            var startup = new StartupInfo { Size = Marshal.SizeOf<StartupInfo>(), Desktop = "WinSta0\\" + name,
+            var startup = new StartupInfo { Size = Marshal.SizeOf<StartupInfo>(), Desktop = name,
                 Flags = 0x100, Input = GetStdHandle(-10), Output = GetStdHandle(-11), Error = GetStdHandle(-12) };
             var inherited = new List<(nint Handle, uint Flags)>();
             try

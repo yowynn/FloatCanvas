@@ -49,15 +49,17 @@ internal static class CanvasSystemsPerformance
             session = new(new() { Groups = groups, Elements = children, RootOrder = groups.Select(g => g.Id).Append(moving.Id).ToList() });
             session.SetSelection([moving.Id]);
             layers = new(() => session); layers.Show(); Pump();
-            var opens = new List<Sample>(); var searches = new List<Sample>();
+            var opens = new List<Sample>(); var cold = new List<Sample>(); var searches = new List<Sample>();
             for (int i = 0; i < 35; i++)
             {
                 long allocated = GC.GetAllocatedBytesForCurrentThread(); var clock = Stopwatch.StartNew();
                 Dispatcher.CurrentDispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(() =>
                 {
-                    var dialog = Application.Current!.Windows.OfType<Window>().Single(w => ReferenceEquals(w.Owner, layers));
+                    var dialog = Application.Current!.Windows.OfType<Window>().SingleOrDefault(w => ReferenceEquals(w.Owner, layers) && w.IsVisible)
+                        ?? layers;
                     dialog.UpdateLayout();
                     var open = new Sample(clock.Elapsed.TotalMilliseconds, GC.GetAllocatedBytesForCurrentThread() - allocated);
+                    if (i == 0) cold.Add(open);
                     if (i >= 5) opens.Add(open);
                     var list = Find<ListBox>(dialog).Single(); var model = (LayerMoveTargets)list.DataContext;
                     // Exercise the same model and layout as the debounce callback, without its waiting time.
@@ -65,11 +67,35 @@ internal static class CanvasSystemsPerformance
                     model.Filter("Group 9"); dialog.UpdateLayout(); model.Filter("Group"); dialog.UpdateLayout();
                     if (i >= 5) searches.Add(new(clock.Elapsed.TotalMilliseconds, GC.GetAllocatedBytesForCurrentThread() - allocated));
                     if (Find<ListBoxItem>(list).Count() > 40) throw new Exception("Destination list lost virtualization");
-                    dialog.Close();
+                    if (ReferenceEquals(dialog, layers))
+                    {
+                        var cancel = Find<Button>(dialog).Single(button => Equals(button.Content, FloatCanvas.Localization.AppText.Get("Dialog.Cancel")));
+                        cancel.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    }
+                    else dialog.Close();
                 }));
                 typeof(LayersWindow).GetMethod("ShowMoveDialog", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(layers, null);
             }
+            if (count == 2000)
+            {
+                var originalContent = layers.Content;
+                var destination = groups[0].Id;
+                Dispatcher.CurrentDispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(() =>
+                {
+                    var list = Find<ListBox>(layers).Single();
+                    var model = (LayerMoveTargets)list.DataContext;
+                    list.SelectedItem = model.Visible.Single(row => row.Id == destination);
+                    var apply = Find<Button>(layers).Single(button => Equals(button.Content, FloatCanvas.Localization.AppText.Get("Layers.MoveTo")));
+                    if (!apply.IsEnabled) throw new InvalidOperationException("Valid destination was disabled");
+                    apply.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                }));
+                typeof(LayersWindow).GetMethod("ShowMoveDialog", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(layers, null);
+                if (!ReferenceEquals(originalContent, layers.Content) || new SceneGraph(session.Document).ParentId(moving.Id) != destination ||
+                    !session.Undo() || new SceneGraph(session.Document).ParentId(moving.Id) is not null)
+                    throw new InvalidOperationException("In-panel move did not restore the layer view or undo correctly");
+            }
             layers.Close();
+            results.Add(new { Count = count, Case = "picker-first-open-layout", Samples = cold });
             results.Add(new { Count = count, Case = "picker-open-layout", Samples = opens });
             results.Add(new { Count = count, Case = "picker-search-two-queries-layout", Samples = searches });
         }

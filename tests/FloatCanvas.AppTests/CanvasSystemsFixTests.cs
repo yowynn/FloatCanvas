@@ -61,9 +61,12 @@ internal static class CanvasSystemsFixTests
         var list = model.CreateList(); var window = new Window { Content = list, Width = 420, Height = 480 };
         window.Show(); Pump(); window.UpdateLayout();
         check("destination list realizes only visible recycled containers", model.Visible.Count == 1003 && Descendants<ListBoxItem>(list).Count() < 40);
-        var expanders = Descendants<LayerMoveTargetPresenter>(list).SelectMany(p => Descendants<Button>(p)).ToArray();
-        check("destination expanders fit their rows and leaf rows reserve an empty slot", expanders.All(b => b.ActualHeight <= 22) &&
-            expanders.Any(b => b.Visibility == Visibility.Hidden));
+        var presenters = Descendants<LayerMoveTargetPresenter>(list).ToArray();
+        var expanders = presenters.SelectMany(p => Descendants<Button>(p)).ToArray();
+        var leafRows = presenters.Where(p => p.DataContext is LayerMoveTargets.Row { Children.Count: 0 }).ToArray();
+        check("destination expanders fit their rows and leaf rows reserve an empty slot",
+            expanders.Any(b => b.IsVisible) && expanders.All(b => b.ActualHeight <= 22) && leafRows.Length > 0 &&
+            leafRows.All(p => p.Children[0] is Border { Child: null, ActualWidth: 22 }));
         var item = Descendants<ListBoxItem>(list).First();
         var peer = System.Windows.Automation.Peers.UIElementAutomationPeer.CreatePeerForElement(item);
         check("destination item automation exposes full path and hierarchy help", peer.GetName() == ((LayerMoveTargets.Row)item.DataContext).Path &&

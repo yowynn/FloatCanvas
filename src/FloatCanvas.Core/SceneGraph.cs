@@ -38,6 +38,47 @@ public sealed partial class SceneGraph
     private IReadOnlyList<Guid> orderedContent = [];
 
     public SceneGraph(SceneNodeGraph document) { this.document = document; Refresh(); }
+    // A frozen placement revision shares the author leaf array and cannot reparent or reorder nodes.
+    // Keep its validated ownership/paint index; placement and flag caches start empty.
+    internal SceneGraph(SceneNodeGraph document, SceneGraph topology)
+    {
+        this.document = document;
+        elements = topology.elements;
+        children = topology.children;
+        rootChildren = topology.rootChildren;
+        orderedLeaves = topology.orderedLeaves;
+        orderedContent = topology.orderedContent;
+        paintRanks = topology.paintRanks;
+        groups = document.Groups.ToDictionary(group => group.Id);
+        instances = document.Instances.ToDictionary(instance => instance.Id);
+    }
+    internal bool CanSharePlacementTopology(SceneDocument next)
+    {
+        if (!ReferenceEquals(document.Elements, next.Elements) || document.Groups.Count != next.Groups.Count ||
+            document.Instances.Count != next.Instances.Count || document is not SceneDocument previous ||
+            previous.RootCanvasAssignments.Count != next.RootCanvasAssignments.Count ||
+            !previous.RootCanvasAssignments.All(pair => next.RootCanvasAssignments.TryGetValue(pair.Key, out var root) && root == pair.Value) ||
+            !SameOrder(previous.RootOrder, next.RootOrder)) return false;
+        for (int i = 0; i < next.Groups.Count; i++)
+        {
+            var a = document.Groups[i]; var b = next.Groups[i];
+            if (!ReferenceEquals(a, b) && (a.Id != b.Id || a.ParentId != b.ParentId || a.OrderMode != b.OrderMode ||
+                !SameOrder(a.ChildOrder, b.ChildOrder) || !ValidPlacement(b.Transform, b.ElevationScale, b.Opacity, b.Billboard) ||
+                b.Billboard is not null && b.OrderMode != GroupOrderMode.AtomicBlock)) return false;
+        }
+        for (int i = 0; i < next.Instances.Count; i++)
+        {
+            var a = document.Instances[i]; var b = next.Instances[i];
+            if (!ReferenceEquals(a, b) && (a.Id != b.Id || a.ParentId != b.ParentId || a.DefinitionId != b.DefinitionId ||
+                !ValidPlacement(b.Transform, b.ElevationScale, b.Opacity, b.Billboard))) return false;
+        }
+        return true;
+
+        static bool ValidPlacement(Affine2D transform, double elevation, double opacity, ContainerBillboard? billboard) =>
+            double.IsFinite(opacity) && opacity is >= 0 and <= 1 && new LayerPlacement(transform, elevation).IsValid && billboard is not { IsValid: false };
+        static bool SameOrder(List<Guid>? a, List<Guid>? b) =>
+            ReferenceEquals(a, b) || a is not null && b is not null && a.SequenceEqual(b);
+    }
     public SceneNodeGraph Document => document;
     public IReadOnlyList<Guid> OrderedLeafIds => orderedLeaves;
     public IReadOnlyList<Guid> OrderedContentNodeIds => orderedContent;

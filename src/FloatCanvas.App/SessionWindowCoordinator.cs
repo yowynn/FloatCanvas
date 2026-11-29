@@ -186,6 +186,32 @@ internal sealed class SessionWindowCoordinator : IDisposable
             coordinator.ActivateIfOwned(window);
     }
 
+    internal static void RunPanelModal(Window panel, DispatcherFrame frame, Action focus)
+    {
+        var coordinator = Find(panel);
+        using var modal = coordinator?.EnterModal(panel);
+        var disabled = new List<HwndSource>();
+        ComponentDispatcher.PushModal();
+        try
+        {
+            foreach (var source in PresentationSource.CurrentSources.OfType<HwndSource>().ToArray())
+            {
+                if (source.Dispatcher != panel.Dispatcher || source.RootVisual is not Window other || ReferenceEquals(other, panel)) continue;
+                var handle = source.Handle;
+                if (handle == 0 || !IsWindowVisible(handle) || !IsWindowEnabled(handle)) continue;
+                disabled.Add(source); EnableWindow(handle, false);
+            }
+            if (panel.IsActive || panel.IsKeyboardFocusWithin) focus();
+            if (frame.Continue) Dispatcher.PushFrame(frame);
+        }
+        finally
+        {
+            foreach (var source in disabled)
+                if (!source.IsDisposed && source.RootVisual is Window { IsEnabled: true } && IsWindow(source.Handle)) EnableWindow(source.Handle, true);
+            ComponentDispatcher.PopModal();
+        }
+    }
+
     internal static bool? ShowModal(Window window)
     {
         CaptionHelpPopup.CloseActive();

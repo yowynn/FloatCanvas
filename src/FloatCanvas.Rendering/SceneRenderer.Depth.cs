@@ -191,7 +191,7 @@ public sealed partial class SceneRenderer
                 var plane = new TexturePlane(texture, color, document.Canvas.TextureReference ?? document.Viewport, document.Viewport,
                     mapping.GridOrigin, mapping.PlaneToScreen, opacity * texture.Opacity);
                 // When two translucent draws blend directly onto earlier content, keep their original rounding.
-                if (CacheTextureBackground && image is not null &&
+                if ((CacheTextureBackground || ReuseDirectTextures && color.Alpha == 255 && plane.Coverage == 1) && image is not null &&
                     (plane.Coverage < 1 || color.Alpha is 0 or 255 ||
                      (!HasAuxiliaryRoots(document) && !UsesDepthComposition(document) && ScreenBackdrop is null &&
                       EffectiveLiveEffectContext is null && !HasLiveEffects(document))) &&

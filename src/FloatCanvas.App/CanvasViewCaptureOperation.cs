@@ -123,7 +123,9 @@ internal sealed class CanvasCaptureArtwork
         token.ThrowIfCancellationRequested();
         using var pixels = bitmap.PeekPixels();
         using var output = new PngStream(stream, token);
-        bool success = pixels.Encode(output, SKEncodedImageFormat.Png, 100);
+        // A fixed scanline filter and fast DEFLATE preserve every RGBA sample while
+        // avoiding five filter trials and deep match searches on large artwork.
+        bool success = pixels.Encode(output, new SKPngEncoderOptions(SKPngEncoderFilterFlags.Sub, 1));
         token.ThrowIfCancellationRequested();
         if (output.Error is { } error) throw new IOException(error.Message, error);
         if (!success) throw new InvalidOperationException(FloatCanvas.Localization.AppText.Get("Images.EncodingFailed"));

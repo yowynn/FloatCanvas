@@ -35,7 +35,8 @@ internal static class CanvasPreviewDamage
         {
             AddTransientDamage(); return damage;
         }
-        if (JsonSerializer.Serialize(previousSource?.Definitions ?? before.Document.Definitions) !=
+        if (!ReferenceEquals(previousSource?.Definitions, nextSource.Definitions) &&
+            JsonSerializer.Serialize(previousSource?.Definitions ?? before.Document.Definitions) !=
             JsonSerializer.Serialize(nextSource.Definitions)) return null;
         if (rotation)
         {
@@ -48,8 +49,12 @@ internal static class CanvasPreviewDamage
             // Both snapshots have the same viewport, settings and main root. Reuse their
             // mapping for every old and new footprint in this rotation.
             var rotationMapping = CanvasMapping.Create(next);
-            for (int i = 0; i < next.Elements.Count; i++)
+            var changedSlots = ReferenceEquals(next, after.Evaluation?.RenderDocument) &&
+                ReferenceEquals(before.Document, before.Evaluation?.RenderDocument)
+                ? after.Evaluation?.PlacementChangesSince(before.Evaluation) : null;
+            for (int slot = 0; slot < (changedSlots?.Count ?? next.Elements.Count); slot++)
             {
+                int i = changedSlots?[slot] ?? slot;
                 var prior = previousElements[i];
                 var item = next.Elements[i];
                 if (prior.Id != item.Id) return null;

@@ -33,9 +33,9 @@ public sealed partial class SceneRenderer
                 for (int index = 0; index < document.Elements.Count; index++)
                 {
                     var element = document.Elements[index];
+                    if (element.Kind != ElementKind.Image || element.WindowSource is null || !element.Visible || element.Style.Opacity <= 0) continue;
                     var elementMapping = RootOf(document, element) == RootCanvasKind.Main ? mapping : ElementMapping(document, element);
-                    if (element.Kind != ElementKind.Image || element.WindowSource is null || !element.Visible || element.Style.Opacity <= 0 ||
-                        element.IsBillboard && !elementMapping.IsElementSafe(element)) continue;
+                    if (element.IsBillboard && !elementMapping.IsElementSafe(element)) continue;
                     var transform = elementMapping.ElementToScreen(element);
                     var bounds = transform.TryTransformBounds(ElementGeometry.StrokedLocalBounds(element), out var projected) ? projected : document.Viewport;
                     bounds = bounds.Intersect(document.Viewport); if (bounds.IsEmpty) continue;

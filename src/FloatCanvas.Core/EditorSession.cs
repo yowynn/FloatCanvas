@@ -6,7 +6,7 @@ namespace FloatCanvas.Core;
 /// <summary>One editable document and atomic user operations. Assets are never copied into history.</summary>
 public sealed partial class EditorSession
 {
-    private sealed record HistoryEntry(string Label, SceneDocument? Before, SceneDocument? After, HashSet<Guid>? SelectionBefore, HashSet<Guid>? SelectionAfter, long Bytes, long Sequence, string[] AssetIds, long BeforeVersion, long AfterVersion, Action? UndoOperation = null, Action? RedoOperation = null, CanvasViewHistoryChange? Viewing = null);
+    private sealed record HistoryEntry(string Label, SceneDocument? Before, SceneDocument? After, HashSet<Guid>? SelectionBefore, HashSet<Guid>? SelectionAfter, long Bytes, long Sequence, string[] AssetIds, long BeforeVersion, long AfterVersion, Action? UndoOperation = null, Action? RedoOperation = null, CanvasViewHistoryChange? Viewing = null, NameEdit? Rename = null);
     private readonly List<HistoryEntry> undo = [], redo = [];
     private SceneDocument? transactionBefore;
     private SceneDocument? transactionOwnerDocument;
@@ -95,7 +95,7 @@ public sealed partial class EditorSession
             if (viewing is not null) RaiseCanvasViewRestored(viewing.After);
             OnChanged(); return;
         }
-        var after = Document.Clone();
+        var after = Document.CloneValidated();
         transactionBefore = null; transactionSelection = null; HasPendingChanges = false;
         ContentVersion = restoredContentVersion ?? ++nextContentVersion;
         redo.Clear();
@@ -163,7 +163,13 @@ public sealed partial class EditorSession
         if (!CanUndo) return false;
         var item = undo[^1];
         if (item.UndoOperation is not null) item.UndoOperation();
-        else { Document = item.Before!.Clone(); ContentVersion = item.BeforeVersion; SetSelectionCore(item.SelectionBefore!); }
+        else if (item.Rename is { } rename)
+        {
+            SetLayerName(rename.Id, rename.Original);
+            ContentVersion = item.BeforeVersion;
+            SetSelectionCore(item.SelectionBefore!);
+        }
+        else { Document = item.Before!.CloneValidated(); ContentVersion = item.BeforeVersion; SetSelectionCore(item.SelectionBefore!); }
         undo.RemoveAt(undo.Count - 1); redo.Add(item); HistoryNavigationVersion++;
         PruneSelection();
         if (item.Viewing is { } viewing) RaiseCanvasViewRestored(viewing.Before);
@@ -175,7 +181,13 @@ public sealed partial class EditorSession
         if (!CanRedo) return false;
         var item = redo[^1];
         if (item.RedoOperation is not null) item.RedoOperation();
-        else { Document = item.After!.Clone(); ContentVersion = item.AfterVersion; SetSelectionCore(item.SelectionAfter!); }
+        else if (item.Rename is { } rename)
+        {
+            SetLayerName(rename.Id, rename.Replacement);
+            ContentVersion = item.AfterVersion;
+            SetSelectionCore(item.SelectionAfter!);
+        }
+        else { Document = item.After!.CloneValidated(); ContentVersion = item.AfterVersion; SetSelectionCore(item.SelectionAfter!); }
         redo.RemoveAt(redo.Count - 1); undo.Add(item); HistoryNavigationVersion++;
         PruneSelection();
         if (item.Viewing is { } viewing) RaiseCanvasViewRestored(viewing.After);
@@ -353,10 +365,10 @@ public sealed partial class EditorSession
                 graph.Instances.Sum(instance => 160L + instance.Name.Length * 2L) + (graph.RootOrder?.Count ?? 0) * 16L;
             foreach (var e in graph.Elements)
                 size += 512 + (e.EraseMask is { } mask ? 192L * mask.Strokes.Count + 32L * mask.PointCount : 0) + (e.Points.Count + (long)(e.ImageFrame?.Count ?? 0)) * 16L + e.Text.Length * 2L + (e.Name?.Length ?? 0) * 2L + e.Style.FontFamily.Length * 2L + (e.AssetId?.Length ?? 0) * 2L + e.Effects.Count * 96L +
-                    e.Style.AdditionalColors.Sum(pair => 64L + pair.Key.Length * 2L) + (e.Presentation is null ? 0 : 512L) + WindowSourceLimits.EstimateBytes(e.WindowSource);
+                    (e.Style.ArchivedColorsWire?.Sum(pair => 64L + pair.Key.Length * 2L) ?? 0L) + (e.Presentation is null ? 0 : 512L) + WindowSourceLimits.EstimateBytes(e.WindowSource);
         }
         if (document.Background is { } background) size += 512 + (background.Points.Count + (long)(background.ImageFrame?.Count ?? 0)) * 16L + (background.AssetId?.Length ?? 0) * 2L +
-            background.Style.AdditionalColors.Sum(pair => 64L + pair.Key.Length * 2L);
+            (background.Style.ArchivedColorsWire?.Sum(pair => 64L + pair.Key.Length * 2L) ?? 0L);
         size += document.Definitions.Sum(definition => 256L + definition.Name.Length * 2L + (definition.Source?.Locator?.Length ?? 0) * 2L +
             (definition.Source?.ImportedDefinitionIds.Count ?? 0) * 64L + (definition.Source?.OriginClosure.Count ?? 0) * 48L);
         return size;

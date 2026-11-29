@@ -176,7 +176,6 @@ internal static class ToolbarOpacitySliderTests
 
     private static void KeyboardAndRange(Action<string, bool> check)
     {
-        using var modifiers = new ThreadModifierScope(ModifierKeys.None);
         var slider = new ToolbarOpacitySlider { Value = .5 };
         Layout(Surface(slider), 1);
         var peer = UIElementAutomationPeer.CreatePeerForElement(slider);
@@ -279,6 +278,7 @@ internal static class ToolbarOpacitySliderTests
     private static void SendKey(UIElement target, Key key)
     {
         var input = new KeyEventArgs(Keyboard.PrimaryDevice, new DetachedSource(), Environment.TickCount, key) { RoutedEvent = Keyboard.KeyDownEvent };
+        using var modifiers = new ThreadModifierScope(ModifierKeys.None);
         target.RaiseEvent(input);
     }
 

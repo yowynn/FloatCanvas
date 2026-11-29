@@ -9,28 +9,29 @@ namespace FloatCanvas.App;
 internal sealed partial class FrozenSceneEvaluation
 {
     private readonly SceneDocument source;
-    private readonly Lazy<(EvaluatedScene Scene, Dictionary<Guid, int> Indices)> value;
+    private readonly Lazy<EvaluatedScene> value;
     internal FrozenSceneEvaluation(SceneDocument source, Action? built = null, SceneEvaluationCache? definitions = null, Func<EvaluatedScene>? build = null)
     {
         this.source = source;
         value = new(() =>
         {
-            var scene = build?.Invoke() ?? SceneEvaluation.Build(source, definitions);
-            var indices = scene.Leaves.Select((leaf, index) => (leaf.RuntimeElementId, index)).ToDictionary(pair => pair.RuntimeElementId, pair => pair.index);
-            built?.Invoke(); return (scene, indices);
+            var scene = build?.Invoke() ?? SceneEvaluation.BuildFrozen(source, definitions);
+            built?.Invoke(); return scene;
         }, LazyThreadSafetyMode.ExecutionAndPublication);
     }
     internal SceneDocument SourceDocument => source;
-    internal EvaluatedScene Scene => value.Value.Scene;
+    internal EvaluatedScene Scene => value.Value;
     internal bool IsBuilt => value.IsValueCreated;
     internal (int First, int Last) RenderRange(int first, int last)
     {
         if (first < 0 || last < first || last >= source.Elements.Count) return (-1, -1);
         int minimum = int.MaxValue, maximum = -1;
-        var indices = value.Value.Indices;
+        var scene = value.Value;
         for (int index = first; index <= last; index++)
-            if (indices.TryGetValue(source.Elements[index].Id, out int renderIndex))
-            { minimum = Math.Min(minimum, renderIndex); maximum = Math.Max(maximum, renderIndex); }
+        {
+            int renderIndex = scene.RenderIndexOf(source.Elements[index].Id);
+            if (renderIndex >= 0) { minimum = Math.Min(minimum, renderIndex); maximum = Math.Max(maximum, renderIndex); }
+        }
         return maximum < 0 ? (-1, -1) : (minimum, maximum);
     }
 }

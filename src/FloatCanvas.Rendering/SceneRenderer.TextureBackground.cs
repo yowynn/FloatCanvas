@@ -15,6 +15,8 @@ public sealed partial class SceneRenderer
     internal long TextureBackgroundBuilds { get; private set; }
     private readonly List<TextureRaster> textureRasters = [];
     internal long TextureRasterBytes { get; private set; }
+    internal bool ReuseDirectTextures { get; init; } = true;
+    private TextureRasterKey? previousDirectTexture;
     private const long TextureRasterLimit = 96L * 1024 * 1024;
 
     private static void DrawTexturePlane(SKCanvas canvas, TexturePlane plane, SKImage? image)
@@ -47,6 +49,11 @@ public sealed partial class SceneRenderer
 
         var view = canvas.TotalMatrix;
         var key = new TextureRasterKey(plane, view, clip, image.UniqueId);
+        if (!CacheTextureBackground && previousDirectTexture != key)
+        {
+            previousDirectTexture = key;
+            return false;
+        }
         // A partial repaint can copy a sub-rectangle of a previously rendered monitor.
         int index = textureRasters.FindIndex(entry => entry.Key.Clip.Contains(clip) &&
             entry.Key with { Clip = clip } == key);

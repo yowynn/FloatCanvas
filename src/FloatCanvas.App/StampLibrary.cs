@@ -43,6 +43,7 @@ internal sealed class StampLibrary(string profileDirectory)
     private bool loaded;
     public string DirectoryPath { get; } = Path.Combine(Path.GetFullPath(profileDirectory), "stamps");
     private string CatalogPath => Path.Combine(DirectoryPath, "library.json");
+    internal object CatalogIdentity => catalog;
     public IReadOnlyList<StampEntry> Items => catalog.Items.AsReadOnly();
     public IReadOnlyList<Guid?> Pins => Array.AsReadOnly(catalog.Pins);
     public event Action? Changed;

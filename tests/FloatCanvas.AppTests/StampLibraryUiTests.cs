@@ -147,7 +147,13 @@ internal static class StampLibraryUiTests
         var buttons = Field<Dictionary<string, Controls.Button>>(window, "commandButtons");
         Controls.ListBoxItem Tile(Guid id) => Realized(list).Single(item => Equals(item.Tag, id));
         StampEntry Entry(Guid id) => list.Items.Cast<StampEntry>().Single(item => item.Id == id);
-        Controls.MenuItem Menu(Guid id, string key) => Tile(id).ContextMenu.Items.OfType<Controls.MenuItem>().Single(item => Equals(item.Tag, key));
+        OverlayContextMenu OpenItems(Guid id)
+        {
+            var menu = (OverlayContextMenu)Tile(id).ContextMenu;
+            menu.PrepareItems();
+            return menu;
+        }
+        Controls.MenuItem Menu(Guid id, string key) => OpenItems(id).Items.OfType<Controls.MenuItem>().Single(item => Equals(item.Tag, key));
         try
         {
             ShowFixture(window);
@@ -176,7 +182,7 @@ internal static class StampLibraryUiTests
             check(locale + " editable stamps cannot invoke the merged-source action", !buttons["Stamp.UseSource"].IsEnabled);
             var tile = Tile(merged); tile.RaiseEvent(new Input.MouseButtonEventArgs(Input.Mouse.PrimaryDevice, Environment.TickCount, Input.MouseButton.Right) { RoutedEvent = Input.Mouse.PreviewMouseDownEvent });
             check(locale + " right-click selects the target stamp before its context actions", ((StampEntry)list.SelectedItem).Id == merged && buttons["Stamp.UseSource"].IsEnabled);
-            var menu = Tile(merged).ContextMenu;
+            var menu = OpenItems(merged);
             menu.RaiseEvent(new Wpf.RoutedEventArgs(Controls.ContextMenu.OpenedEvent));
             check(locale + " a pinned stamp exposes only one unpin action alongside its normal management commands", menu.Items.OfType<Controls.MenuItem>().Any(item => Equals(item.Tag, "Stamp.Unpin")) &&
                 !menu.Items.OfType<Controls.MenuItem>().Any(item => Equals(item.Tag, "Stamp.Pin")) && Menu(merged, "Stamp.Unpin").Items.Count == 0);

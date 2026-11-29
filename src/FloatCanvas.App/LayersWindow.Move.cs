@@ -9,6 +9,7 @@ internal sealed partial class LayersWindow
 {
     private void ShowMoveDialog()
     {
+        if (finishMovePicker is not null) return;
         CommitRename();
         var session = getSession();
         if (!CanWrite || session.IsTransactionActive || session.Selection.Count == 0) return;
@@ -23,7 +24,11 @@ internal sealed partial class LayersWindow
         if (analysis.BlockReason is { } blocked) { status.Text = L.Get(blocked); return; }
         var moving = analysis.Eligible.ToArray();
         if (moving.Length == 0) return;
-        var dialog = new Window { Title = L.Get("Layers.MoveTo"), Width = 420, Height = 480, MinWidth = 300, MinHeight = 300, Owner = this, WindowStartupLocation = WindowStartupLocation.CenterOwner };
+        bool inPanel = IsVisible && document.Groups.Count >= 256;
+        var dialog = inPanel ? this : new Window { Title = L.Get("Layers.MoveTo"), Width = 420, Height = 480,
+            MinWidth = 300, MinHeight = 300, Owner = this, WindowStartupLocation = WindowStartupLocation.CenterOwner };
+        var frame = new System.Windows.Threading.DispatcherFrame();
+        void Finish() { if (inPanel) frame.Continue = false; else dialog.Close(); }
         var search = new TextBox { ToolTip = L.Get("Layers.SearchTarget"), Margin = new(0, 0, 0, 8) };
         System.Windows.Automation.AutomationProperties.SetName(search, L.Get("Layers.SearchTarget"));
         var targets = model.CreateList();
@@ -37,7 +42,8 @@ internal sealed partial class LayersWindow
         var actions = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
         var refreshTargets = new Button { Content = L.Get("LayerExperience.RefreshTargets"), MinHeight = 30, Margin = new(0,0,8,0), Visibility = Visibility.Collapsed };
         actions.Children.Add(refreshTargets);
-        var cancel = new Button { Content = L.Get("Dialog.Cancel"), IsCancel = true, MinHeight = 30, Margin = new(0,0,8,0) };
+        var cancel = new Button { Content = L.Get("Dialog.Cancel"), IsCancel = !inPanel, MinHeight = 30, Margin = new(0,0,8,0) };
+        if (inPanel) cancel.Click += (_, _) => Finish();
         actions.Children.Add(cancel); actions.Children.Add(apply);
         DockPanel.SetDock(actions, Dock.Bottom); body.Children.Add(actions);
         DockPanel.SetDock(notice, Dock.Bottom); body.Children.Add(notice);
@@ -46,7 +52,8 @@ internal sealed partial class LayersWindow
         noMatches.Children.Add(new TextBlock { Text = L.Get("Layers.NoTargetMatches"), TextWrapping = TextWrapping.Wrap, Margin = new(8), MaxWidth = 250 });
         var clearSearch = new Button { Content = L.Get("Layers.ClearTargetSearch"), MinHeight = PropertyPanelLayout.ControlHeight, Margin = new(8) };
         clearSearch.Click += (_, _) => search.Clear(); noMatches.Children.Add(clearSearch); targetArea.Children.Add(noMatches); body.Children.Add(targetArea);
-        dialog.Content = body; AppWindowChrome.ApplyDialog(dialog);
+        if (!inPanel) { dialog.Content = body; AppWindowChrome.ApplyDialog(dialog); }
+        else PropertyPanelLayout.Scope(body);
         bool stale = false, searching = false;
         void UpdateTarget()
         {
@@ -69,7 +76,6 @@ internal sealed partial class LayersWindow
         searchTimer.Tick += (_, _) => CompleteSearch();
         AppInputPolicy.AttachSearchEnter(search, CompleteSearch);
         search.TextChanged += (_, _) => { searching = true; apply.IsEnabled = false; searchTimer.Stop(); searchTimer.Start(); };
-        dialog.Closed += (_, _) => searchTimer.Stop();
         targets.SelectionChanged += (_, _) => UpdateTarget();
         refreshTargets.Click += (_, _) =>
         {
@@ -114,7 +120,7 @@ internal sealed partial class LayersWindow
             {
                 var result = session.CommitLayerMove(session.PrepareLayerMove(selected, target.Root, target.Id));
                 Refresh(); status.Text = L.Format("Layers.Moved", result.Moved.Count, target.Path, result.Skipped.Count);
-                if (result.Moved.Count == 0) { dialog.Close(); return; }
+                if (result.Moved.Count == 0) { Finish(); return; }
                 long generation = session.DocumentGeneration, history = session.HistoryNavigationVersion;
                 var retained = result.Moved.ToHashSet();
                 moveTargetValid = () =>
@@ -138,12 +144,53 @@ internal sealed partial class LayersWindow
                     }
                     catch (Exception error) { status.Text = error.Message; }
                 });
-                dialog.Close();
+                Finish();
             }
             catch (Exception ex) { notice.Text = ex.Message; }
         };
-        Populate(); SessionWindowCoordinator.ShowModal(dialog);
+        Populate();
+        if (!inPanel)
+        {
+            try { SessionWindowCoordinator.ShowModal(dialog); }
+            finally { searchTimer.Stop(); }
+            return;
+        }
+
+        // Avoid creating, activating and composing another HWND for large destination
+        // trees. The same form, validation and command handlers run in the layer panel.
+        var original = Content;
+        string title = Title;
+        var titleActions = Resources["CanvasWindowActions"] as FrameworkElement;
+        var focus = System.Windows.Input.Keyboard.FocusedElement as FrameworkElement;
+        void CancelKey(object sender, System.Windows.Input.KeyEventArgs args)
+        {
+            if (!args.Handled && args.Key == System.Windows.Input.Key.Escape) { args.Handled = true; Finish(); }
+        }
+        finishMovePicker = Finish;
+        KeyDown += CancelKey;
+        try
+        {
+            Title = L.Get("Layers.MoveTo");
+            AppWindowChrome.SetHeaderActions(this, null);
+            Content = body;
+            SessionWindowCoordinator.RunPanelModal(this, frame, () => search.Focus());
+        }
+        finally
+        {
+            KeyDown -= CancelKey; finishMovePicker = null;
+            searchTimer.Stop();
+            AppInputPolicy.DetachFormSubmit(this);
+            Content = original; Title = title;
+            AppWindowChrome.SetHeaderActions(this, titleActions);
+            if (IsVisible)
+            {
+                PrepareForShow();
+                if (IsActive && focus is { IsVisible: true, IsEnabled: true }) focus.Focus();
+            }
+        }
     }
+
+    private Action? finishMovePicker;
     private Func<bool>? moveTargetValid;
     private readonly Button viewMoveTarget = new() { Content = L.Get("Layers.ViewTarget"), Visibility = Visibility.Collapsed, MinHeight = 28 };
 }

@@ -43,7 +43,7 @@ internal sealed class StampLibraryWindow : Wpf.Window
     private CancellationTokenSource thumbnails = new();
     private Guid? selected;
     private int? selectedSlot;
-    private readonly System.Windows.Threading.DispatcherTimer searchDelay = new() { Interval = TimeSpan.FromMilliseconds(180) };
+    private readonly System.Windows.Threading.DispatcherTimer searchDelay = new() { Interval = TimeSpan.FromMilliseconds(90) };
     private readonly SemaphoreSlim thumbnailGate = new(2, 2);
     private readonly Dictionary<(Guid Id, Guid Revision), Imaging.BitmapSource> thumbnailCache = [];
     private readonly Queue<(Guid Id, Guid Revision)> thumbnailOrder = new();
@@ -51,6 +51,10 @@ internal sealed class StampLibraryWindow : Wpf.Window
     private readonly Controls.Button emptyAction = new() { MinWidth = 100, Margin = new(8) };
     private bool busy, closed;
     private bool preparing, refreshPending = true;
+    private object? shownCatalog;
+    private string? shownSearch, shownLanguage;
+    private CancellationTokenSource shelfThumbnails = new();
+    private StampEntry?[]? shownSlots;
     private string pendingStatus = "";
     private Wpf.Window? dialogOwner;
     public event Action<int>? CommandKey;
@@ -137,11 +141,11 @@ internal sealed class StampLibraryWindow : Wpf.Window
         search.TextChanged += (_, _) => { searchDelay.Stop(); refreshPending = true; if (IsVisible) searchDelay.Start(); };
         AppInputPolicy.AttachSearchEnter(search, () => { searchDelay.Stop(); Refresh(); });
         library.Changed += OnLibraryChanged;
-        Closed += (_, _) => { closed = true; searchDelay.Stop(); CloseTileMenus(); thumbnails.Cancel(); thumbnails.Dispose(); library.Changed -= OnLibraryChanged; };
+        Closed += (_, _) => { closed = true; shelfThumbnails.Cancel(); shelfThumbnails.Dispose(); searchDelay.Stop(); CloseTileMenus(); thumbnails.Cancel(); thumbnails.Dispose(); library.Changed -= OnLibraryChanged; };
         IsVisibleChanged += (_, _) =>
         {
             if (IsVisible) { refreshPending = true; PrepareForShow(); }
-            else { searchDelay.Stop(); CloseTileMenus(); thumbnails.Cancel(); refreshPending = true; }
+            else { searchDelay.Stop(); CloseTileMenus(); thumbnails.Cancel(); shelfThumbnails.Cancel(); refreshPending = true; }
         };
     }
 
@@ -190,9 +194,18 @@ internal sealed class StampLibraryWindow : Wpf.Window
         preparing = true; refreshPending = false;
         try
         {
+            string query = search.Text.Trim();
+            bool catalogChanged = !ReferenceEquals(shownCatalog, library.CatalogIdentity) || shownLanguage != L.CurrentLanguage || shelfThumbnails.IsCancellationRequested;
+            if (!catalogChanged && !thumbnails.IsCancellationRequested && shownSearch == query)
+            {
+                if ((grid.SelectedItem as StampEntry)?.Id != selected)
+                    grid.SelectedItem = grid.Items.Cast<StampEntry>().FirstOrDefault(item => item.Id == selected);
+                SetBusyControls(); ShowStatus(pendingStatus); return;
+            }
+            bool languageChanged = shownLanguage != L.CurrentLanguage;
+            shownCatalog = library.CatalogIdentity; shownLanguage = L.CurrentLanguage; shownSearch = query;
             thumbnails.Cancel(); thumbnails.Dispose(); thumbnails = new();
-            var token = thumbnails.Token;
-            var items = library.Items.Where(item => item.Name.Contains(search.Text.Trim(), StringComparison.CurrentCultureIgnoreCase)).ToArray();
+            var items = library.Items.Where(item => item.Name.Contains(query, StringComparison.CurrentCultureIgnoreCase)).ToArray();
             emptyText.Visibility = emptyAction.Visibility = items.Length == 0 ? Wpf.Visibility.Visible : Wpf.Visibility.Collapsed;
             if (items.Length == 0)
             {
@@ -200,7 +213,17 @@ internal sealed class StampLibraryWindow : Wpf.Window
                 emptyAction.Content = L.Get(search.Text.Length > 0 ? "Audit.ClearSearch" : "Audit.SelectObjects");
             }
             Guid? keep = selected;
-            RefreshSlots(token);
+            if (catalogChanged)
+            {
+                var pins = library.Pins;
+                var slots = pins.Select(id => id is null ? null : library.Items.FirstOrDefault(entry => entry.Id == id)).ToArray();
+                if (languageChanged || shelfThumbnails.IsCancellationRequested || shownSlots is null || !slots.SequenceEqual(shownSlots))
+                {
+                    shownSlots = slots;
+                    shelfThumbnails.Cancel(); shelfThumbnails.Dispose(); shelfThumbnails = new();
+                    RefreshSlots(slots, shelfThumbnails.Token);
+                }
+            }
             CloseTileMenus();
             grid.ItemsSource = items;
             grid.SelectedItem = items.FirstOrDefault(item => item.Id == keep);
@@ -232,7 +255,7 @@ internal sealed class StampLibraryWindow : Wpf.Window
         var mode = new Controls.TextBlock { Text = L.Get(entry.Mode == StampSaveMode.SharedPrefab ? "Prefab.SharedStampBadge" : entry.Mode == StampSaveMode.EditableGroup ? "StampShelf.Group" : "StampShelf.Raster"), FontSize = 11, TextAlignment = Wpf.TextAlignment.Center, Margin = new(0, 3, 0, 0), Tag = "Stamp.Mode" };
         mode.SetResourceReference(Controls.TextBlock.ForegroundProperty, "CanvasMuted"); tile.Children.Add(mode);
         item.Content = tile; item.Margin = new(TileMargin); item.Padding = new(TilePadding); item.BorderThickness = new(TileBorder);
-        Wpf.Automation.AutomationProperties.SetName(item, entry.Name); item.ContextMenu = TileContextMenu(entry.Id);
+        Wpf.Automation.AutomationProperties.SetName(item, entry.Name); item.ContextMenu = EntryContextMenu(entry.Id, null, null, defer: true);
         if (!item.Resources.Contains("tile-events"))
         {
             item.Resources["tile-events"] = true;
@@ -245,15 +268,25 @@ internal sealed class StampLibraryWindow : Wpf.Window
         LoadThumbnail(entry, image, item, linked.Token, placeholder);
     }
 
-    private IEnumerable<Controls.ListBoxItem> RealizedTiles() => grid.Items.Cast<StampEntry>().Select(entry => grid.ItemContainerGenerator.ContainerFromItem(entry)).OfType<Controls.ListBoxItem>();
+    private IEnumerable<Controls.ListBoxItem> RealizedTiles() => Visit(grid);
 
-    private void RefreshSlots(CancellationToken token)
+    private static IEnumerable<Controls.ListBoxItem> Visit(Wpf.DependencyObject visual)
+    {
+        for (int i = 0; i < Media.VisualTreeHelper.GetChildrenCount(visual); i++)
+        {
+            var child = Media.VisualTreeHelper.GetChild(visual, i);
+            if (child is Controls.ListBoxItem tile) yield return tile;
+            else foreach (var nested in Visit(child)) yield return nested;
+        }
+    }
+
+    private void RefreshSlots(IReadOnlyList<StampEntry?> slots, CancellationToken token)
     {
         slotShelf.Children.Clear(); slotButtons.Clear(); slotClearButtons.Clear();
         for (int index = 0; index < 10; index++)
         {
             int slotIndex = index, digit = (index + 1) % 10;
-            var entry = library.Items.FirstOrDefault(item => item.Id == library.Pins[index]);
+            var entry = slots[index];
             var image = new Controls.Image { Stretch = Media.Stretch.Uniform, UseLayoutRounding = false, SnapsToDevicePixels = false };
             var button = new SelectionTileButton { Content = image, MinWidth = 0, MinHeight = 0, BorderThickness = new(2), Padding = new(5),
                 Width = SlotSide, Height = SlotSide, Margin = new(0), HorizontalAlignment = Wpf.HorizontalAlignment.Center, HorizontalContentAlignment = Wpf.HorizontalAlignment.Stretch,
@@ -301,8 +334,9 @@ internal sealed class StampLibraryWindow : Wpf.Window
 
     private int FirstPinnedSlot(Guid id)
     {
-        for (int index = 0; index < 10; index++)
-            if (library.Pins[index] == id) return index;
+        var pins = library.Pins;
+        for (int index = 0; index < pins.Count; index++)
+            if (pins[index] == id) return index;
         return -1;
     }
 
@@ -547,9 +581,16 @@ internal sealed class StampLibraryWindow : Wpf.Window
 
     private OverlayContextMenu TileContextMenu(Guid id) => EntryContextMenu(id,null,null);
     internal OverlayContextMenu CreateToolbarMenu(Guid id,int slot,Wpf.Window owner) => EntryContextMenu(id,slot,owner);
-    private OverlayContextMenu EntryContextMenu(Guid id,int? toolbarSlot,Wpf.Window? owner)
+    private OverlayContextMenu EntryContextMenu(Guid id,int? toolbarSlot,Wpf.Window? owner, bool defer = false)
     {
         var menu = new OverlayContextMenu();
+        if (defer) menu.BuildItems = () => PopulateEntryMenu(menu, id, toolbarSlot, owner);
+        else PopulateEntryMenu(menu, id, toolbarSlot, owner);
+        return menu;
+    }
+
+    private void PopulateEntryMenu(OverlayContextMenu menu, Guid id, int? toolbarSlot, Wpf.Window? owner)
+    {
         void RunEntryAsync(Func<Task> action) => RunAsync(async()=>
         {
             selected=id;var previous=dialogOwner;dialogOwner=owner;
@@ -596,7 +637,6 @@ internal sealed class StampLibraryWindow : Wpf.Window
                 item.IsEnabled = ready && library.Items.Any(entry => entry.Id == id && entry.Mode == StampSaveMode.RasterMerge);
             unpin.IsEnabled = ready && FirstPinnedSlot(id) >= 0;
         };
-        return menu;
     }
 
     private void CloseTileMenus()

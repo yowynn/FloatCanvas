@@ -481,6 +481,18 @@ internal sealed class OverlayContextMenu : ContextMenu
             if (menu.IsOpen) menu.IsOpen = false;
         }
     }
+    protected override void OnOpened(RoutedEventArgs e)
+    {
+        PrepareItems();
+        base.OnOpened(e);
+    }
+    internal Action? BuildItems { private get; set; }
+    internal void PrepareItems()
+    {
+        if (BuildItems is not { } build) return;
+        build();
+        BuildItems = null;
+    }
     internal bool TargetPressToggles { get; set; }
     private OverlayPopupWindow? window;
     private OverlayWindowScope? ordinaryScope;
@@ -578,6 +590,7 @@ internal sealed class OverlayContextMenu : ContextMenu
         {
             if(value && window is null)
             {
+                PrepareItems();
                 var scope=OverlayWindowScope.Current;
                 if(scope is null || PlacementTarget is { } target && Window.GetWindow(target) is { } owner && OverlayWindowScope.IsRegularWindow(owner))
                 {

@@ -140,6 +140,7 @@ internal static class ProjectionUnsafeHoverTests
             document.Canvas.Projection.Enabled = false;
             editor.Tool = EditorTool.Freehand;
             editor.Style.StrokeWidth = 20; editor.Style.Foreground = 0xFF0080FF;
+            using var modifiers = new ThreadModifierScope(System.Windows.Input.ModifierKeys.None);
             Observe(new(100, 100)); Invoke(session, "UpdateBrushTipDamage");
             var center = Pixel(100, 100);
             var inside = Alpha(109, 100);

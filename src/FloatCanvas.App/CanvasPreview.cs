@@ -159,6 +159,10 @@ internal sealed class CanvasPreviewRenderer : IDisposable
     internal long TextureBackgroundBuilds => renderer.TextureBackgroundBuilds;
     internal CanvasPreviewRenderer() => cache = new(renderer);
 
+    internal bool RetainFilterPrefix { get; init; } = true;
+    internal long FilterPrefixHits => filterPrefix.Hits;
+    private readonly FilterPreviewPrefix filterPrefix = new();
+
     internal CanvasPreviewFrame Render(CanvasPreviewSnapshot snapshot)
     {
         snapshot = ResolveWorldSnapshot(snapshot);
@@ -205,6 +209,8 @@ internal sealed class CanvasPreviewRenderer : IDisposable
                 snapshot.PresentationFrame is null && snapshot.WindowFrames is null;
             var damage = view != CanvasViewTransform.Identity && !partialEdit && !rotation ? null :
                 CanvasPreviewDamage.Between(previous, snapshot, renderer, assets, out firstChanged, presentationDamage, windowDamage);
+            int filterIndex = filterPrefix.Prepare(previous, snapshot, RetainFilterPrefix && gpuWorkload, renderer, assets, out var filterDamage);
+            if (filterDamage is not null) damage = filterDamage;
             rotation &= damage is not null;
             // Only cache paint below the earliest moving occurrence. Drawing everything above it
             // directly preserves translucent overlaps and Skia's original coverage rounding.
@@ -225,11 +231,13 @@ internal sealed class CanvasPreviewRenderer : IDisposable
                     canvas.Translate((float)snapshot.Context.Origin.X, (float)snapshot.Context.Origin.Y);
                     var matrix = new SKMatrix((float)view.Zoom, 0, (float)view.Offset.X, 0, (float)view.Zoom, (float)view.Offset.Y, 0, 0, 1);
                     canvas.Concat(in matrix);
-                    if (snapshot.ScreenDraft is { } screenDraft) renderer.DrawWithScreenDraft(canvas, display, assets, screenDraft);
+                    if (filterIndex >= 0) filterPrefix.Draw(surface, renderer, display, assets, filterIndex);
+                    else if (snapshot.ScreenDraft is { } screenDraft) renderer.DrawWithScreenDraft(canvas, display, assets, screenDraft);
                     else if (rotation && !partial && rotationPrefix < document.Elements.Count)
                         cache.DrawGroupRotation(canvas, display, assets, continuing ? previous!.Revision : snapshot.Revision,
                             snapshot.Transaction, rotationPrefix, snapshot.Context, blocks);
-                    else if (partial || view != CanvasViewTransform.Identity) renderer.Draw(canvas, display, assets);
+                    else if (partial) renderer.DrawPartialRaster(canvas, display, assets);
+                    else if (view != CanvasViewTransform.Identity) renderer.Draw(canvas, display, assets);
                     else cache.DrawOnClearedRasterTarget(surface, display, assets, snapshot.Revision, snapshot.Transaction,
                         snapshot.First, snapshot.Last, snapshot.BypassCache, snapshot.SceneIdentity);
                     if (snapshot.Context.Calibration && !snapshot.Context.Placing)
@@ -272,6 +280,7 @@ internal sealed class CanvasPreviewRenderer : IDisposable
                 PickingWindowFrames = windowFrames?.Retain(), WindowOwnerContext = windowFrames?.OwnerContext, WindowInfo = windows
             };
         }
+        catch { filterPrefix.Dispose(); throw; }
         finally { renderer.LiveBackdrop = null; renderer.NavigationSource = null; renderer.PresentationFrame = null; renderer.WindowFrames = null; renderer.WindowOwnerContext = null; }
     }
 
@@ -357,7 +366,7 @@ internal sealed class CanvasPreviewRenderer : IDisposable
         };
     }
 
-    public void Dispose() { cache.Dispose(); renderer.Dispose(); targets.Dispose(); }
+    public void Dispose() { filterPrefix.Dispose(); cache.Dispose(); renderer.Dispose(); targets.Dispose(); }
 }
 
 /// <summary>UI requests carry no queued snapshots. While busy, remember only that a newer value exists;

@@ -235,7 +235,7 @@ public sealed class OverlaySceneCache(SceneRenderer renderer) : IDisposable
             }
             if (SeparateTexture(document)) renderer.DrawPlaneColor(canvas, document, assets, true);
             DrawSegment(canvas, entry.Prefix, tile);
-            if (dynamic) renderer.DrawElements(canvas, document.Elements, assets, dynamicFirst, dynamicLast + 1, drawArea: drawArea);
+            if (dynamic) renderer.DrawElements(canvas, document.Elements, assets, dynamicFirst, dynamicLast + 1, drawArea: drawArea, baseRaster: rotation && opacity == 1);
             DrawSegment(canvas, entry.Suffix, tile);
             if (opacity < 1 && !inPlaceOpacity) canvas.Restore();
             return inPlaceOpacity;

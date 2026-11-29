@@ -51,14 +51,20 @@ public static partial class SceneEvaluation
     public static EvaluatedScene UpdatePlacements(SceneDocument source, EvaluatedScene previous, IEnumerable<Guid> changedContainers,
         SceneEvaluationCache definitions)
     {
-        var graph = new SceneGraph(source);
+        var topology = previous.FrozenTopology;
+        if (topology is not null && !topology.CanSharePlacementTopology(source))
+            return BuildFrozen(source, definitions);
+        var graph = topology is null ? new SceneGraph(source) : new SceneGraph(source, topology);
         var nodes = graph.NormalizeSelection(changedContainers);
         var leaves = previous.Leaves.ToArray();
-        foreach (var leaf in ResolveHostNodes(source, nodes, graph, definitions, previous))
+        var affected = ResolveHostNodes(source, nodes, graph, definitions, previous);
+        var indices = new int[affected.Count];
+        for (int i = 0; i < affected.Count; i++)
         {
-            int index = previous.IndexOf(leaf.RuntimeElementId);
+            var leaf = affected[i];
+            int index = previous.RenderIndexOf(leaf.RuntimeElementId);
             if (index < 0) throw new InvalidOperationException("A placement update cannot change occurrence identity.");
-            leaves[index] = leaf;
+            leaves[index] = leaf; indices[i] = index;
         }
         var old = previous.RenderDocument;
         var render = new SceneDocument
@@ -69,7 +75,7 @@ public static partial class SceneEvaluation
             Canvas = source.Canvas.Clone(), Viewport = source.Viewport, AuthoringReference = source.AuthoringReference,
             LayerOpacity = source.LayerOpacity, NextNumber = source.NextNumber
         };
-        var result = new EvaluatedScene(render, previous, Array.AsReadOnly(leaves), graph, nodes.SelectMany(graph.DescendantNodeIds));
+        var result = new EvaluatedScene(render, previous, Array.AsReadOnly(leaves), graph, nodes.SelectMany(graph.DescendantNodeIds), indices) { FrozenTopology = topology is null ? null : graph };
         runtimeViews.Add(render, result); return result;
     }
 }

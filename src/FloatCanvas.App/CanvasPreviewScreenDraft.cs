@@ -13,7 +13,7 @@ internal sealed partial class FrozenSceneEvaluation
     internal bool TryScreenDraftSlot(Guid? scopeId, out int index, out bool visible)
     {
         var evaluation = value.Value;
-        index = evaluation.Scene.Leaves.Count; visible = true;
+        index = evaluation.Leaves.Count; visible = true;
         if (scopeId is not { } scope) return true;
         if (screenDraftSlots.TryGetValue(scope, out var cached))
         { index = cached.Index; visible = cached.Visible; return true; }
@@ -28,8 +28,8 @@ internal sealed partial class FrozenSceneEvaluation
 
         int EndOfContext(Guid id)
         {
-            var leaves = evaluation.Scene.OccurrencesOfHostNode(id);
-            if (leaves.Count > 0) return leaves.Max(leaf => evaluation.Indices[leaf.RuntimeElementId]) + 1;
+            var leaves = evaluation.OccurrencesOfHostNode(id);
+            if (leaves.Count > 0) return leaves.Max(leaf => evaluation.RenderIndexOf(leaf.RuntimeElementId)) + 1;
             // Empty folders have a real slot, even though they have no occurrence. Search
             // following siblings, then following siblings of their enclosing paint context.
             Guid? current = id;
@@ -42,12 +42,12 @@ internal sealed partial class FrozenSceneEvaluation
                 if (at < 0) throw new InvalidOperationException("An atomic folder is missing its paint slot.");
                 for (int position = at + 1; position < order.Count; position++)
                 {
-                    var following = evaluation.Scene.OccurrencesOfHostNode(order[position]);
-                    if (following.Count > 0) return following.Min(leaf => evaluation.Indices[leaf.RuntimeElementId]);
+                    var following = evaluation.OccurrencesOfHostNode(order[position]);
+                    if (following.Count > 0) return following.Min(leaf => evaluation.RenderIndexOf(leaf.RuntimeElementId));
                 }
                 current = parent;
             }
-            return evaluation.Scene.Leaves.Count;
+            return evaluation.Leaves.Count;
         }
     }
 }

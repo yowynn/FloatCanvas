@@ -80,10 +80,17 @@ internal sealed class GpuRenderContext : IDisposable
         return surface;
     }
 
-    internal void ReadPixels(SKSurface surface, DibBuffer buffer)
+    internal void ReadPixels(SKSurface surface, DibBuffer buffer, SKRect? damage = null)
     {
+        var info = buffer.ImageInfo;
+        int x = 0, y = 0, stride = info.RowBytes;
+        if (damage is { } rect)
+        {
+            x = (int)rect.Left; y = (int)rect.Top;
+            info = info.WithSize((int)rect.Width, (int)rect.Height);
+        }
         if (context is null || context.IsAbandoned ||
-            !surface.ReadPixels(buffer.ImageInfo, buffer.Pixels, buffer.ImageInfo.RowBytes, 0, 0))
+            !surface.ReadPixels(info, buffer.Pixels + y * stride + x * 4, stride, x, y))
             throw new InvalidOperationException("GPU frame readback failed.");
     }
 

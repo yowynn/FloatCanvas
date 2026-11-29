@@ -22,6 +22,8 @@ internal static class Program
         {
             if (args is ["--canvas-custom-material-child", var profile, var imageId]) { CanvasTextureNativePickerTests.VerifyColdCache(profile, imageId, Assert); return 0; }
             if (args is ["--canvas-cold-recovery-child", var recoveryProfile]) { CanvasApplyTests.RunColdRecoveryChild(Assert, recoveryProfile); return 0; }
+            if (args is ["--project-performance", _] or ["--project-performance", _, _])
+                return ProjectPerformanceGate.Run(args[1], args.Length == 3 ? args[2] : null);
             if (args.Contains("--isolated-ui-desktop")) return IsolatedUiDesktop.Run(args);
             if (args is ["--composite-export-only", var exportDirectory]) { CompositeExportTests.Run(Assert, exportDirectory); return 0; }
             if (args is ["--view-capture-only" or "--view-capture-desktop-only", var viewCaptureDirectory])

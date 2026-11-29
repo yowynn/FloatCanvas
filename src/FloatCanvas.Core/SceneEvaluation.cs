@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.Collections.Immutable;
 using System.Security.Cryptography;
 using System.Text;
 using System.Runtime.CompilerServices;
@@ -26,6 +27,8 @@ public sealed class EvaluatedScene
     private readonly IReadOnlyDictionary<Guid, ContainerPlacementContext> containers;
     private readonly IReadOnlyDictionary<Guid, bool> visible, locked;
     private readonly IReadOnlyDictionary<Guid, double> inheritedOpacity;
+    private readonly record struct PlacementUpdate(LayerPlacement World, ContainerPlacementContext Container, double Opacity, bool Visible, bool Locked);
+    private readonly ImmutableDictionary<Guid, PlacementUpdate> updates = ImmutableDictionary<Guid, PlacementUpdate>.Empty;
     private readonly IReadOnlyDictionary<Guid, int> runtime;
     private readonly IReadOnlyDictionary<OccurrencePath, int> occurrences;
     private readonly IReadOnlyDictionary<SourceNodeAddress, IReadOnlyList<int>> sourceOccurrences;
@@ -63,7 +66,7 @@ public sealed class EvaluatedScene
     {
         RenderDocument = renderDocument; Leaves = baseScene.Leaves;
         parents = baseScene.parents; placements = baseScene.placements; containers = baseScene.containers; visible = baseScene.visible; locked = baseScene.locked;
-        inheritedOpacity = baseScene.inheritedOpacity;
+        inheritedOpacity = baseScene.inheritedOpacity; updates = baseScene.updates;
         runtime = baseScene.runtime; occurrences = baseScene.occurrences;
         sourceOccurrences = baseScene.sourceOccurrences; hostOccurrences = baseScene.hostOccurrences;
     }
@@ -75,22 +78,27 @@ public sealed class EvaluatedScene
         System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
     }
     internal EvaluatedScene(SceneDocument renderDocument, EvaluatedScene previous, IReadOnlyList<ResolvedLeaf> leaves,
-        SceneGraph graph, IEnumerable<Guid> changedNodes) : this(renderDocument, previous)
+        SceneGraph graph, IEnumerable<Guid> changedNodes, int[] changedIndices) : this(renderDocument, previous)
     {
         Leaves = leaves;
-        var nextPlacements = previous.placements.ToDictionary();
-        var nextContainers = previous.containers.ToDictionary();
-        var nextOpacity = previous.inheritedOpacity.ToDictionary();
+        placementBase = new(previous); changedPlacementIndices = Array.AsReadOnly(changedIndices);
+        var delta = previous.updates.ToBuilder();
         foreach (var id in changedNodes)
         {
-            nextPlacements[id] = graph.NodeWorldPlacement(id);
-            nextOpacity[id] = graph.InheritedOpacity(id);
-            if (graph.FindGroup(id) is not null) nextContainers[id] = graph.ScopeContainerPlacement(id);
+            var container = graph.FindGroup(id) is null ? default : graph.ScopeContainerPlacement(id);
+            delta[id] = new(graph.NodeWorldPlacement(id), container, graph.InheritedOpacity(id), graph.IsVisible(id), graph.IsLocked(id));
         }
-        placements = nextPlacements; containers = nextContainers;
-        inheritedOpacity = nextOpacity;
+        updates = delta.ToImmutable();
     }
-    internal int IndexOf(Guid runtimeId) => runtime.GetValueOrDefault(runtimeId, -1);
+    private readonly WeakReference<EvaluatedScene>? placementBase;
+    private readonly IReadOnlyList<int>? changedPlacementIndices;
+    /// <summary>Exact affected paint slots only when the caller is displaying the immediate base revision.</summary>
+    public IReadOnlyList<int>? PlacementChangesSince(EvaluatedScene? prior) =>
+        placementBase is not null && placementBase.TryGetTarget(out var scene) && ReferenceEquals(prior, scene) ? changedPlacementIndices : null;
+
+    internal SceneGraph? FrozenTopology { get; init; }
+    /// <summary>Paint index of a resolved occurrence, or -1 when absent.</summary>
+    public int RenderIndexOf(Guid runtimeId) => runtime.GetValueOrDefault(runtimeId, -1);
     public SceneDocument RenderDocument { get; }
     public IReadOnlyList<ResolvedLeaf> Leaves { get; }
     /// <summary>Runtime identity, or a real host leaf's unchanged identity; never the first match of a definition source ID.</summary>
@@ -104,8 +112,8 @@ public sealed class EvaluatedScene
     public RootCanvasKind RootCanvasOf(Guid runtimeElementId) => RenderDocument.RootCanvasAssignments.GetValueOrDefault(runtimeElementId);
     /// <summary>Instances are selected as a whole; member locks apply when editing the definition's own graph.</summary>
     public bool IsPickableOccurrence(Guid runtimeElementId, bool? visibleOverride = null) => FindOccurrence(runtimeElementId) is { } leaf && (visibleOverride ?? leaf.RenderElement.Visible) &&
-        (leaf.Source.DefinitionId is not null ? !locked[leaf.HostNodeId] : !leaf.RenderElement.Locked);
-    public LayerPlacement GetWorldPlacement(Guid nodeId) => placements[nodeId];
+        (leaf.Source.DefinitionId is not null ? !(updates.TryGetValue(leaf.HostNodeId, out var update) ? update.Locked : locked[leaf.HostNodeId]) : !leaf.RenderElement.Locked);
+    public LayerPlacement GetWorldPlacement(Guid nodeId) => updates.TryGetValue(nodeId, out var update) ? update.World : placements[nodeId];
     public Guid? ResolveSelectableNode(Guid runtimeElementId, Guid? editScopeId = null)
     {
         if (FindOccurrence(runtimeElementId) is not { } leaf) return null;
@@ -126,9 +134,12 @@ public sealed class EvaluatedScene
         var result = draft.Clone();
         if (draft.GroupId is { } parent)
         {
-            result = containers[parent].Resolve(draft); result.Visible &= visible[parent]; result.Locked |= locked[parent];
+            if (updates.TryGetValue(parent, out var update))
+            { result = update.Container.Resolve(draft); result.Visible &= update.Visible; result.Locked |= update.Locked; }
+            else
+            { result = containers[parent].Resolve(draft); result.Visible &= visible[parent]; result.Locked |= locked[parent]; }
         }
-        result.Style.Opacity *= inheritedOpacity.GetValueOrDefault(draft.Id, 1);
+        result.Style.Opacity *= updates.TryGetValue(draft.Id, out var own) ? own.Opacity : inheritedOpacity.GetValueOrDefault(draft.Id, 1);
         result.GroupId = null; return result;
     }
 }
@@ -184,6 +195,13 @@ public static partial class SceneEvaluation
     }
     /// <summary>Builds once from a frozen source, or afresh for a mutable public render/export. Never reads external files.</summary>
     public static EvaluatedScene Build(SceneDocument source, SceneEvaluationCache? immutableDefinitions = null)
+        => BuildCore(source, immutableDefinitions, false);
+
+    /// <summary>Retain the validated topology for placement-only revisions of an immutable snapshot.</summary>
+    public static EvaluatedScene BuildFrozen(SceneDocument source, SceneEvaluationCache? immutableDefinitions = null)
+        => BuildCore(source, immutableDefinitions, true);
+
+    private static EvaluatedScene BuildCore(SceneDocument source, SceneEvaluationCache? immutableDefinitions, bool frozenSource)
     {
         if (source.IsRuntimeEvaluated && RuntimeView(source) is { } existing) return existing;
         if (!source.IsRuntimeEvaluated && (source.Instances.Count > 0 || source.Definitions.Count > 0)) PrefabClosure.Validate(source);
@@ -212,7 +230,7 @@ public static partial class SceneEvaluation
             LayerOpacity = source.LayerOpacity, NextNumber = source.NextNumber,
             DisplayLayout = source.DisplayLayout.Select(display => display.Clone()).ToList()
         };
-        var result = new EvaluatedScene(renderDocument, leaves.AsReadOnly(), parents, placements, visible, locked, containers, graph);
+        var result = new EvaluatedScene(renderDocument, leaves.AsReadOnly(), parents, placements, visible, locked, containers, graph) { FrozenTopology = frozenSource ? graph : null };
         runtimeViews.Add(renderDocument, result); return result;
 
         void Expand(SceneGraph current, Guid? definitionId, ContainerPlacementContext incoming, bool inheritedVisible,

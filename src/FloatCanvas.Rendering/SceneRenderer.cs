@@ -45,6 +45,20 @@ public sealed partial class SceneRenderer : IDisposable
     }
 
     /// <summary>Preserves the caller's matrix and clip. Viewport is in document coordinates.</summary>
+    private RectD? repaintArea;
+    private readonly System.Runtime.CompilerServices.ConditionalWeakTable<CanvasElement, FrozenBounds> frozenBounds = new();
+    private sealed record FrozenBounds(Projective2D Plane, RectD Bounds);
+
+    // Worker-owned immutable world leaves. Keep the original Skia clip and cull only
+    // ink envelopes known to be independent of the surrounding pixels.
+    internal void DrawPartialRaster(SKCanvas canvas, SceneDocument document, AssetLibrary assets)
+    {
+        var clip = canvas.LocalClipBounds;
+        repaintArea = new RectD(clip.Left, clip.Top, clip.Width, clip.Height).Inflate(4);
+        try { Draw(canvas, document, assets); }
+        finally { repaintArea = null; }
+    }
+
     public void Draw(SKCanvas canvas, SceneDocument document, AssetLibrary assets, bool includeBackground = true,
         SceneRenderSpace space = SceneRenderSpace.ScreenComposite, bool includeCanvasBackground = true, bool calibrationReference = false, bool includeGrid = true)
     {
@@ -83,7 +97,7 @@ public sealed partial class SceneRenderer : IDisposable
                 }
                 if (!photograph) DrawPlaneColor(canvas, document, assets, includeCanvasBackground);
                 if (includeGrid) DrawGrid(canvas, document);
-                DrawElements(canvas, document.Elements, assets, 0, document.Elements.Count);
+                DrawElements(canvas, document.Elements, assets, 0, document.Elements.Count, drawArea: repaintArea, baseRaster: (saved == 1 || repaintArea.HasValue) && opacity == 1);
                 if (opacity < 1) canvas.Restore();
             }
             if (includeGrid && calibrationReference && space == SceneRenderSpace.ScreenComposite)
@@ -135,18 +149,39 @@ public sealed partial class SceneRenderer : IDisposable
     }
     /// <summary>Draws raw annotation alpha in original z order; the caller owns viewport and global opacity.</summary>
     internal void DrawElements(SKCanvas canvas, IReadOnlyList<CanvasElement> elements, AssetLibrary assets, int first, int endExclusive,
-        SceneDocument? sourceDocument = null, RectD? drawArea = null)
+        SceneDocument? sourceDocument = null, RectD? drawArea = null, bool baseRaster = false)
     {
         var document = sourceDocument ?? _drawingDocument;
         var transform = TransformFor(document);
+        bool frozenPartial = repaintArea.HasValue || baseRaster && drawArea.HasValue;
+        bool covered = frozenPartial && document is { IsRuntimeEvaluated: true, RootCanvasAssignments.Count: 0 } &&
+            !document.Canvas.Projection.Enabled && endExclusive - first >= 64 &&
+            MarkCoveredLayers(canvas, elements, first, endExclusive, transform, drawArea!.Value);
         for (int i = first; i < endExclusive; i++)
-            if (elements[i].Visible && (_renderSpace != SceneRenderSpace.PlaneContent || document is null || RootOf(document, elements[i]) == RootCanvasKind.Main))
+            if ((!covered || !coveredLayers[i]) && elements[i].Visible && (_renderSpace != SceneRenderSpace.PlaneContent || document is null || RootOf(document, elements[i]) == RootCanvasKind.Main))
             {
                 // Fitted glyphs, unfiltered images and filled shapes have known ink envelopes.
                 // Keep text overhangs and effects with destination dependencies on the normal path.
-                if (drawArea is { } area && _mapping is not null && (elements[i].Kind is ElementKind.Emoji or ElementKind.Image ||
-                    ElementGeometry.IsBoxShape(elements[i].Kind)) &&
-                    !_mapping.ProjectedBounds(elements[i], includeStroke: true).Intersects(area)) continue;
+                var item = elements[i];
+                if (drawArea is { } area && _mapping is not null &&
+                    (item.Kind is ElementKind.Emoji or ElementKind.Image or ElementKind.Line or ElementKind.Symbol || ElementGeometry.IsBoxShape(item.Kind)))
+                {
+                    RectD bounds;
+                    if (frozenPartial && !item.IsBillboard && document is { IsRuntimeEvaluated: true, RootCanvasAssignments.Count: 0 } &&
+                        !document.Canvas.Projection.Enabled)
+                    {
+                        if (!frozenBounds.TryGetValue(item, out var cached) || cached.Plane != transform)
+                        {
+                            cached = new(transform, _mapping.ProjectedBounds(item, includeStroke: true));
+                            frozenBounds.AddOrUpdate(item, cached);
+                        }
+                        bounds = cached.Bounds;
+                    }
+                    else bounds = _mapping.ProjectedBounds(item, includeStroke: true);
+                    if (!bounds.Intersects(area)) continue;
+                }
+                if (baseRaster && elements[i].Kind == ElementKind.Emoji && document is not null &&
+                    DrawRetainedEmoji(canvas, elements[i], assets, transform, document)) continue;
                 if (ElementGeometry.IsLiveEffect(elements[i].Kind)) DrawLivePixelate(canvas, elements, i, assets);
                 else DrawElement(canvas, elements[i], assets, transform, document);
             }
@@ -614,6 +649,9 @@ public sealed partial class SceneRenderer : IDisposable
         canvas.DrawImage(image, source, ToRect(layout.Destination), Linear, _paint);
     }
 
+    internal SKSizeI? DecodedImageSize(string assetId) => _images.TryGetValue(assetId, out var entry)
+        ? new(entry.Image.Width, entry.Image.Height) : null;
+
     private SKImage GetImage(string assetId, AssetLibrary assets)
     {
         if (PresentedImages?.TryGet(assetId, out var presented, out _) == true) return presented;
@@ -692,6 +730,7 @@ public sealed partial class SceneRenderer : IDisposable
 
     private void TrimCaches()
     {
+        while (emojiRasterBytes > EmojiRasterLimit && DropOldestEmojiRaster(force: true)) { }
         TrimHighlighterRasters();
         if (CachedElementOpacityBytes > Math.Max(0, Math.Min(CacheByteLimit, 64L * 1024 * 1024))) ReleaseElementOpacitySurface();
         foreach (var id in _paths.Where(p => p.Value.Used < _clock - 2).Select(p => p.Key).ToArray())
@@ -724,6 +763,7 @@ public sealed partial class SceneRenderer : IDisposable
     public void Dispose()
     {
         if (_disposed) return;
+        ClearEmojiRasters();
         _disposed = true;
         foreach (var stroke in _highlighterStrokes.Values) stroke.Dispose();
         _highlighterStrokes.Clear(); _highlighterWorkingId = null;

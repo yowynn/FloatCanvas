@@ -17,7 +17,11 @@ try {
     & (Join-Path $PSScriptRoot 'Build-SystemOverlayNative.ps1') -OutputDirectory (Join-Path $projectRoot 'artifacts/native-tests') -RunTests
     foreach ($suite in @('Core', 'Rendering', 'Storage', 'Windows', 'App')) {
         Write-Host "Running $suite checks (no UI or injected input)."
-        & dotnet run --project "tests/FloatCanvas.${suite}Tests" -c $Configuration
+        $runArgs = @('run', '--project', "tests/FloatCanvas.${suite}Tests", '-c', $Configuration)
+        # Keep the detached WPF tests on their own desktop; they synthesize input
+        # and must not inherit the interactive user's changing modifier state.
+        if ($suite -eq 'App') { $runArgs += @('--', '--isolated-ui-desktop') }
+        & dotnet @runArgs
         if ($LASTEXITCODE -ne 0) { throw "$suite checks failed with exit code $LASTEXITCODE" }
     }
     if ($Platform) {

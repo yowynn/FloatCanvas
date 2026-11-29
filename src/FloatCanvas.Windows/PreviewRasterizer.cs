@@ -74,7 +74,8 @@ public sealed class PreviewRasterizer : IDisposable
             {
                 foreach (var bounds in outputs)
                 {
-                    bool initial = !buffers.ContainsKey(bounds) || requireFullFrame;
+                    bool initial = !buffers.ContainsKey(bounds) || requireFullFrame ||
+                        Backend != (acceleration is null ? OverlayRenderBackend.Cpu : OverlayRenderBackend.Gpu);
                     if (!buffers.TryGetValue(bounds, out var buffer))
                         buffers.Add(bounds, buffer = new(bounds.Width, bounds.Height));
                     bool redraw = initial || damage is null || damage.Any(region => Intersects(region, bounds));
@@ -93,7 +94,7 @@ public sealed class PreviewRasterizer : IDisposable
                         else if (region.HasValue) drawRegion!(surface);
                         else draw(surface);
                         canvas.RestoreToCount(1); canvas.Flush();
-                        acceleration?.ReadPixels(surface, buffer);
+                        acceleration?.ReadPixels(surface, buffer, !initial && damage is not null ? LocalDamageBounds(bounds, damage) : null);
                     }
                     for (int y = 0; y < bounds.Height; y += BlockSize)
                     for (int x = 0; x < bounds.Width; x += BlockSize)
