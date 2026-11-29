@@ -16,8 +16,20 @@ internal sealed partial class EditorController
         }
     }
     // All adorner points use the output coordinate system, before CanvasOrigin is added.
+    private Guid? SingleSelectedNode => Session.Selection.Count == 1 ? Session.Selection.First() : null;
     internal IReadOnlyList<PointD> SelectionScreenCorners
-        => FrameCorners(SelectedEditingWorldElements(editableOnly: true, geometryOnly: true).ToArray());
+    {
+        get
+        {
+            if (gesture is "rotate" or "resize" && OwnsPointerTransaction && activeGroupFrame is { Planar: true } frame &&
+                SingleSelectedNode == frame.Id)
+            {
+                var world = SceneGraph.Read(Session.Document).NodeWorldPlacement(frame.Id).PlaneTransform;
+                return MapCorners(frame.Bounds, CurrentCanvasMapping.PlaneToScreen.Compose(Projective2D.FromAffine(world)));
+            }
+            return FrameCorners(SelectedEditingWorldElements(editableOnly: true, geometryOnly: true).ToArray(), SingleSelectedNode);
+        }
+    }
 
     internal IEnumerable<IReadOnlyList<PointD>> LockedSelectionFrames()
     {
@@ -28,14 +40,45 @@ internal sealed partial class EditorController
             var leaves = Session.Document.Instances.Count == 0
                 ? graph.DescendantElementIds(id).Select(leaf => graph.ResolveElement(graph.FindElement(leaf)!))
                 : (evaluated ??= CurrentPickingEvaluation).OccurrencesOfHostNode(id).Select(leaf => leaf.RenderElement);
-            var corners = FrameCorners(leaves.Select(element => EditingWorldPlacement(graph, element)).ToArray());
+            var corners = FrameCorners(leaves.Select(element => EditingWorldPlacement(graph, element)).ToArray(), id);
             if (corners.Count == 4) yield return corners;
         }
     }
 
-    private IReadOnlyList<PointD> FrameCorners(CanvasElement[] selected)
+    private sealed record GroupFrame(Guid Id, RectD Bounds, Affine2D World, Projective2D ToScreen, bool Planar, bool SharedSurface = false);
+    private GroupFrame? GroupSelectionFrame(Guid? node, CanvasElement[] selected)
+    {
+        if (node is not { } id || selected.Length == 0) return null;
+        var graph = SceneGraph.Read(Session.Document);
+        if (graph.FindGroup(id) is null) return null;
+        var world = graph.NodeWorldPlacement(id).PlaneTransform;
+        var mapping = CurrentCanvasMapping;
+        var toScreen = mapping.PlaneToScreen.Compose(Projective2D.FromAffine(world));
+        if (selected.All(element => !element.IsBillboard))
+            return new(id, ElementGeometry.PlanarGroupBounds(selected, world), world, toScreen, true);
+        var container = graph.ScopeContainerPlacement(id);
+        if (!independentCanvasView && container.Surface is not null)
+            toScreen = mapping.ElementToScreen(container.Resolve(new CanvasElement()));
+        else
+            // Children with separate depth anchors do not share a projected plane.
+            // Enclose their displayed ink along the group's axes in screen space.
+            toScreen = Projective2D.FromAffine((viewPlacement?.PlaneTransform ?? Affine2D.Identity).Compose(world) with { OffsetX = 0, OffsetY = 0 });
+        if (!toScreen.TryInverse(out var inverse)) return null;
+        RectD? bounds = null;
+        foreach (var leaf in selected)
+        {
+            if (leaf.IsBillboard && !mapping.IsElementSafe(leaf)) continue;
+            var transform = mapping.ElementToScreen(leaf);
+            var local = ElementGeometry.BoundsInSpace(leaf, inverse.Compose(transform), includeStroke: true);
+            bounds = bounds is { } previous ? RectD.Union(previous, local) : local;
+        }
+        return bounds is { } box ? new(id, box, world, toScreen, false, !independentCanvasView && container.Surface is not null) : null;
+    }
+
+    private IReadOnlyList<PointD> FrameCorners(CanvasElement[] selected, Guid? node)
     {
         if (selected.Length == 0) return [];
+        if (GroupSelectionFrame(node, selected) is { } group) return MapCorners(group.Bounds, group.ToScreen);
         var mapping = CurrentCanvasMapping;
         if (selected is [var single])
         {

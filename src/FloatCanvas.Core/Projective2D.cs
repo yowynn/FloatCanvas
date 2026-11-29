@@ -25,12 +25,16 @@ public readonly record struct Projective2D(double M11, double M12, double M13, d
     public bool TryTransformBounds(RectD bounds, out RectD result)
     {
         result = default;
-        PointD[] corners = [new(bounds.Left, bounds.Top), new(bounds.Right, bounds.Top), new(bounds.Right, bounds.Bottom), new(bounds.Left, bounds.Bottom)];
+        ReadOnlySpan<PointD> corners = [new(bounds.Left, bounds.Top), new(bounds.Right, bounds.Top), new(bounds.Right, bounds.Bottom), new(bounds.Left, bounds.Bottom)];
         double first = Denominator(corners[0]);
-        var points = new PointD[4];
-        for (int i = 0; i < corners.Length; i++)
-            if (first * Denominator(corners[i]) <= 0 || !TryTransformPoint(corners[i], out points[i])) return false;
-        result = new(points.Min(p => p.X), points.Min(p => p.Y), points.Max(p => p.X) - points.Min(p => p.X), points.Max(p => p.Y) - points.Min(p => p.Y));
+        double left = double.PositiveInfinity, top = double.PositiveInfinity, right = double.NegativeInfinity, bottom = double.NegativeInfinity;
+        foreach (var corner in corners)
+        {
+            if (first * Denominator(corner) <= 0 || !TryTransformPoint(corner, out var point)) return false;
+            left = Math.Min(left, point.X); right = Math.Max(right, point.X);
+            top = Math.Min(top, point.Y); bottom = Math.Max(bottom, point.Y);
+        }
+        result = new(left, top, right - left, bottom - top);
         return double.IsFinite(result.Width) && double.IsFinite(result.Height);
     }
     public RectD TransformBounds(RectD bounds) => TryTransformBounds(bounds, out var result) ? result :

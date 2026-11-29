@@ -492,6 +492,7 @@ internal sealed partial class DesktopSession
             Outputs = _host.Monitors.Select(monitor => monitor.Bounds).ToArray(),
             Revision = Active.SceneRevision, Transaction = Active.TransactionId,
             First = first, Last = last, LocalEraserActive = !view.IsProjected && _editor.LocalEraserActive,
+            RotatingGroup = _editor.RotatingGroup,
             BypassCache = bypass || !foreignSource && _canvasCalibration.IsDragging, GraphChanged = _previewScene.GraphChanged,
             PreferGpu = _settings.PreferGpuAcceleration, AnimationTime = _animationClock.Elapsed,
             Backdrop = _desktopBackdrop?.Retain(), PlacementScene = placement, PlacementClip = clip,

@@ -3,6 +3,7 @@
   "GroupTransform.Individual": { "zh": "各自", "en": "Individually" },
   "GroupTransform.Pivot": { "zh": "变换中心", "en": "Transform pivots" },
   "GroupTransform.RotationDelta": { "zh": "旋转增量", "en": "Rotate by" },
+  "GroupTransform.GroupAngleHelp": { "zh": "位置和尺寸按画布平面计算，角度相对于父级。", "en": "Position and size use the canvas plane. The angle is relative to the parent." },
   "GroupTransform.Flip": { "zh": "翻转", "en": "Flip" },
   "GroupTransform.FlipHorizontal": { "zh": "水平翻转", "en": "Flip horizontally" },
   "GroupTransform.FlipVertical": { "zh": "垂直翻转", "en": "Flip vertically" },

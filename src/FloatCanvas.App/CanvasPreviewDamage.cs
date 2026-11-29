@@ -9,8 +9,13 @@ internal static class CanvasPreviewDamage
 {
     internal static IReadOnlyList<PixelBounds>? Between(CanvasPreviewSnapshot? before, CanvasPreviewSnapshot after,
         SceneRenderer renderer, AssetLibrary assets, IReadOnlyList<RectD>? presentationDamage = null, IReadOnlyList<RectD>? windowDamage = null)
+        => Between(before, after, renderer, assets, out _, presentationDamage, windowDamage);
+
+    internal static IReadOnlyList<PixelBounds>? Between(CanvasPreviewSnapshot? before, CanvasPreviewSnapshot after,
+        SceneRenderer renderer, AssetLibrary assets, out int firstChanged, IReadOnlyList<RectD>? presentationDamage, IReadOnlyList<RectD>? windowDamage)
     {
         var next = after.Document;
+        firstChanged = next.Elements.Count;
         // Projected group views retain the live owner for picking. Damage needs
         // each frame's frozen author graph, not two aliases of that mutable owner.
         var previousSource = before?.FrozenEvaluation?.SourceDocument ?? before?.SourceDocument ?? before?.Document;
@@ -25,13 +30,48 @@ internal static class CanvasPreviewDamage
             SceneRenderer.HasLiveEffects(before.Document) || next.Elements.Any(item => item.Effects.Count > 0) ||
             before.Document.Elements.Any(item => item.Effects.Count > 0)) return null;
         var damage = new List<PixelBounds>();
+        bool rotation = before.RotatingGroup || after.RotatingGroup;
         if (ReferenceEquals(before.Document, next) && before.Revision == after.Revision && before.ContentRevision == after.ContentRevision)
         {
             AddTransientDamage(); return damage;
         }
-        var oldSources = previousSource?.Elements.ToDictionary(item => item.Id);
         if (JsonSerializer.Serialize(previousSource?.Definitions ?? before.Document.Definitions) !=
             JsonSerializer.Serialize(nextSource.Definitions)) return null;
+        if (rotation)
+        {
+            if (before.Backdrop is not null || after.Backdrop is not null || before.PlacementScene is not null || after.PlacementScene is not null)
+                return null;
+            // A final, coalesced move can arrive with mouse-up. Compare the actual frozen
+            // world placements and paint order, even when the committed DTOs are new.
+            var previousElements = before.Document.Elements;
+            if (previousElements.Count != next.Elements.Count) return null;
+            // Both snapshots have the same viewport, settings and main root. Reuse their
+            // mapping for every old and new footprint in this rotation.
+            var rotationMapping = CanvasMapping.Create(next);
+            for (int i = 0; i < next.Elements.Count; i++)
+            {
+                var prior = previousElements[i];
+                var item = next.Elements[i];
+                if (prior.Id != item.Id) return null;
+                if (ReferenceEquals(prior, item) || prior.Transform == item.Transform &&
+                    Equals(prior.BillboardSurface, item.BillboardSurface) && item.ContentEquals(prior)) continue;
+                firstChanged = Math.Min(firstChanged, i);
+                if (item is { Kind: ElementKind.Text, TextFrameFixed: false } || prior is { Kind: ElementKind.Text, TextFrameFixed: false })
+                {
+                    // Automatic text frames can have font overhang beyond their authored bounds.
+                    firstChanged = 0;
+                    return after.Outputs;
+                }
+                else
+                {
+                    if (prior.Visible && prior.Style.Opacity > 0) AddBounds(rotationMapping.ProjectedBounds(prior));
+                    if (item.Visible && item.Style.Opacity > 0) AddBounds(rotationMapping.ProjectedBounds(item));
+                }
+            }
+            AddTransientDamage();
+            return damage;
+        }
+        var oldSources = previousSource?.Elements.ToDictionary(item => item.Id);
         var newSources = nextSource.Elements.ToDictionary(item => item.Id);
         var oldLeaves = before.Evaluation?.Leaves.Select((leaf, index) => (leaf, index)).ToDictionary(pair => pair.leaf.RuntimeElementId);
         var newLeaves = after.Evaluation?.Leaves.Select((leaf, index) => (leaf, index)).ToDictionary(pair => pair.leaf.RuntimeElementId);

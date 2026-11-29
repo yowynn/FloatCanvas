@@ -56,8 +56,12 @@ public sealed partial class SceneRenderer
     private bool TryDrawRasterOpacity(SKCanvas destination, CanvasElement element, AssetLibrary assets, double opacity, bool clipSafe)
     {
         if (destination.Context is not null || !clipSafe ||
-            element.Kind is ElementKind.Image or ElementKind.Text or ElementKind.Number or ElementKind.Emoji || ElementGeometry.IsLiveEffect(element.Kind)) return false;
+            element.Kind is ElementKind.Text or ElementKind.Number or ElementKind.Emoji || ElementGeometry.IsLiveEffect(element.Kind)) return false;
         var matrix = destination.TotalMatrix;
+        // Filter-free CPU images can reuse the opacity scratch at the original device origin.
+        // Moving the sampled image to an object-local origin changes bilinear rounding.
+        if (element.Kind == ElementKind.Image && (element.Effects.Count != 0 || element.WindowSource is not null ||
+            !destination.IsClipRect || matrix.Persp0 != 0 || matrix.Persp1 != 0)) return false;
         var target = destination.Surface;
         if (target is null) return false;
         using var borrowed = ReferenceEquals(target, _ownedOpacityTarget) ? null : target.PeekPixels();

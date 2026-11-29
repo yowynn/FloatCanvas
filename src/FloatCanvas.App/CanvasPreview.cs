@@ -76,6 +76,7 @@ internal sealed class CanvasPreviewSnapshot : IDisposable
     internal int Last { get; init; } = -1;
     internal bool BypassCache { get; init; }
     internal bool LocalEraserActive { get; init; }
+    internal bool RotatingGroup { get; init; }
     internal bool GraphChanged { get; init; }
     internal bool PreferGpu { get; init; }
     internal TimeSpan AnimationTime { get; init; }
@@ -144,6 +145,7 @@ internal sealed class CanvasPreviewRenderer : IDisposable
     private readonly PreviewRasterizer targets = new();
     private readonly AssetLibrary assets = new();
     private CanvasPreviewSnapshot? previous;
+    private int rotationPrefix;
     private SceneDocument? evaluatedSource;
     private long evaluatedRevision = -1;
     private long evaluatedCommittedRevision = -1, evaluatedTransaction = -1;
@@ -181,11 +183,6 @@ internal sealed class CanvasPreviewRenderer : IDisposable
             (previousPresentation?.DirtyBounds ?? []).Concat(presentation.DirtyBounds).ToArray();
         var windows = renderer.PrepareWindowFrames(display);
         var windowDamage = ReferenceEquals(previousWindows, windows) ? [] : (previousWindows?.DirtyBounds ?? []).Concat(windows.DirtyBounds).ToArray();
-        // A graph revision invalidates static tiles once. Animation ticks reuse the
-        // same immutable world view and must not permanently bypass those tiles.
-        if (snapshot.GraphChanged && !ReferenceEquals(previous?.Document, document) ||
-            previous is not null && previous.Context.EmojiFontRevision != snapshot.Context.EmojiFontRevision)
-            cache.Invalidate();
         bool Filter(CanvasElement element) => element.Kind == ElementKind.Image && element.Visible && element.Style.Opacity > 0 &&
             SceneRenderer.ProjectedBounds(document, element).Intersects(document.Viewport) &&
             element.Effects.Any(effect => effect.Kind is ImageEffectKind.Blur or ImageEffectKind.Pixelate);
@@ -195,15 +192,31 @@ internal sealed class CanvasPreviewRenderer : IDisposable
         {
             // Retain CPU pixels outside a known texture or eraser edit. Snapshot, filter,
             // perspective and projection-guide frames continue through the full composition path.
-            bool partialEdit = (document.Canvas.Texture is { Enabled:true, Opacity: > 0 } || snapshot.LocalEraserActive || previous?.LocalEraserActive == true) && !document.Canvas.Projection.Enabled &&
+            bool partialEdit = (document.Canvas.Texture is { Enabled:true, Opacity: > 0 } || snapshot.LocalEraserActive ||
+                previous?.LocalEraserActive == true) && !document.Canvas.Projection.Enabled &&
                 !gpuWorkload && !snapshot.Context.Calibration && snapshot.PlacementScene is null && snapshot.Backdrop is null &&
                 snapshot.ScreenDraft is null && snapshot.PresentationFrame is null && snapshot.WindowFrames is null &&
                 view.PlaneOffset == default;
-            var damage = view != CanvasViewTransform.Identity && !partialEdit ? null :
-                CanvasPreviewDamage.Between(previous, snapshot, renderer, assets, presentationDamage, windowDamage);
+            int firstChanged = document.Elements.Count;
+            bool rotation = (snapshot.RotatingGroup || previous?.RotatingGroup == true) &&
+                view.PlaneOffset == default && !document.Canvas.Projection.Enabled && document.Background is null &&
+                document.Canvas.Texture is not { Enabled: true, Opacity: > 0 } &&
+                !gpuWorkload && snapshot.Backdrop is null && snapshot.PlacementScene is null &&
+                snapshot.PresentationFrame is null && snapshot.WindowFrames is null;
+            var damage = view != CanvasViewTransform.Identity && !partialEdit && !rotation ? null :
+                CanvasPreviewDamage.Between(previous, snapshot, renderer, assets, out firstChanged, presentationDamage, windowDamage);
+            rotation &= damage is not null;
+            // Only cache paint below the earliest moving occurrence. Drawing everything above it
+            // directly preserves translucent overlaps and Skia's original coverage rounding.
+            bool continuing = rotation && previous!.RotatingGroup && previous.Transaction == snapshot.Transaction;
+            rotationPrefix = continuing ? Math.Min(rotationPrefix, firstChanged) : firstChanged;
+            if (!rotation && (previous?.RotatingGroup == true || snapshot.GraphChanged && !ReferenceEquals(previous?.Document, document)) ||
+                previous is not null && previous.Context.EmojiFontRevision != snapshot.Context.EmojiFontRevision)
+                cache.Invalidate();
             var pixels = targets.Render(snapshot.Outputs, snapshot.PreferGpu, gpuWorkload, surface => DrawOutput(surface, false), damage,
-                partialEdit ? surface => DrawOutput(surface, true) : null);
-            void DrawOutput(SKSurface surface, bool partial)
+                partialEdit ? surface => DrawOutput(surface, true) : null,
+                rotation ? (surface, blocks) => DrawOutput(surface, false, blocks) : null);
+            void DrawOutput(SKSurface surface, bool partial, SKRect? blocks = null)
             {
                 var canvas = surface.Canvas;
                 int saved = canvas.Save();
@@ -213,6 +226,9 @@ internal sealed class CanvasPreviewRenderer : IDisposable
                     var matrix = new SKMatrix((float)view.Zoom, 0, (float)view.Offset.X, 0, (float)view.Zoom, (float)view.Offset.Y, 0, 0, 1);
                     canvas.Concat(in matrix);
                     if (snapshot.ScreenDraft is { } screenDraft) renderer.DrawWithScreenDraft(canvas, display, assets, screenDraft);
+                    else if (rotation && !partial && rotationPrefix < document.Elements.Count)
+                        cache.DrawGroupRotation(canvas, display, assets, continuing ? previous!.Revision : snapshot.Revision,
+                            snapshot.Transaction, rotationPrefix, snapshot.Context, blocks);
                     else if (partial || view != CanvasViewTransform.Identity) renderer.Draw(canvas, display, assets);
                     else cache.DrawOnClearedRasterTarget(surface, display, assets, snapshot.Revision, snapshot.Transaction,
                         snapshot.First, snapshot.Last, snapshot.BypassCache, snapshot.SceneIdentity);
@@ -334,6 +350,7 @@ internal sealed class CanvasPreviewRenderer : IDisposable
             WindowFrames = source.WindowFrames, WindowOwnerContext = source.WindowOwnerContext,
             Resources = source.Resources, Outputs = source.Outputs, Revision = source.Revision, Transaction = source.Transaction,
             First = range.First, Last = range.Last, LocalEraserActive = source.LocalEraserActive, BypassCache = source.BypassCache, GraphChanged = source.GraphChanged, PreferGpu = source.PreferGpu,
+            RotatingGroup = source.RotatingGroup,
             AnimationTime = source.AnimationTime, Backdrop = source.Backdrop, PlacementScene = source.PlacementScene, PlacementClip = source.PlacementClip,
             Sequence = source.Sequence, ContentRevision = source.ContentRevision, InputSequence = source.InputSequence,
             CapturedTimestamp = source.CapturedTimestamp, CaptureMilliseconds = source.CaptureMilliseconds, PixelDamage = source.PixelDamage
@@ -445,6 +462,7 @@ internal sealed class CanvasPreviewPump : IDisposable
     {
         CanvasPreviewRenderer? renderer = null;
         bool interactivePolicy = false;
+        bool finishingRotation = false;
         try
         {
             while (true)
@@ -458,7 +476,9 @@ internal sealed class CanvasPreviewPump : IDisposable
                 }
                 if (snapshot is null) continue;
                 CanvasPreviewFrame? frame = null; Exception? error = null;
-                bool interactive = (snapshot.Context.Calibration || snapshot.Context.View is not null) && !snapshot.Context.Hidden;
+                bool interactive = (snapshot.RotatingGroup || finishingRotation || snapshot.Context.Calibration ||
+                    snapshot.Context.View is not null) && !snapshot.Context.Hidden;
+                finishingRotation = snapshot.RotatingGroup;
                 try
                 {
                     if (interactive != interactivePolicy)
@@ -494,7 +514,7 @@ internal sealed class CanvasPreviewPump : IDisposable
         }
     }
 
-    // Calibration contributes to the current interaction even though this is a
+    // Editing and navigation contribute to the current interaction even though this is a
     // background thread. Ask Windows for performance while drawing, then restore
     // its default heuristics. This neither raises priority nor pins a processor.
     private static void SetInteractiveExecutionSpeed(bool interactive)

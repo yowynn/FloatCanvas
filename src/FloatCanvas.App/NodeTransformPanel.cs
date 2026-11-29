@@ -19,6 +19,7 @@ internal sealed class NodeTransformPanel : StackPanel
     private readonly FrameworkElement placementRow;
     private readonly FrameworkElement heightRow;
     private readonly FrameworkElement flipRow;
+    private readonly PropertyLabel angleLabel = new(L.Get("GroupTransform.RotationDelta"));
     private readonly AspectRatioButton aspect = new() { IsChecked = true };
     private readonly Button enter = new() { Height = PropertyPanelLayout.ControlHeight, Margin = PropertyPanelLayout.RowMargin };
     private readonly TextBlock status = new() { TextWrapping = TextWrapping.Wrap, FontSize = 11 };
@@ -27,6 +28,7 @@ internal sealed class NodeTransformPanel : StackPanel
     private Guid[] selection = [];
     private long transaction;
     private RectD bounds;
+    private (double Angle, Affine2D Parent, PointD Pivot)? groupRotation;
     private bool refreshing;
     internal bool IsEditing => editingSession is not null;
     internal event Action<Guid>? EditPrefabRequested;
@@ -72,7 +74,7 @@ internal sealed class NodeTransformPanel : StackPanel
             AutomationProperties.SetName(field.Input, label); AutomationProperties.SetName(field.Slider, label);
             if (key is "Angle" or "Opacity")
             {
-                var caption = new PropertyLabel(label); field.SetLabel(caption);
+                var caption = key == "Angle" ? angleLabel : new PropertyLabel(label); field.SetLabel(caption);
                 Children.Add(PropertyPanelLayout.Row(caption, field));
             }
             field.CanBeginGesture = BeginEdit;
@@ -128,7 +130,17 @@ internal sealed class NodeTransformPanel : StackPanel
             mode.SelectedValue = session.TransformIndividually;
             var current = Bounds(session);
             fields["X"].SetModelValue(current.X); fields["Y"].SetModelValue(current.Y);
-            fields["W"].SetModelValue(Math.Max(.01, current.Width)); fields["H"].SetModelValue(Math.Max(.01, current.Height)); fields["Angle"].SetModelValue(0);
+            fields["W"].SetModelValue(Math.Max(.01, current.Width)); fields["H"].SetModelValue(Math.Max(.01, current.Height));
+            var group = session.Selection.Count == 1 ? graph.FindGroup(session.Selection.First()) : null;
+            var angle = fields["Angle"];
+            string label = L.Get(group is null ? "GroupTransform.RotationDelta" : "Inspector.Angle");
+            if (angleLabel.Text != label)
+            {
+                angleLabel.Text = label;
+                angle.SetScrubAnchor(NumericPropertyIcon.ForProperty("Angle"), label);
+                AutomationProperties.SetName(angle.Input, label); AutomationProperties.SetName(angle.Slider, label);
+            }
+            angle.SetModelValue(group?.Angle ?? 0);
             var opacity = targets.Select(graph.NodeOpacity).Distinct().ToArray();
             fields["Opacity"].SetModelValue(opacity.FirstOrDefault(1) * 100);
             if (opacity.Length > 1) fields["Opacity"].ShowPlaceholder("");
@@ -137,7 +149,7 @@ internal sealed class NodeTransformPanel : StackPanel
             fields["W"].IsEnabled = fields["H"].IsEnabled = editable && current.Width > 0 && current.Height > 0;
             enter.Visibility = session.Selection.Count == 1 && (graph.FindGroup(session.Selection.First()) is not null || graph.FindInstance(session.Selection.First()) is not null) ? Visibility.Visible : Visibility.Collapsed;
             enter.IsEnabled = canMutate() && container is { } browse && session.CanBrowseNode(browse);
-            status.Text = L.Get(targets.Length > 1 ? "GroupTransform.LayoutHelp" : "GroupTransform.SingleLayoutHelp");
+            status.Text = L.Get(group is not null ? "GroupTransform.GroupAngleHelp" : targets.Length > 1 ? "GroupTransform.LayoutHelp" : "GroupTransform.SingleLayoutHelp");
         }
         finally { refreshing = false; }
     }
@@ -187,6 +199,16 @@ internal sealed class NodeTransformPanel : StackPanel
         var graph = new SceneGraph(session.Document);
         if (session.IsReadOnly || session.Selection.All(graph.IsLocked)) return false;
         bounds = Bounds(session); selection = session.Selection.ToArray();
+        groupRotation = null;
+        if (selection is [var id] && graph.FindGroup(id) is { } group)
+        {
+            var parent = graph.ParentWorldPlacement(id).PlaneTransform;
+            var world = graph.NodeWorldPlacement(id).PlaneTransform;
+            var leaves = session.SelectedWorldElements().ToArray();
+            var center = leaves.Length > 0 && leaves.All(element => !element.IsBillboard)
+                ? world.TransformPoint(ElementGeometry.PlanarGroupBounds(leaves, world).Center) : bounds.Center;
+            groupRotation = (group.Angle, parent, parent.Inverse().TransformPoint(center));
+        }
         original = session.CaptureSelectionTransform();
         session.BeginTransaction(L.Get("Editor.History.Transform")); transaction = session.TransactionId; editingSession = session;
         return true;
@@ -211,6 +233,12 @@ internal sealed class NodeTransformPanel : StackPanel
         Affine2D delta; double elevation = 1;
         if (key == "X") delta = Affine2D.Translation(value - bounds.X, 0);
         else if (key == "Y") delta = Affine2D.Translation(0, value - bounds.Y);
+        else if (key == "Angle" && groupRotation is { } group)
+        {
+            double degrees = Math.IEEERemainder(value - group.Angle, 360);
+            delta = Math.Abs(degrees) < 1e-10 ? Affine2D.Identity :
+                group.Parent.Compose(Affine2D.Around(group.Pivot, Affine2D.Rotation(degrees))).Compose(group.Parent.Inverse());
+        }
         else if (key == "Angle") delta = Affine2D.Around(bounds.Center, Affine2D.Rotation(value));
         else
         {
@@ -219,7 +247,7 @@ internal sealed class NodeTransformPanel : StackPanel
             if (aspect.IsChecked == true) sx = sy = key == "W" ? sx : sy;
             delta = Affine2D.Around(bounds.Center, Affine2D.Scale(sx, sy)); elevation = sy;
         }
-        if (!session.TryApplySelectionTransform(original!, delta, elevation, key == "X" || key == "Y" ? false : null))
+        if (!session.TryApplySelectionTransform(original!, delta, elevation, key is "X" or "Y" || key == "Angle" && groupRotation.HasValue ? false : null))
             status.Text = L.Get("Perspective.InputOutsidePlane");
     }
     internal void CompletePendingEdit()

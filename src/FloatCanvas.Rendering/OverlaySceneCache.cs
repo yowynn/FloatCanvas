@@ -41,6 +41,23 @@ public sealed class OverlaySceneCache(SceneRenderer renderer) : IDisposable
         long transactionId, int dynamicFirst = -1, int dynamicLast = -1, bool bypassCache = false)
         => DrawCore(canvas, document, assets, sceneRevision, transactionId, dynamicFirst, dynamicLast, bypassCache, false);
 
+    // The worker proves the prefix unchanged and supplies an unclipped, cleared CPU output.
+    // Only pixels in the published blocks are consumed. Keep the original raster clip even for
+    // a small update because clipping paths to new edges can change Skia's coverage rounding.
+    internal void DrawGroupRotation(SKCanvas canvas, SceneDocument document, AssetLibrary assets, long revision,
+        long transaction, int prefix, object sceneIdentity, SKRect? deviceBlocks)
+    {
+        RectD? area = null;
+        if (deviceBlocks is { } blocks && canvas.TotalMatrix.TryInvert(out var inverse))
+        {
+            blocks.Inflate(4, 4);
+            var screen = inverse.MapRect(blocks);
+            area = new(screen.Left, screen.Top, screen.Width, screen.Height);
+        }
+        DrawCore(canvas, document, assets, revision, transaction, prefix, document.Elements.Count - 1,
+            false, false, sceneIdentity, rotation: true, drawArea: area);
+    }
+
     /// <summary>
     /// Draws on an exclusively owned CPU raster surface that the caller has just cleared completely
     /// to transparent. No active SaveLayer or existing destination content is allowed. Draw editor
@@ -91,7 +108,8 @@ public sealed class OverlaySceneCache(SceneRenderer renderer) : IDisposable
 
     // Returns true only when the cache composed raw annotation alpha for the raster caller.
     private bool DrawCore(SKCanvas canvas, SceneDocument document, AssetLibrary assets, long sceneRevision,
-        long transactionId, int dynamicFirst, int dynamicLast, bool bypassCache, bool inPlaceOpacity, object? sceneIdentity = null, bool clearedRaster = false)
+        long transactionId, int dynamicFirst, int dynamicLast, bool bypassCache, bool inPlaceOpacity, object? sceneIdentity = null,
+        bool clearedRaster = false, bool rotation = false, RectD? drawArea = null)
     {
         ObjectDisposedException.ThrowIf(disposed, this);
         ArgumentNullException.ThrowIfNull(canvas); ArgumentNullException.ThrowIfNull(document); ArgumentNullException.ThrowIfNull(assets);
@@ -141,7 +159,7 @@ public sealed class OverlaySceneCache(SceneRenderer renderer) : IDisposable
             return false;
         }
         if (canvas.Context is not null || bypassCache || invalidRange || renderer.UsesDepthComposition(document) || SceneRenderer.HasLiveEffects(document) ||
-            !TryTile(canvas, out var tile) || byteLimit == 0)
+            !TryTile(canvas, out var tile, rotation) || byteLimit == 0)
         {
             Invalidate(); renderer.Draw(canvas, document, assets); return false;
         }
@@ -161,6 +179,17 @@ public sealed class OverlaySceneCache(SceneRenderer renderer) : IDisposable
         var key = new ContentKey(sceneIdentity ?? document, assets, sceneRevision, transactionId, dynamicFirst, dynamicLast, document.Elements.Count, document.Viewport, appearance);
         if (content != key) { Invalidate(); content = key; }
         clock++;
+        // A rotation only publishes the affected output blocks. Build the static prefix for
+        // those blocks, retaining a margin for subsequent movement. Preserve the original
+        // surface origin and clip so antialiasing is identical to the complete scene.
+        RectD? prefixArea = drawArea?.Inflate(192 / tile.Zoom);
+        if (tiles.TryGetValue(tile, out var existing) && existing.PrefixArea is { } covered &&
+            (drawArea is not { } requested || requested.Left < covered.Left || requested.Top < covered.Top ||
+             requested.Right > covered.Right || requested.Bottom > covered.Bottom))
+        {
+            if (prefixArea is { } expansion) prefixArea = RectD.Union(covered, expansion);
+            tiles.Remove(tile); CachedRasterBytes -= existing.Bytes; existing.Dispose();
+        }
         if (!tiles.TryGetValue(tile, out var entry))
         {
             bool prefix = grid.Visible || document.Canvas.HasBackgroundPaint && !SeparateTexture(document) ||
@@ -175,9 +204,9 @@ public sealed class OverlaySceneCache(SceneRenderer renderer) : IDisposable
                 SKImage? before = null, after = null;
                 try
                 {
-                    if (prefix) before = BuildSegment(tile, document, assets, 0, dynamic ? dynamicFirst : document.Elements.Count, includeGrid: true);
+                    if (prefix) before = BuildSegment(tile, document, assets, 0, dynamic ? dynamicFirst : document.Elements.Count, includeGrid: true, drawArea: prefixArea);
                     if (suffix) after = BuildSegment(tile, document, assets, dynamicLast + 1, document.Elements.Count);
-                    entry = new(before, after, required, clock); tiles.Add(tile, entry); CachedRasterBytes += required;
+                    entry = new(before, after, required, clock) { PrefixArea = prefixArea }; tiles.Add(tile, entry); CachedRasterBytes += required;
                 }
                 catch { before?.Dispose(); after?.Dispose(); throw; }
             }
@@ -206,7 +235,7 @@ public sealed class OverlaySceneCache(SceneRenderer renderer) : IDisposable
             }
             if (SeparateTexture(document)) renderer.DrawPlaneColor(canvas, document, assets, true);
             DrawSegment(canvas, entry.Prefix, tile);
-            if (dynamic) renderer.DrawElements(canvas, document.Elements, assets, dynamicFirst, dynamicLast + 1);
+            if (dynamic) renderer.DrawElements(canvas, document.Elements, assets, dynamicFirst, dynamicLast + 1, drawArea: drawArea);
             DrawSegment(canvas, entry.Suffix, tile);
             if (opacity < 1 && !inPlaceOpacity) canvas.Restore();
             return inPlaceOpacity;
@@ -217,12 +246,13 @@ public sealed class OverlaySceneCache(SceneRenderer renderer) : IDisposable
     private bool SeparateTexture(SceneDocument document) => renderer.CacheTextureBackground &&
         document.Canvas.Texture is { Enabled:true } && document.Background is not { Visible:true };
 
-    private SKImage BuildSegment(TileKey tile, SceneDocument document, AssetLibrary assets, int first, int end, bool includeGrid = false)
+    private SKImage BuildSegment(TileKey tile, SceneDocument document, AssetLibrary assets, int first, int end, bool includeGrid = false, RectD? drawArea = null)
     {
         using var surface = SKSurface.Create(new SKImageInfo(tile.Bounds.Width, tile.Bounds.Height, SKColorType.Bgra8888, SKAlphaType.Premul))
             ?? throw new OutOfMemoryException(L.Get("Overlay.CacheAllocationFailed"));
         surface.Canvas.Clear(SKColors.Transparent);
         surface.Canvas.Translate(tile.TranslateX - tile.Bounds.Left, tile.TranslateY - tile.Bounds.Top);
+        surface.Canvas.Scale(tile.Zoom);
         // The same hard viewport clip must participate in rasterization. In particular, Skia
         // resolves fractional geometry against this clip differently from clipping a flattened image.
         var viewport = document.Viewport;
@@ -232,7 +262,7 @@ public sealed class OverlaySceneCache(SceneRenderer renderer) : IDisposable
             if (!SeparateTexture(document) && document.Background is not { Visible: true }) renderer.DrawPlaneColor(surface.Canvas, document, assets, true);
             renderer.DrawGrid(surface.Canvas, document);
         }
-        renderer.DrawElements(surface.Canvas, document.Elements, assets, first, end);
+        renderer.DrawElements(surface.Canvas, document.Elements, assets, first, end, drawArea: drawArea);
         BuildCount++; return surface.Snapshot();
     }
 
@@ -287,15 +317,16 @@ public sealed class OverlaySceneCache(SceneRenderer renderer) : IDisposable
         for (int i = first; i < end; i++) if (elements[i].Visible && !(elements[i].Style.Opacity <= 0)) return true;
         return false;
     }
-    private static bool TryTile(SKCanvas canvas, out TileKey tile)
+    private static bool TryTile(SKCanvas canvas, out TileKey tile, bool allowZoom = false)
     {
         var m = canvas.TotalMatrix; var clip = canvas.DeviceClipBounds;
         tile = default;
         if (!canvas.IsClipRect || clip.Width <= 0 || clip.Height <= 0 || !float.IsFinite(m.TransX) || !float.IsFinite(m.TransY)
-            || m.ScaleX != 1 || m.ScaleY != 1 || m.SkewX != 0 || m.SkewY != 0 || m.Persp0 != 0 || m.Persp1 != 0 || m.Persp2 != 1) return false;
+            || m.ScaleX != m.ScaleY || !(m.ScaleX > 0) || !float.IsFinite(m.ScaleX) || !allowZoom && m.ScaleX != 1
+            || m.SkewX != 0 || m.SkewY != 0 || m.Persp0 != 0 || m.Persp1 != 0 || m.Persp2 != 1) return false;
         // DeviceClipBounds is the physical tile; LocalClipBounds is conservatively outset
         // in Skia and must not be used to infer its exact integer extent.
-        tile = new(clip, m.TransX, m.TransY); return true;
+        tile = new(clip, m.TransX, m.TransY, m.ScaleX); return true;
     }
     private void EvictUntilFits(long required)
     {
@@ -321,9 +352,10 @@ public sealed class OverlaySceneCache(SceneRenderer renderer) : IDisposable
     private readonly record struct RootContentKey(object Document, AssetLibrary Assets, int AssetCount, long Revision, long Transaction,
         int Count, RectD Viewport, double Opacity, DocumentKind Kind, CanvasKey Canvas, bool ProjectionEnabled,
         bool DepthPriority, RectD PlaneBounds, CanvasElement? Background);
-    private readonly record struct TileKey(SKRectI Bounds, float TranslateX, float TranslateY);
+    private readonly record struct TileKey(SKRectI Bounds, float TranslateX, float TranslateY, float Zoom);
     private sealed class TileEntry(SKImage? prefix, SKImage? suffix, long bytes, long used) : IDisposable
     {
+        public RectD? PrefixArea { get; init; }
         public SKImage? Prefix { get; } = prefix;
         public SKImage? Suffix { get; } = suffix;
         public long Bytes { get; } = bytes;

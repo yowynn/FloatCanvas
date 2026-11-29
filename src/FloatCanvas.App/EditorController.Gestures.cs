@@ -34,7 +34,8 @@ internal sealed partial class EditorController
 
     // Keep the frame that was hit on pointer-down. Its axes, grab offset and fixed
     // corner must not drift as subsequent previews change the element or the view.
-    private sealed record SingleLayerResize(CanvasElement Source, bool AfterProjection, Projective2D ScreenToFrame, PointD Grab, PointD Pivot)
+    private sealed record SingleLayerResize(CanvasElement Source, bool AfterProjection, ResizeAxes Axes);
+    private sealed record ResizeAxes(Projective2D ScreenToFrame, PointD Grab, PointD Pivot)
     {
         internal bool TryScale(PointD pointer, bool uniform, out Affine2D scale)
         {
@@ -60,17 +61,22 @@ internal sealed partial class EditorController
     private SingleLayerResize? BeginSingleLayerResize(CanvasElement source)
     {
         var frame = SingleSelectionFrame(source, CurrentCanvasMapping);
-        var screen = MapCorners(frame.Bounds, frame.ToScreen);
-        if (screen.Count != 4 || !frame.ToScreen.TryInverse(out var inverse) || !inverse.TryTransformPoint(startScreen, out var grab)) return null;
+        var axes = BeginResizeAxes(frame.Bounds, frame.ToScreen);
+        return axes is null ? null : new(source.Clone(), frame.AfterProjection, axes);
+    }
+    private ResizeAxes? BeginResizeAxes(RectD bounds, Projective2D toScreen)
+    {
+        var screen = MapCorners(bounds, toScreen);
+        if (screen.Count != 4 || !toScreen.TryInverse(out var inverse) || !inverse.TryTransformPoint(startScreen, out var grab)) return null;
         int corner = Enumerable.Range(0, 4).MinBy(index => screen[index].DistanceTo(startScreen));
-        var pivot = centeredGesture ? frame.Bounds.Center : Corners(frame.Bounds)[(corner + 2) % 4];
-        return new(source.Clone(), frame.AfterProjection, inverse, grab, pivot);
+        var pivot = centeredGesture ? bounds.Center : Corners(bounds)[(corner + 2) % 4];
+        return new(inverse, grab, pivot);
     }
 
     private bool TryResizeLeaf(CanvasElement target, CanvasElement source, OverlayModifiers modifiers)
     {
         bool uniform = ElementGeometry.PreservesAspect(source) ^ ((modifiers & OverlayModifiers.Shift) != 0);
-        if (singleResize is not { } drag || !drag.TryScale(pointerScreen, uniform, out var scale)) return false;
+        if (singleResize is not { } drag || !drag.Axes.TryScale(pointerScreen, uniform, out var scale)) return false;
         if (scale == Affine2D.Identity)
         {
             EditorSession.CopyPlacement(target, source);
@@ -79,7 +85,7 @@ internal sealed partial class EditorController
             target.Style.FontSize = source.Style.FontSize;
             return true;
         }
-        var aboutPivot = Affine2D.Around(drag.Pivot, scale);
+        var aboutPivot = Affine2D.Around(drag.Axes.Pivot, scale);
         bool text = source.Kind == ElementKind.Text, presentation = source.Kind == ElementKind.Presentation;
         bool resizeShape = (ElementGeometry.IsBoxShape(source.Kind) || source.Kind==ElementKind.Emoji) && source.ProjectivePlacement is null;
         if (!source.IsBillboard && !text && !presentation && !resizeShape)
@@ -102,7 +108,7 @@ internal sealed partial class EditorController
         else if (resizeShape) ElementGeometry.ResizeShapeGeometry(target, scale.M11, scale.M22);
         else target.Transform = source.Transform.Compose(scale);
 
-        var pivot = drag.Pivot;
+        var pivot = drag.Axes.Pivot;
         var resizedPivot = text || presentation || resizeShape
             ? new PointD(source.Width > 0 ? (pivot.X / source.Width) * target.Width : 0,
                 source.Height > 0 ? (pivot.Y / source.Height) * target.Height : 0) : pivot;

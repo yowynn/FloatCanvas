@@ -11,6 +11,7 @@ public sealed class CanvasGroup
     public Guid? ParentId { get; set; }
     public string Name { get; set; } = "";
     public Affine2D Transform { get; set; } = Affine2D.Identity;
+    [JsonIgnore] public double Angle => Math.Atan2(Transform.M21, Transform.M11) * 180 / Math.PI;
     public double ElevationScale { get; set; } = 1;
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public ContainerBillboard? Billboard { get; set; }

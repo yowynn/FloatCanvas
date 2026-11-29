@@ -13,6 +13,50 @@ internal static class GroupedPreviewTests
     {
         FrozenEvaluation(check);
         PreviewWorldView(check);
+        RotationFrames(check, CanvasViewTransform.Identity);
+        RotationFrames(check, new(1.25, new(-24, 12)));
+    }
+
+    private static void RotationFrames(Action<string, bool> check, CanvasViewTransform view)
+    {
+        CanvasElement Shape(double x, uint color) => new()
+        {
+            Kind = ElementKind.Ellipse, Width = 105, Height = 43, Transform = Affine2D.Translation(x, 70),
+            Style = new() { Fill = color, StrokeWidth = 0 }
+        };
+        var under = Shape(40, 0xDD337799);
+        var moving = Shape(0, 0xBBCC6600);
+        var over = Shape(95, 0x998844CC);
+        var distant = Shape(520, 0xAABB8844);
+        var group = new CanvasGroup { OrderMode = GroupOrderMode.AtomicBlock, ChildOrder = [moving.Id] };
+        moving.GroupId = group.Id;
+        var source = new SceneDocument { Viewport = new(0, 0, 768, 256), Elements = [moving, distant, under, over],
+            Groups = [group], RootOrder = [under.Id, distant.Id, group.Id, over.Id] };
+        var context = new CanvasPreviewContext(new object(), new object(), default, false, false, false, View: view);
+        using var worker = new CanvasPreviewRenderer();
+        for (int step = 0; step < 8; step++)
+        {
+            group.Transform = Affine2D.Translation(step == 4 ? 500 : 110, 10).Compose(Affine2D.Rotation(8 * step));
+            if (step == 5) under.Style.Fill = 0xFF558877;
+            if (step == 7) source.RootOrder!.Reverse();
+            var frozen = source.Clone();
+            var evaluation = new FrozenSceneEvaluation(frozen);
+            CanvasPreviewSnapshot Snapshot(bool rotating) => new()
+            {
+                Context = context, SceneIdentity = source, Document = frozen, FrozenEvaluation = evaluation, Resources = [],
+                Outputs = [new(0, 0, 768, 256)], Revision = step < 6 ? 1 : 2, ContentRevision = step,
+                Transaction = 1, RotatingGroup = rotating, GraphChanged = true, BypassCache = true
+            };
+            using var snapshot = Snapshot(step is > 0 and < 6 or 7);
+            using var frame = worker.Render(snapshot);
+            using var fresh = new CanvasPreviewRenderer();
+            using var referenceSnapshot = Snapshot(false);
+            using var reference = fresh.Render(referenceSnapshot);
+            using var expected = PreviewTestPixels.Read(reference.Pixels);
+            using var actual = PreviewTestPixels.Read(frame.Pixels);
+            check($"group rotation matches full composition at zoom {view.Zoom} step {step}", actual.GetPixelSpan().SequenceEqual(expected.GetPixelSpan()));
+            if (step == 2) check($"group rotation reuses the static prefix at zoom {view.Zoom}", frame.Cache!.HitCount > 0);
+        }
     }
     private static void FrozenEvaluation(Action<string, bool> check)
     {

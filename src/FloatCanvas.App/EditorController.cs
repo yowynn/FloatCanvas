@@ -198,6 +198,8 @@ internal sealed partial class EditorController
     private RectD selectionBounds;
     private Dictionary<Guid, Affine2D> transforms = [];
     private SingleLayerResize? singleResize;
+    private GroupFrame? activeGroupFrame;
+    private ResizeAxes? groupResize;
     private CanvasElement? billboardEndpointSource;
     private LineArcFit? creationArcFit;
     private PointD arcHandleGrabOffset;
@@ -309,6 +311,8 @@ internal sealed partial class EditorController
         resizeTextSources.Clear();
         nodeTransform = null; nodeOriginalElements.Clear(); nodeOriginalAuthoredElements.Clear(); drawingParents.Clear();
         singleResize = null;
+        activeGroupFrame = null;
+        groupResize = null;
         creationArcFit = null;
         gesture = null; drawing = effectTarget = billboardEndpointSource = null; Marquee = imageRegion = null; EffectPreviewPolygon = null;
         cornerRadiusDrag = null;
@@ -609,7 +613,7 @@ internal sealed partial class EditorController
     private bool IsSelectionInteriorHit(PointD point)
     {
         var visible = SelectedEditingWorldElements(editableOnly: true).Where(e => e.Visible).ToArray();
-        var corners = FrameCorners(visible);
+        var corners = FrameCorners(visible, SingleSelectedNode);
         return corners.Count == 4 && ElementGeometry.PointInPolygon(point, corners);
     }
 
@@ -760,7 +764,24 @@ internal sealed partial class EditorController
         }
         transforms = EditableAuthoredSelection().ToDictionary(x => x.Id, x => x.Transform);
         billboardSources = EditableAuthoredSelection().Where(x => x.IsBillboard).ToDictionary(x => x.Id, x => x.Clone());
-        if (gesture == "resize" && (selected.Length == 1 || Session.Selection.Count == 1) &&
+        activeGroupFrame = gesture is "rotate" or "resize" ? GroupSelectionFrame(SingleSelectedNode, selected) : null;
+        groupResize = null;
+        resizeCard = null;
+        if (gesture == "resize" && activeGroupFrame is { } group && (group.Planar || group.SharedSurface))
+        {
+            groupResize = BeginResizeAxes(group.Bounds, group.ToScreen);
+            if (groupResize is null) { gesture = null; return; }
+            var graph = SceneGraph.Read(Session.Document);
+            if (graph.FindGroup(group.Id) is { Billboard: { } card } owner)
+            {
+                var parent = graph.ParentWorldPlacement(group.Id);
+                var context = graph.ScopeContainerPlacement(owner.ParentId);
+                var authored = new LayerPlacement(owner.Transform, owner.ElevationScale);
+                resizeCard = new(card, parent, authored, group.SharedSurface ? context.Placement : LayerPlacement.Identity,
+                    group.SharedSurface && context.Surface is null && !CurrentCanvasMapping.IsSurfaceView);
+            }
+        }
+        else if (gesture == "resize" && activeGroupFrame is null && (selected.Length == 1 || Session.Selection.Count == 1) &&
             selected is [var leaf])
         {
             singleResize = BeginSingleLayerResize(leaf);

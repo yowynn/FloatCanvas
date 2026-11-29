@@ -443,9 +443,14 @@ public sealed class CanvasMapping
             if (!TryGetDepthScale(element.BillboardAnchor, out _)) return default;
             return ElementToScreen(element).TryTransformBounds(ElementGeometry.StrokedLocalBounds(element, includeStroke), out var billboardBounds) ? billboardBounds : default;
         }
-        var planeBounds = ElementGeometry.Bounds(element, includeStroke);
-        PointD[] corners = [new(planeBounds.Left, planeBounds.Top), new(planeBounds.Right, planeBounds.Top), new(planeBounds.Right, planeBounds.Bottom), new(planeBounds.Left, planeBounds.Bottom)];
-        if (corners.All(p => PlaneToScreen.Denominator(p) <= 0)) return default;
+        if (PlaneToScreen.M31 != 0 || PlaneToScreen.M32 != 0 || PlaneToScreen.M33 <= 0)
+        {
+            var planeBounds = ElementGeometry.Bounds(element, includeStroke);
+            if (PlaneToScreen.Denominator(new(planeBounds.Left, planeBounds.Top)) <= 0 &&
+                PlaneToScreen.Denominator(new(planeBounds.Right, planeBounds.Top)) <= 0 &&
+                PlaneToScreen.Denominator(new(planeBounds.Right, planeBounds.Bottom)) <= 0 &&
+                PlaneToScreen.Denominator(new(planeBounds.Left, planeBounds.Bottom)) <= 0) return default;
+        }
         return ElementToScreen(element).TryTransformBounds(ElementGeometry.StrokedLocalBounds(element, includeStroke), out var bounds) ? bounds : viewport;
     }
 }

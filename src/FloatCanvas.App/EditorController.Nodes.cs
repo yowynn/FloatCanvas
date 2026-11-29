@@ -10,6 +10,9 @@ internal sealed partial class EditorController
     private Dictionary<Guid, CanvasElement> nodeOriginalElements = [];
     private Dictionary<Guid, CanvasElement> nodeOriginalAuthoredElements = [];
     private CanvasMapping? nodeStartMapping;
+    private sealed record CardResize(ContainerBillboard Card, LayerPlacement Parent, LayerPlacement Authored,
+        LayerPlacement SurfaceParent, bool OwnsDepth);
+    private CardResize? resizeCard;
     private readonly Dictionary<Guid, Guid?> drawingParents = [];
     private bool suppressGeometryNotifications;
     private bool geometryNotificationPending;
@@ -57,6 +60,8 @@ internal sealed partial class EditorController
             ScreenBillboardCommitted?.Invoke();
         }
     }
+    internal bool RotatingGroup => gesture == "rotate" && nodeTransform is not null && HasNodeSelection;
+
     private bool HasNodeSelection
     {
         get
@@ -145,16 +150,26 @@ internal sealed partial class EditorController
         }
         else if (gesture == "rotate")
         {
+            if (activeGroupFrame is { Planar: true } group) pivot = group.World.TransformPoint(group.Bounds.Center);
             delta = RotationDelta(pivot, start, point, modifiers);
+        }
+        else if (activeGroupFrame is { } group && groupResize is { } axes)
+        {
+            if (!axes.TryScale(pointerScreen, (modifiers & OverlayModifiers.Shift) == 0, out var scale)) { RejectPointer(); return true; }
+            delta = scale == Affine2D.Identity ? Affine2D.Identity :
+                group.World.Compose(Affine2D.Around(axes.Pivot, scale)).Compose(group.World.Inverse());
+            elevation = scale.M22;
+            if (scale != Affine2D.Identity && resizeCard is { } card &&
+                !TryResizeCard(card, group, axes.Pivot, scale, out delta, out elevation)) { RejectPointer(); return true; }
         }
         else if (singleResize is { Source.IsBillboard: false } frame && (frame.AfterProjection || frame.Source.ProjectivePlacement is null))
         {
             // A selected container with one visible leaf shows that leaf's frame,
             // but the transform belongs to the container, not its shared contents.
             bool uniform = (HasNodeSelection || nodeOriginalElements.Values.All(ElementGeometry.PreservesAspect)) ^ ((modifiers & OverlayModifiers.Shift) != 0);
-            if (!frame.TryScale(pointerScreen, uniform, out var scale)) { RejectPointer(); return true; }
+            if (!frame.Axes.TryScale(pointerScreen, uniform, out var scale)) { RejectPointer(); return true; }
             var basis = frame.Source.Transform;
-            delta = scale == Affine2D.Identity ? Affine2D.Identity : basis.Compose(Affine2D.Around(frame.Pivot, scale)).Compose(basis.Inverse());
+            delta = scale == Affine2D.Identity ? Affine2D.Identity : basis.Compose(Affine2D.Around(frame.Axes.Pivot, scale)).Compose(basis.Inverse());
             elevation = scale.M22;
         }
         else
@@ -165,7 +180,40 @@ internal sealed partial class EditorController
             if ((HasNodeSelection || nodeOriginalElements.Values.All(ElementGeometry.PreservesAspect)) ^ ((modifiers & OverlayModifiers.Shift) != 0)) sx = sy = UniformScale(from, to);
             delta = Affine2D.Around(pivot, Affine2D.Scale(sx, sy)); elevation = sy;
         }
-        if (!Session.TryApplySelectionTransform(nodeTransform, delta, elevation, displayMapping: CurrentCanvasMapping)) RejectPointer();
+        if (!Session.TryApplySelectionTransform(nodeTransform, delta, elevation, individually: activeGroupFrame is null ? null : false, displayMapping: CurrentCanvasMapping)) RejectPointer();
+        return true;
+    }
+    private bool TryResizeCard(CardResize card, GroupFrame frame, PointD pivot, Affine2D scale, out Affine2D delta, out double elevation)
+    {
+        delta = Affine2D.Identity; elevation = scale.M22;
+        var placement = card.Parent.Compose(card.Authored);
+        var original = placement.PlaneTransform;
+        var reference = Affine2D.Around(pivot, scale).TransformPoint(card.Card.ReferencePoint);
+        PointD anchor;
+        double depthRatio = 1;
+        if (card.OwnsDepth)
+        {
+            // The authored translation is the ground anchor. Place the resized reference
+            // first, then recover its ground point and compensate for its new depth.
+            var mapping = nodeStartMapping ?? CurrentCanvasMapping;
+            double height = card.Card.Height * placement.ElevationScale;
+            if (!mapping.TryGetDepthScale(new(original.OffsetX, original.OffsetY), out double before) ||
+                !frame.ToScreen.TryTransformPoint(reference, out var screen) ||
+                !mapping.TryToPlane(screen + new PointD(0, height * before * elevation), out anchor) ||
+                !mapping.TryGetDepthScale(anchor, out double after)) return false;
+            depthRatio = before / after;
+            elevation *= depthRatio;
+        }
+        else
+        {
+            // A nested or independently viewed card is flattened in its parent plane.
+            var inner = card.SurfaceParent.Compose(card.Authored);
+            var body = card.Card.FlatPlacement(inner).TransformPoint(reference);
+            var ground = body + new PointD(0, card.Card.Height * inner.ElevationScale * elevation);
+            anchor = card.Parent.PlaneTransform.TransformPoint(card.SurfaceParent.PlaneTransform.Inverse().TransformPoint(ground));
+        }
+        var resized = (original.Compose(scale).Compose(Affine2D.Scale(depthRatio, depthRatio))) with { OffsetX = anchor.X, OffsetY = anchor.Y };
+        delta = resized.Compose(original.Inverse());
         return true;
     }
     private bool MoveSurfaceMember(CanvasElement displayed, CanvasElement authored, OverlayModifiers modifiers)

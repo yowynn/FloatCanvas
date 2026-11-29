@@ -23,6 +23,34 @@ internal static class ElementOpacityRenderingTests
             var scene = Scene(element);
             check($"compound {kind} opacity {opacity} clip {clip} keeps one compositing unit", Compare(scene, clip) == 0);
         }
+        var emoji = Element(ElementKind.Emoji, .43);
+        emoji.Text = "🌙";
+        emoji.Style.PrimaryColor = 0xBBD02A77;
+        emoji.Style.EmojiOutlineWidth = 7;
+        foreach (double scale in new[] { .08, 1, 1.5 })
+        foreach (int clip in new[] { 0, 1, 2 })
+        {
+            emoji.Transform = Affine2D.Translation(126.25, 72.5).Compose(Affine2D.Rotation(27)).Compose(Affine2D.Scale(-scale, scale * .7));
+            check($"outlined translucent emoji matches unbounded composition at scale {scale} clip {clip}", Compare(Scene(emoji), clip) == 0);
+        }
+        using (var bitmap = new SKBitmap(27, 31))
+        {
+            for (int y = 0; y < bitmap.Height; y++)
+            for (int x = 0; x < bitmap.Width; x++)
+                bitmap.SetPixel(x, y, new((byte)(x * 9), (byte)(y * 8), (byte)(x * y), (byte)(55 + x * 7)));
+            using var image = SKImage.FromBitmap(bitmap);
+            using var png = image.Encode(SKEncodedImageFormat.Png, 100);
+            var assets = new AssetLibrary();
+            var sampled = Element(ElementKind.Image, .63);
+            sampled.AssetId = assets.Add(png.ToArray(), "image/png"); sampled.ImageBorderWidth = 3;
+            foreach (int clip in new[] { 0, 1, 2 })
+            foreach (double layerOpacity in new[] { 1d, .7 })
+            {
+                var scene = Scene(sampled); scene.LayerOpacity = layerOpacity;
+                check($"rotated translucent image keeps reference sampling and borders under clip {clip}, scene opacity {layerOpacity}",
+                    Compare(scene, clip, assets: assets) == 0);
+            }
+        }
         var shared = Scene(Element(ElementKind.Rectangle, .5));
         shared.Elements[0].Style.Fill = 0xAA3366CC;
         using var retained = new SceneRenderer();
@@ -86,7 +114,7 @@ internal static class ElementOpacityRenderingTests
         check("fill and stroke overlap is not independently faded twice", bitmap.GetPixel(22, 50) == bitmap.GetPixel(50, 50) && bitmap.GetPixel(50, 50).Alpha == 128);
     }
 
-    private static int Compare(SceneDocument scene, int clip = 0, SceneRenderer? candidate = null)
+    private static int Compare(SceneDocument scene, int clip = 0, SceneRenderer? candidate = null, AssetLibrary? assets = null)
     {
         using var reference = new SceneRenderer { OptimizeElementOpacity = false };
         using var owned = candidate is null ? new SceneRenderer() : null;
@@ -94,7 +122,8 @@ internal static class ElementOpacityRenderingTests
         using var expectedSurface = SKSurface.Create(new SKImageInfo(256, 192, SKColorType.Bgra8888, SKAlphaType.Premul));
         using var actualSurface = SKSurface.Create(new SKImageInfo(256, 192, SKColorType.Bgra8888, SKAlphaType.Premul));
         Prepare(expectedSurface.Canvas, clip);Prepare(actualSurface.Canvas, clip);
-        reference.Draw(expectedSurface.Canvas, scene, new());actual.Draw(actualSurface.Canvas, scene, new());
+        assets ??= new();
+        reference.Draw(expectedSurface.Canvas, scene, assets);actual.Draw(actualSurface.Canvas, scene, assets);
         using var expected = expectedSurface.PeekPixels();using var pixels = actualSurface.PeekPixels();
         var a = expected.GetPixelSpan();var b = pixels.GetPixelSpan();int difference = 0;
         for (int i = 0; i < a.Length; i++) difference = Math.Max(difference, Math.Abs(a[i] - b[i]));

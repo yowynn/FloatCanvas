@@ -135,13 +135,18 @@ public sealed partial class SceneRenderer : IDisposable
     }
     /// <summary>Draws raw annotation alpha in original z order; the caller owns viewport and global opacity.</summary>
     internal void DrawElements(SKCanvas canvas, IReadOnlyList<CanvasElement> elements, AssetLibrary assets, int first, int endExclusive,
-        SceneDocument? sourceDocument = null)
+        SceneDocument? sourceDocument = null, RectD? drawArea = null)
     {
         var document = sourceDocument ?? _drawingDocument;
         var transform = TransformFor(document);
         for (int i = first; i < endExclusive; i++)
             if (elements[i].Visible && (_renderSpace != SceneRenderSpace.PlaneContent || document is null || RootOf(document, elements[i]) == RootCanvasKind.Main))
             {
+                // Fitted glyphs, unfiltered images and filled shapes have known ink envelopes.
+                // Keep text overhangs and effects with destination dependencies on the normal path.
+                if (drawArea is { } area && _mapping is not null && (elements[i].Kind is ElementKind.Emoji or ElementKind.Image ||
+                    ElementGeometry.IsBoxShape(elements[i].Kind)) &&
+                    !_mapping.ProjectedBounds(elements[i], includeStroke: true).Intersects(area)) continue;
                 if (ElementGeometry.IsLiveEffect(elements[i].Kind)) DrawLivePixelate(canvas, elements, i, assets);
                 else DrawElement(canvas, elements[i], assets, transform, document);
             }
@@ -269,6 +274,21 @@ public sealed partial class SceneRenderer : IDisposable
             // One element is a compositing unit, including arrow heads, fill+outline and number labels.
             if (opacity < 1 && includeOpacity)
             {
+                if (OptimizeElementOpacity && element.Kind == ElementKind.Emoji)
+                {
+                    // Keep the color glyph and its outline in one compositing unit.
+                    // A device-space rectangle leaves room for antialiasing at any zoom.
+                    var matrix = canvas.TotalMatrix;
+                    var transform = new Projective2D(matrix.ScaleX, matrix.SkewX, matrix.TransX,
+                        matrix.SkewY, matrix.ScaleY, matrix.TransY, matrix.Persp0, matrix.Persp1, matrix.Persp2);
+                    if (TryOpacityBounds(transform, DrawLocalBounds(element), out var bounds))
+                    {
+                        canvas.ResetMatrix();
+                        canvas.ClipRect(ToRect(bounds.Inflate(4)));
+                        canvas.SetMatrix(in matrix);
+                        if (canvas.IsClipEmpty) return;
+                    }
+                }
                 using var alpha = new SKPaint { Color = SKColors.White.WithAlpha(Alpha(opacity)) };
                 canvas.SaveLayer(alpha);
             }

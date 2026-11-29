@@ -26,9 +26,12 @@ public sealed class PreviewRasterizer : IDisposable
 
     /// <summary>On retained CPU outputs, drawRegion repaints the complete scene under a cleared device clip.
     /// It must respect that clip and must not require pixels from outside it. Initial, GPU and
-    /// whole-output frames continue to call draw with the completely cleared target.</summary>
+    /// whole-output frames continue to call draw with the completely cleared target.
+    /// Alternatively, drawBlocks gets a fully cleared, unclipped target and the device bounds of
+    /// the blocks to publish. Pixels outside those blocks are retained from the published frame.</summary>
     public PreviewRasterFrame Render(IReadOnlyList<PixelBounds> outputs, bool preferAcceleration,
-        bool gpuWorkload, Action<SKSurface> draw, IReadOnlyList<PixelBounds>? damage, Action<SKSurface>? drawRegion)
+        bool gpuWorkload, Action<SKSurface> draw, IReadOnlyList<PixelBounds>? damage, Action<SKSurface>? drawRegion,
+        Action<SKSurface, SKRect>? drawBlocks = null)
     {
         ObjectDisposedException.ThrowIf(disposed, this);
         if (preferGpu != preferAcceleration)
@@ -81,12 +84,14 @@ public sealed class PreviewRasterizer : IDisposable
                         var surface = acceleration?.SurfaceFor(buffer) ?? buffer.Surface;
                         var canvas = surface.Canvas;
                         canvas.RestoreToCount(1); canvas.ResetMatrix(); canvas.Save();
-                        var region = !initial && acceleration is null && drawRegion is not null && damage is not null
+                        var region = !initial && acceleration is null && (drawRegion is not null || drawBlocks is not null) && damage is not null
                             ? LocalDamageBounds(bounds, damage) : null;
-                        if (region is { } clip) canvas.ClipRect(clip);
+                        if (region is { } clip && drawBlocks is null) canvas.ClipRect(clip);
                         canvas.Clear(SKColors.Transparent);
                         canvas.Translate(-bounds.Left, -bounds.Top);
-                        if (region.HasValue) drawRegion!(surface); else draw(surface);
+                        if (region is { } blocks && drawBlocks is not null) drawBlocks(surface, blocks);
+                        else if (region.HasValue) drawRegion!(surface);
+                        else draw(surface);
                         canvas.RestoreToCount(1); canvas.Flush();
                         acceleration?.ReadPixels(surface, buffer);
                     }

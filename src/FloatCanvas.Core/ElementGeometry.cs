@@ -24,10 +24,15 @@ public static partial class ElementGeometry
     public static RectD ImagePlacementBounds(CanvasElement image) =>
         BoundsInSpace(image, image.ProjectivePlacement ?? Projective2D.Identity, includeStroke: true);
 
-    private static RectD BoundsInSpace(CanvasElement element, Projective2D transform, bool includeStroke)
+    public static RectD BoundsInSpace(CanvasElement element, Projective2D transform, bool includeStroke)
     {
         if (TryImageFrameBounds(element, transform, includeStroke, out var frame)) return frame;
         return transform.TryTransformBounds(StrokedLocalBounds(element, includeStroke), out var bounds) ? bounds : default;
+    }
+    public static RectD PlanarGroupBounds(IEnumerable<CanvasElement> worldElements, Affine2D groupWorld)
+    {
+        var inverse = Projective2D.FromAffine(groupWorld.Inverse());
+        return worldElements.Select(element => BoundsInSpace(element, inverse.Compose(LocalToPlane(element)), true)).Aggregate(RectD.Union);
     }
     public static RectD StrokedLocalBounds(CanvasElement element, bool includeStroke = true)
     {

@@ -1,8 +1,10 @@
 using System.Reflection;
+using System.IO;
 using System.Text.Json;
 using System.Windows;
 using FloatCanvas.App;
 using FloatCanvas.Core;
+using FloatCanvas.Storage;
 using FloatCanvas.Windows;
 using L = FloatCanvas.Localization.AppText;
 
@@ -55,6 +57,115 @@ internal static class GroupControllerTests
         session.BeginTransaction("group resize"); session.TryApplySelectionTransform(nodeOriginal, Affine2D.Scale(1.2, .8), .8); session.Commit();
         check("later group resize still edits the group rather than baking its freshly drawn children", local.SequenceEqual(session.Document.Elements.Select(element => JsonSerializer.Serialize(element))));
         TransformPanel(check);
+        SingleGroupRotation(check);
+        BillboardGroupResize(check);
+    }
+    private static void BillboardGroupResize(Action<string, bool> check)
+    {
+        foreach (bool projected in new[] { false, true })
+        foreach (bool centered in new[] { false, true })
+        foreach (bool nested in new[] { false, true })
+        {
+            var group = new CanvasGroup { Transform = Affine2D.Translation(440, 280).Compose(Affine2D.Rotation(35)) };
+            var scene = new SceneDocument { Viewport = new(0, 0, 1000, 800), Groups = [group], Elements = [new()
+                { Kind = ElementKind.Rectangle, GroupId = group.Id, Width = 160, Height = 70, Style = new() { StrokeWidth = 0 } }] };
+            if (projected) scene.Canvas.Projection = new()
+            {
+                Enabled = true, Columns = 100, Rows = 100, CellSize = 1, Matrix = new(1,0,0,0,1,0,0,.0005,1),
+                Quad = [new(0,0), new(100,0), new(100 / 1.05,100 / 1.05), new(0,100 / 1.05)]
+            };
+            if (nested)
+            {
+                var outer = new CanvasGroup { Transform = Affine2D.Translation(80, 30) };
+                var parent = new CanvasGroup { ParentId = outer.Id, Transform = Affine2D.Rotation(-12).Compose(Affine2D.Scale(1.1, .85)) };
+                group.ParentId = parent.Id; scene.Groups.Add(parent); scene.Groups.Add(outer);
+            }
+            var session = new EditorSession(scene);
+            if (nested) session.SetContainerBillboard(scene.Groups[^1].Id, true);
+            session.SetContainerBillboard(group.Id, true); session.SetSelection([group.Id]);
+            var editor = new EditorController(session) { Tool = EditorTool.Select };
+            var before = editor.SelectionScreenCorners;
+            var pivot = centered ? (before[0] + before[2]) * .5 : before[0];
+            void Send(OverlayPointerKind k, PointD p) => editor.Pointer(new(k, new(p.X, p.Y), OverlayMouseButton.Left,
+                centered ? OverlayModifiers.Alt : OverlayModifiers.None));
+            Send(OverlayPointerKind.Down, before[2]);
+            foreach (double scale in new[] { 1.2, 1.4 })
+            {
+                var target = pivot + (before[2] - pivot) * scale;
+                Send(OverlayPointerKind.Move, target);
+                if (scale == 1.4) Send(OverlayPointerKind.Up, target);
+                var after = editor.SelectionScreenCorners;
+                check($"billboard resize keeps all displayed corners at scale {scale}, perspective={projected}, centered={centered}, nested={nested}",
+                    after.Count == 4 && before.Zip(after).All(pair => (pivot + (pair.First - pivot) * scale).DistanceTo(pair.Second) < 1e-6));
+            }
+        }
+    }
+    private static void SingleGroupRotation(Action<string, bool> check)
+    {
+        var parent = new CanvasGroup { Name = "Parent", Transform = Affine2D.Translation(350, 160)
+            .Compose(Affine2D.Rotation(24)).Compose(Affine2D.Scale(1.3, .8)) };
+        var group = new CanvasGroup { Name = "Child", ParentId = parent.Id, Transform = Affine2D.Rotation(18) };
+        var a = new CanvasElement { GroupId = group.Id, Kind = ElementKind.Rectangle, Width = 95, Height = 35 };
+        var b = a.Clone(true); b.Transform = Affine2D.Translation(100, 55).Compose(Affine2D.Rotation(-25));
+        var source = new SceneDocument { Viewport = new(0, 0, 800, 600), Elements = [a, b], Groups = [parent, group] };
+        var session = new EditorSession(source);
+        var editor = new EditorController(session) { Tool = EditorTool.Select };
+        var panel = new NodeTransformPanel(() => session, () => true);
+        var angle = Field<Dictionary<string, NumericValueField>>(panel, "fields")["Angle"];
+        void SelectGroup() { session.SetEditScope(parent.Id); session.SetSelection([group.Id]); panel.Refresh(); }
+        bool Same(IReadOnlyList<PointD> x, IReadOnlyList<PointD> y) => x.Count == 4 && y.Count == 4 && x.Zip(y).All(p => p.First.DistanceTo(p.Second) < 1e-7);
+        void SetAngle(double degrees)
+        {
+            angle.Input.Text = degrees.ToString(); Invoke(panel, "Publish", "Angle"); panel.CompletePendingEdit();
+        }
+        void Pointer(OverlayPointerKind kind, PointD p) => editor.Pointer(new(kind, new(p.X, p.Y), OverlayMouseButton.Left, OverlayModifiers.None));
+        SelectGroup();
+        check("only the group's parent-relative angle appears in its field", angle.TryGetValue(out var current) && Near(current, 18));
+        session.TransformIndividually = true;
+        SetAngle(45);
+        SetAngle(-30);
+        var world = new SceneGraph(session.Document).NodeWorldPlacement(group.Id).PlaneTransform;
+        var local = RectD.Union(ElementGeometry.Bounds(a), ElementGeometry.Bounds(b));
+        var expected = new PointD[] { new(local.Left, local.Top), new(local.Right, local.Top), new(local.Right, local.Bottom), new(local.Left, local.Bottom) }
+            .Select(world.TransformPoint).ToArray();
+        var before = editor.SelectionScreenCorners;
+        check("absolute group angles under a stretched rotated parent retain the group's own frame", Same(before, expected) &&
+            Near(session.Document.Groups.Single(g => g.Id == group.Id).Angle, -30));
+        var center = (before[0] + before[2]) * .5;
+        var turn = Affine2D.Around(center, Affine2D.Rotation(31));
+        var handle = editor.SelectionScreenRotationHandle!.Value;
+        Pointer(OverlayPointerKind.Down, handle); Pointer(OverlayPointerKind.Move, turn.TransformPoint(handle));
+        var during = editor.SelectionScreenCorners.ToArray();
+        check("drag rotates all four corners and the handle around the displayed center", Same(during, before.Select(turn.TransformPoint).ToArray()) &&
+            editor.SelectionScreenRotationHandle!.Value.DistanceTo(turn.TransformPoint(handle)) < 1e-7);
+        Pointer(OverlayPointerKind.Up, turn.TransformPoint(handle));
+        var corner = during[2]; var fixedCorner = during[0]; var target = fixedCorner + (corner - fixedCorner) * 1.2;
+        Pointer(OverlayPointerKind.Down, corner); Pointer(OverlayPointerKind.Move, target); Pointer(OverlayPointerKind.Up, target);
+        check("dragging the rotated corner keeps the opposite corner anchored", editor.SelectionScreenCorners[0].DistanceTo(fixedCorner) < 1e-7 &&
+            editor.SelectionScreenCorners[2].DistanceTo(target) < 1e-7);
+        var savedCorners = editor.SelectionScreenCorners.ToArray();
+        var savedHandle = editor.SelectionScreenRotationHandle!.Value;
+        double savedAngle = session.Document.Groups.Single(g => g.Id == group.Id).Angle;
+        session.SetSelection([]); SelectGroup();
+        check("reselecting the group restores its corners, handle and local angle", Same(savedCorners, editor.SelectionScreenCorners) &&
+            savedHandle.DistanceTo(editor.SelectionScreenRotationHandle!.Value) < 1e-7 && angle.TryGetValue(out current) && Near(current, savedAngle));
+        session.SetNodeLocked(group.Id, true); panel.Refresh();
+        check("a locked group has the same oriented gold outline and read-only angle", Same(savedCorners, editor.LockedSelectionFrames().Single()) &&
+            editor.SelectionScreenRotationHandle is null && !angle.IsEnabled && angle.TryGetValue(out current) && Near(current, savedAngle));
+        var path = Path.Combine(Path.GetTempPath(), $"FloatCanvas-group-angle-{Guid.NewGuid():N}.floatcanvas");
+        try
+        {
+            var store = new ProjectStore();
+            Task.Run(() => store.SaveAsync(path, session.Document, session.Assets)).GetAwaiter().GetResult();
+            var reopened = Task.Run(() => store.LoadAsync(path)).GetAwaiter().GetResult();
+            session = new EditorSession(reopened.Document); editor = new EditorController(session) { Tool = EditorTool.Select }; SelectGroup();
+            check("reopening the saved locked group restores its gold outline and parent-relative angle", Same(savedCorners, editor.LockedSelectionFrames().Single()) &&
+                angle.TryGetValue(out current) && Near(current, savedAngle) && !angle.IsEnabled);
+            session.SetNodeLocked(group.Id, false);
+            check("unlocking the reopened group restores the editable corners and rotation handle", Same(savedCorners, editor.SelectionScreenCorners) &&
+                savedHandle.DistanceTo(editor.SelectionScreenRotationHandle!.Value) < 1e-7);
+        }
+        finally { File.Delete(path); }
     }
     private static void TransformPanel(Action<string, bool> check)
     {
