@@ -62,9 +62,11 @@ internal static class GroupedPreviewTests
             Groups = [group], RootOrder = [under.Id, distant.Id, group.Id, over.Id] };
         var context = new CanvasPreviewContext(new object(), new object(), default, false, false, false, View: view);
         using var worker = new CanvasPreviewRenderer();
+        long prefixBuilds = 0;
         for (int step = 0; step < 8; step++)
         {
-            group.Transform = Affine2D.Translation(step == 4 ? 500 : 110, 10).Compose(Affine2D.Rotation(8 * step));
+            double x = step switch { 3 => 200, 4 => 500, _ => 110 };
+            group.Transform = Affine2D.Translation(x, 10).Compose(Affine2D.Rotation(8 * step));
             if (step == 5) under.Style.Fill = 0xFF558877;
             if (step == 7) source.RootOrder!.Reverse();
             var frozen = source.Clone();
@@ -83,7 +85,13 @@ internal static class GroupedPreviewTests
             using var expected = PreviewTestPixels.Read(reference.Pixels);
             using var actual = PreviewTestPixels.Read(frame.Pixels);
             check($"group rotation matches full composition at zoom {view.Zoom} step {step}", actual.GetPixelSpan().SequenceEqual(expected.GetPixelSpan()));
-            if (step == 2) check($"group rotation reuses the static prefix at zoom {view.Zoom}", frame.Cache!.HitCount > 0);
+            if (step == 2)
+            {
+                check($"group rotation reuses the static prefix at zoom {view.Zoom}", frame.Cache!.HitCount > 0);
+                prefixBuilds = frame.Cache!.BuildCount;
+            }
+            if (step == 3)
+                check($"rotating into the adjacent publication block keeps the prefix at zoom {view.Zoom}", frame.Cache!.BuildCount == prefixBuilds);
         }
     }
     private static void FrozenEvaluation(Action<string, bool> check)

@@ -154,13 +154,19 @@ internal static class CustomSymbolTests
                     extract.IsEnabled && IsWindowEnabled(new WindowInteropHelper(window).Handle));
             }
             Extract("cancel");check("cancelling the preview preserves the empty slot",editor.CustomSymbol is null);
-            if(!PresentationDesktopAvailability.IsCurrentInputDesktop())
+            if (!PresentationDesktopAvailability.IsCurrentInputDesktop()) VerifyEnhancedModal();
+            void VerifyEnhancedModal()
             {
                 var bounds=new PixelBounds(-24000,-24000,1200,850);
                 Func<IReadOnlyList<MonitorInfo>> monitors=()=>[new("symbol-preview",bounds,bounds,96,96,true)];
                 using var host=(OverlayHost)Activator.CreateInstance(typeof(OverlayHost),BindingFlags.Instance|BindingFlags.NonPublic,null,
                     [OverlayMonitorScope.PrimaryScreen,monitors,false],null)!;
-                host.EnableSystemInput();
+                try { host.EnableSystemInput(); }
+                catch (SystemOverlayException error) when (error.HResult == unchecked((int)0x80070005))
+                {
+                    Console.WriteLine("SKIP enhanced symbol modal: Windows denied access to the optional system overlay; WPF modal checks continue.");
+                    return;
+                }
                 using var coordinator=new SessionWindowCoordinator(host,window);
                 var editing=typeof(OverlayHost).GetProperty(nameof(OverlayHost.IsEditing))!;
                 // Exercise the real overlay modal loop without taking input from the user's desktop.

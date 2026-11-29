@@ -179,10 +179,10 @@ public sealed class OverlaySceneCache(SceneRenderer renderer) : IDisposable
         var key = new ContentKey(sceneIdentity ?? document, assets, sceneRevision, transactionId, dynamicFirst, dynamicLast, document.Elements.Count, document.Viewport, appearance);
         if (content != key) { Invalidate(); content = key; }
         clock++;
-        // A rotation only publishes the affected output blocks. Build the static prefix for
-        // those blocks, retaining a margin for subsequent movement. Preserve the original
+        // Retain one 256-pixel publication block around the damage, plus a pixel
+        // for inverse-transform rounding at fractional zoom. Preserve the original
         // surface origin and clip so antialiasing is identical to the complete scene.
-        RectD? prefixArea = drawArea?.Inflate(192 / tile.Zoom);
+        RectD? prefixArea = drawArea?.Inflate(257 / tile.Zoom);
         if (tiles.TryGetValue(tile, out var existing) && existing.PrefixArea is { } covered &&
             (drawArea is not { } requested || requested.Left < covered.Left || requested.Top < covered.Top ||
              requested.Right > covered.Right || requested.Bottom > covered.Bottom))
