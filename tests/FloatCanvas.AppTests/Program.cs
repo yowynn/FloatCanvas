@@ -23,6 +23,9 @@ internal static class Program
             if (args is ["--canvas-custom-material-child", var profile, var imageId]) { CanvasTextureNativePickerTests.VerifyColdCache(profile, imageId, Assert); return 0; }
             if (args is ["--canvas-cold-recovery-child", var recoveryProfile]) { CanvasApplyTests.RunColdRecoveryChild(Assert, recoveryProfile); return 0; }
             if (args.Contains("--isolated-ui-desktop")) return IsolatedUiDesktop.Run(args);
+            if (args is ["--composite-export-only", var exportDirectory]) { CompositeExportTests.Run(Assert, exportDirectory); return 0; }
+            if (args is ["--view-capture-only" or "--view-capture-desktop-only", var viewCaptureDirectory])
+            { CanvasViewCaptureTests.Run(Assert, viewCaptureDirectory, desktop: args[0] == "--view-capture-desktop-only"); return 0; }
             if (args.Contains("--update-preview")) { AppUpdateWindowTests.ShowPreview(args); return 0; }
             if (args is ["--large-layer-project", var layerProject, var layerOutput]) { GroupCanvasRootEditingTests.RunLargeProject(Assert, layerProject, layerOutput); return 0; }
             if (args is ["--screenshot-peer", var peerMode]) { ScreenshotPeerFixture.Run(peerMode); return 0; }
@@ -306,6 +309,7 @@ internal static class Program
             if (args.Contains("--phase2-focus-runtime-only")) { NativeInputRoutingFixture.Run(Assert, "phase2-focus"); return 0; }
             if (args.Contains("--phase2-creation-click-only")) { NativeInputRoutingFixture.Run(Assert, "phase2-creation-click"); return 0; }
             if (args.Contains("--phase2-hidden-canvas-only")) { NativeInputRoutingFixture.Run(Assert, "phase2-hidden"); return 0; }
+            if (args is ["--selection-frames-only", var outputDirectory]) { GroupCanvasRootEditingTests.SelectionFrames(Assert, outputDirectory); return 0; }
             if (args.Contains("--phase2-selection-only")) { Phase2SelectionTests.Run(Assert); return 0; }
             if (args.Contains("--workspace-controller-only")) { WorkspaceToolControllerTests.Run(Assert); return 0; }
             if (args.Contains("--phase2-color-window-only")) { Phase2ColorWindowTests.Run(Assert); return 0; }

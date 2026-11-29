@@ -1,6 +1,7 @@
 using System.Reflection;
 using System.Text.Json;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Threading;
 using FloatCanvas.App;
 using FloatCanvas.Core;
@@ -46,7 +47,7 @@ internal static class CanvasApplyTests
             string asset = session.Assets.Add(data.ToArray());
             document.Background = new() { Kind = ElementKind.Image, AssetId = asset, Width = 200, Height = 160, Transform = Affine2D.Translation(50, 40) };
         }
-        session.ReplaceDocument(document); fixture.Call("CurrentGroupCanvasView");
+        session.ReplaceDocument(document); fixture.Call("SetGroupCanvasMode", GroupCanvasMode.RootProject); fixture.Call("CurrentGroupCanvasView");
         var view = new CanvasViewTransform(.8, new(110, 50)); fixture.Call("ChangeCanvasViewing", view, false);
         string before = JsonSerializer.Serialize(session.Document); int history = session.UndoCount;
         var expected = Enum.GetValues<RootCanvasKind>().ToDictionary(root => root, root => view.ToView(CanvasMapping.Create(session.Document, root).ToScreen(new(100, 100))));
@@ -84,8 +85,21 @@ internal static class CanvasApplyTests
         var group = graph.InsertGroup(new() { Name = "local", Transform = Affine2D.Translation(70, 80), OrderMode = GroupOrderMode.AtomicBlock, ChildOrder = [] });
         var leaf = graph.InsertElement(Box(10, 20), group.Id, worldCoordinates: false);
         session.ReplaceDocument(document); session.SetEditScope(group.Id);
-        fixture.Call("SetGroupCanvasMode", GroupCanvasMode.Temporary); fixture.Call("CurrentGroupCanvasView");
-        check("independent first opening keeps the authored coordinates", fixture.View == CanvasViewTransform.Identity);
+        fixture.Call("SetGroupCanvasMode", GroupCanvasMode.Temporary);
+        var display = (GroupCanvasView)fixture.Call("CurrentGroupCanvasView")!;
+        var bounds = CanvasMapping.Create(display.Document).ProjectedBounds(display.Document.Elements.Single());
+        var framed = fixture.View.Matrix.TransformBounds(bounds);
+        check("independent first opening centers visible ink at 70% of a borderless fit",
+            framed.Center.DistanceTo(new(320, 180)) < 1e-7 && Math.Abs(Math.Max(framed.Width / 640, framed.Height / 360) - .70) < 1e-8);
+        var navigation = (ContextMenu)typeof(DesktopSession).GetField("_canvasNavigationMenu", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(fixture.Desktop)!;
+        string Header(int index) => (string)((MenuItem)navigation.Items[index]).Header;
+        check("navigation starts with Reset, separator, Auto and 100%", Header(0) == FloatCanvas.Localization.AppText.Get("Canvas.ResetView") &&
+            navigation.Items[1] is Separator && Header(2) == FloatCanvas.Localization.AppText.Get("Canvas.AutoView") && Header(3) == "100%");
+        var firstView = fixture.View;
+        fixture.Call("ExecuteCanvasViewing", CanvasViewingCommand.Reset);
+        ((MenuItem)navigation.Items[2]).RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        check("Auto menu restores the same first-entry framing without editing the group", fixture.View == firstView && session.UndoCount == 0);
+        fixture.Call("ExecuteCanvasViewing", CanvasViewingCommand.OriginalSize);
         fixture.Call("ExecuteCanvasViewing", CanvasViewingCommand.CenterContent);
         var automatic = fixture.View; string before = JsonSerializer.Serialize(session.Document);
         check("explicit content centering changes only the independent camera", automatic != CanvasViewTransform.Identity);

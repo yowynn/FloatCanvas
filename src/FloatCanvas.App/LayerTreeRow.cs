@@ -97,7 +97,7 @@ internal sealed class LayerTreeRowPresenter : Grid
         Padding = new(3, 0, 3, 0), MaxLength = FloatCanvas.Core.EditorSession.MaximumLayerNameLength };
     internal Thumb Handle { get; } = new() { Width = 20, Cursor = Cursors.SizeNS, Template = DragTemplate };
     internal Button EnterButton { get; } = new() { Width = 24, Height = 28, MinWidth = 0, MinHeight = 0, Padding = new(0), Background = Brushes.Transparent, BorderThickness = new(0) };
-    private readonly ContentControl kind = new() { Width = 16, Height = 16, Margin = new(4, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+    private readonly Border kind = new() { Background = Brushes.Transparent, Padding = new(4, 0, 0, 0) };
     private readonly TextBlock legacy = new() { Text = "↕", Width = 16, VerticalAlignment = VerticalAlignment.Center, FontSize = 14 };
     internal ToggleButton VisibleButton { get; } = StateButton();
     internal ToggleButton LockedButton { get; } = StateButton();
@@ -158,7 +158,9 @@ internal sealed class LayerTreeRowPresenter : Grid
             var chevron = LayersWindow.IconPath("M5,3 L10,8 L5,13"); chevron.Width = chevron.Height = 10;
             EnterButton.Content = chevron; EnterButton.IsEnabled = true;
             EnterButton.ToolTip = L.Get(row.IsInstance ? "Prefab.EditDefinition" : "Layers.EnterGroup");
-            kind.Content = row.Symbol is { } shape ? SymbolIcon.Create(shape) : LayerTypeIcon.Create(row.Kind, row.IsGroup, row.IsInstance, row.IsLinked, row.IsWindowSource);
+            var artwork = row.Symbol is { } shape ? SymbolIcon.Create(shape) : LayerTypeIcon.Create(row.Kind, row.IsGroup, row.IsInstance, row.IsLinked, row.IsWindowSource);
+            artwork.IsHitTestVisible = false;
+            kind.Child = artwork;
             kind.ToolTip = row.IsInstance ? L.Get(row.IsLinked ? "Prefab.Linked" : "Prefab.DefaultName") : row.IsGroup ? L.Get("Layers.DefaultGroup") :
                 row.IsWindowSource ? L.Get("WindowSource.DefaultName") : row.Kind is { } type ? InspectorWindow.ElementTypeName(type) : "";
             System.Windows.Automation.AutomationProperties.SetName(kind, kind.ToolTip?.ToString() ?? "");

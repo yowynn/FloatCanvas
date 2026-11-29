@@ -57,6 +57,9 @@ public sealed partial class OverlayHost : IDisposable
     public bool IsVisible { get; private set; } = true;
     /// <summary>Only transient editing guides or a new draft are being presented over a hidden canvas.</summary>
     public bool IsPreviewVisible { get; private set; }
+    /// <summary>A concealed display must receive a complete current frame before its HWND can be shown.</summary>
+    public bool IsDisplayRevealPending { get; private set; }
+    public long DisplayRevealVersion { get; private set; }
     public OverlayMonitorScope Scope { get; private set; }
     public string? SelectedMonitorDevice { get; private set; }
     public IReadOnlyList<MonitorInfo> AvailableMonitors => _availableMonitors;
@@ -283,8 +286,6 @@ public sealed partial class OverlayHost : IDisposable
 
         foreach (var pair in _windows)
         {
-            if (IsVisible) ShowWindowPreservingZOrder(pair.Display.Handle);
-            else ShowWindow(pair.Display.Handle, 0);
             ShowWindow(pair.Input.Handle, 8);
             SetWindowPos(pair.Input.Handle, HwndTopmost, 0, 0, 0, 0, ToolWindowRaiseFlags);
         }
@@ -370,19 +371,7 @@ public sealed partial class OverlayHost : IDisposable
     {
         IsVisible = visible;
         IsPreviewVisible = false;
-        if (_systemScreenshot is not null) return;
-        // A hidden canvas may have been cleared, replaced or undone. Submit the
-        // current scene before showing retained layered-window pixels again.
-        if (visible) Render();
-        // Keep both repeated requests and a real hidden-to-visible transition from
-        // raising the canvas above the input carrier, toolbar or owned panels.
-        // Capture scopes can change actual HWND visibility independently.
-        foreach (var pair in _windows)
-        {
-            if (IsWindowVisible(pair.Display.Handle) == visible) continue;
-            if (visible) ShowWindowPreservingZOrder(pair.Display.Handle);
-            else ShowWindow(pair.Display.Handle, 0);
-        }
+        UpdateDisplayVisibility(visible);
         if (visible) RequestWindowOrderCheck();
     }
 
@@ -392,14 +381,24 @@ public sealed partial class OverlayHost : IDisposable
         CheckThread();
         if (IsPreviewVisible == visible) return;
         IsPreviewVisible = visible;
+        if (!IsVisible) UpdateDisplayVisibility(visible);
+    }
+
+    private void UpdateDisplayVisibility(bool visible)
+    {
         if (_systemScreenshot is not null) return;
-        if (IsVisible) return;
-        if (visible) Render();
-        foreach (var pair in _windows)
+        if (!visible)
         {
-            if (visible) ShowWindowPreservingZOrder(pair.Display.Handle);
-            else ShowWindow(pair.Display.Handle, 0);
+            IsDisplayRevealPending = false;
+            foreach (var pair in _windows) ShowWindow(pair.Display.Handle, 0);
+            return;
         }
+        if (!IsDisplayRevealPending && _windows.Any(pair => !IsWindowVisible(pair.Display.Handle)))
+        {
+            DisplayRevealVersion++;
+            IsDisplayRevealPending = true;
+        }
+        Render();
     }
 
     /// <summary>Renders only when requested. Canvas coordinates are global desktop physical pixels.</summary>
@@ -442,10 +441,11 @@ public sealed partial class OverlayHost : IDisposable
         LastRenderedPixelCount = 0;
         try
         {
+            long revealVersion = DisplayRevealVersion;
             request = new OverlayFrameRequest(dirtyRegions);
             FrameRendering?.Invoke(request);
             if (request.Deferred) return false;
-            dirtyRegions = request.DirtyRegions;
+            dirtyRegions = IsDisplayRevealPending ? null : request.DirtyRegions;
             stamp = _presentationStamp;
             using var dpi = new ThreadDpiAwarenessScope(Capabilities);
             // Completed worker pixels and current controls are composed into retained CPU DIBs.
@@ -466,6 +466,12 @@ public sealed partial class OverlayHost : IDisposable
                 }
             }
             else { RenderOutputs(null); SetRenderBackend(OverlayRenderBackend.Cpu); CpuFrameCount++; }
+            if (IsDisplayRevealPending && revealVersion == DisplayRevealVersion && (IsVisible || IsPreviewVisible) && _systemScreenshot is null)
+            {
+                foreach (var pair in _windows)
+                    if (!IsWindowVisible(pair.Display.Handle)) ShowWindowPreservingZOrder(pair.Display.Handle);
+                IsDisplayRevealPending = false;
+            }
             LastCompletedRenderBackend = completedBackend;
             succeeded = true;
         }
@@ -624,6 +630,7 @@ public sealed partial class OverlayHost : IDisposable
         CancelPointer();
         var previousWindows = _windows.ToArray();
         var previousMonitors = _monitors;
+        bool previousReveal = IsDisplayRevealPending;
         ReleaseMonitorSurfaces();
         _windows.Clear();
         _monitors = monitors;
@@ -652,7 +659,7 @@ public sealed partial class OverlayHost : IDisposable
             }
             RegisterImageDropTargets();
             if(IsEditing && _systemInput is not null)_systemInput.SetReceiver(_windows[0].Input.Handle);
-            Render();
+            IsDisplayRevealPending = false;
             if (IsEditing && _nativeDialogDepth==0)
             {
                 // Establish the full stack while the new windows are hidden, so even the
@@ -661,9 +668,9 @@ public sealed partial class OverlayHost : IDisposable
                     SetWindowPos(pair.Input.Handle, HwndTopmost, 0, 0, 0, 0, ToolWindowRaiseFlags);
             }
             InputActivated?.Invoke();
+            UpdateDisplayVisibility(IsVisible || IsPreviewVisible);
             foreach (var pair in _windows)
             {
-                if (IsVisible || IsPreviewVisible) ShowWindowPreservingZOrder(pair.Display.Handle);
                 if (IsEditing && _nativeDialogDepth==0) ShowWindowPreservingZOrder(pair.Input.Handle);
             }
             // Transfer focus while the previous input HWND still owns foreground.
@@ -676,6 +683,7 @@ public sealed partial class OverlayHost : IDisposable
             DestroyPairs();
             _windows.AddRange(previousWindows);
             _monitors = previousMonitors;
+            IsDisplayRevealPending = previousReveal;
             throw;
         }
         // Commit only after every candidate HWND, first render and first show succeeded.

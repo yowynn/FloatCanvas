@@ -295,7 +295,7 @@ internal static class SystemInputEntryRecoveryTests
         }
     }
 
-    private sealed class ForegroundReceiver : IDisposable
+    internal sealed class ForegroundReceiver : IDisposable
     {
         private readonly Process process;
         private readonly string directory;
@@ -414,7 +414,7 @@ internal static class SystemInputEntryRecoveryTests
         finally { timer.Stop(); }
     }
 
-    private static void ActivateOwnWindow(nint window)
+    internal static void ActivateOwnWindow(nint window)
     {
         nint foreground = GetForegroundWindow();
         uint thread = GetCurrentThreadId();

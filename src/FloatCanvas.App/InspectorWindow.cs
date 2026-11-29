@@ -34,8 +34,7 @@ internal sealed partial class InspectorWindow : Wpf.Window
     private readonly Controls.StackPanel propertyPanel = new();
     private readonly NodeTransformPanel nodeTransforms;
     private readonly Controls.TextBlock insideCardHint = new() { TextWrapping = Wpf.TextWrapping.Wrap, FontSize = 11, Visibility = Wpf.Visibility.Collapsed };
-    private readonly Controls.TextBlock selectionLabel = new() { TextWrapping = Wpf.TextWrapping.Wrap, FontWeight = Wpf.FontWeights.SemiBold };
-    private readonly Controls.TextBlock status = new() { TextWrapping = Wpf.TextWrapping.Wrap, MinHeight = 28, FontSize = 11 };
+    private readonly Controls.TextBlock status = new() { TextWrapping = Wpf.TextWrapping.Wrap, FontSize = 11 };
     private readonly Controls.Border textSection;
     private readonly Controls.Border geometrySection;
     private readonly List<(Controls.Grid Row, string First, string Second)> pairedFieldRows = [];
@@ -110,12 +109,9 @@ internal sealed partial class InspectorWindow : Wpf.Window
         layout.RowDefinitions.Add(new() { Height = Wpf.GridLength.Auto });
         Content = layout;
         var body = new Controls.StackPanel();
-        var scroll = PropertyChangeRegion.ReserveHighlightSpace(new Controls.ScrollViewer { Margin = WindowLayout.ContentMargin(4, 8), Content = body, VerticalScrollBarVisibility = Controls.ScrollBarVisibility.Auto,
+        var scroll = PropertyChangeRegion.ReserveHighlightSpace(new Controls.ScrollViewer { Margin = WindowLayout.ContentMargin(4, 0), Content = body, VerticalScrollBarVisibility = Controls.ScrollBarVisibility.Auto,
             HorizontalScrollBarVisibility = Controls.ScrollBarVisibility.Disabled });
         layout.Children.Add(scroll);
-        selectionLabel.FontSize = 12;
-        selectionLabel.Margin = new(0, 2, 0, 8);
-        body.Children.Add(selectionLabel);
         nodeTransforms = new(getSession, this.canMutate, CompletePendingEdit); nodeTransforms.EditPrefabRequested += id => PrefabEditRequested?.Invoke(id); body.Children.Add(nodeTransforms);
         body.Children.Add(propertyPanel);
         geometrySection = SectionHeading("Inspector.GeometrySection", L.Get("Inspector.GeometryHint"));
@@ -287,13 +283,9 @@ internal sealed partial class InspectorWindow : Wpf.Window
         placementSection.ToolTip=L.Get("Billboard.AnchorHint");
         InitializePresentationControls(body);
         InitializeWindowSourcesControls(body);
-        var footer = new Controls.StackPanel();
-        var footerBorder = new Controls.Border { Child = footer, BorderThickness = new(0, 1, 0, 0), Padding = WindowLayout.ContentMargin(8, 8) };
-        footerBorder.SetResourceReference(Controls.Border.BorderBrushProperty, "CanvasBorder");
-        Controls.Grid.SetRow(footerBorder, 1);
-        layout.Children.Add(footerBorder);
-        status.Margin = new(0, 6, 0, 0);
-        footer.Children.Add(status);
+        WindowLayout.ConfigureStatusText(status, WindowLayout.ContentMargin(6));
+        Controls.Grid.SetRow(status, 1);
+        layout.Children.Add(status);
         editTimer.Tick += (_, _) => { if (!numericFields.Values.Any(field => field.IsInteracting)) CompleteEdit(); };
         Deactivated += (_, _) => {CancelNumericGestures();CompleteEdit();QueueFocusCheck();};
         propertyPanel.LostKeyboardFocus += (_, _) => { if (!propertyPanel.IsKeyboardFocusWithin) CompleteEdit(); };
@@ -418,6 +410,30 @@ internal sealed partial class InspectorWindow : Wpf.Window
         if (observedSession is not null) observedSession.Changed += OnSessionChanged;
     }
 
+    private static CanvasElement[] PropertyElements(EditorSession session, bool editableOnly = false)
+    {
+        var graph = SceneGraph.Read(session.Document);
+        return session.PropertyTargetIds(editableOnly).Select(graph.FindElement).OfType<CanvasElement>().ToArray();
+    }
+
+    private static string SelectionHeader(EditorSession session, SceneGraph graph, Guid[] targets, bool locked)
+    {
+        if (targets.Length == 0) return "";
+        if (targets.Length < session.Selection.Count)
+            return L.Format("Inspector.EditingUnlockedCount", targets.Length, session.Selection.Count);
+        if (targets is [var id])
+        {
+            string name;
+            if (graph.FindGroup(id) is { } group) name = LayersWindow.GroupName(group);
+            else if (graph.FindInstance(id) is { } instance)
+                name = LayersWindow.InstanceName(instance, session.Document.Definitions.FirstOrDefault(d => d.Id == instance.DefinitionId));
+            else name = ElementName(graph.FindElement(id)!);
+            return L.Format("Inspector.ElementSelection", name, locked ? L.Get("Inspector.LockedSuffix") : "",
+                graph.IsVisible(id) ? "" : L.Get("Inspector.HiddenSuffix"));
+        }
+        return L.Format(locked ? "Inspector.LockedReadOnlyCount" : "Feedback4.Inspector.MultipleHeader", targets.Length);
+    }
+
     private void LoadSelection(bool discardDraft)
     {
         if (!IsVisible && preparingForShow == 0) { pendingSelectionReload = true; return; }
@@ -426,23 +442,26 @@ internal sealed partial class InspectorWindow : Wpf.Window
         nodeTransforms.Refresh();
         RefreshLayerActions(session);
         fieldContainers["Flip"].IsEnabled = canMutate() && session.CanFlipSelection;
-        var groupIds = session.Document.Groups.Select(group => group.Id).Concat(session.Document.Instances.Select(instance => instance.Id)).ToHashSet();
-        if (session.Selection.Any(groupIds.Contains))
+        var graph = SceneGraph.Read(session.Document);
+        var targets = session.PropertyTargetIds();
+        bool locked = targets.Length > 0 && graph.IsLocked(targets[0]);
+        AppWindowChrome.SetHeaderDetail(this, SelectionHeader(session, graph, targets, locked));
+        if (targets.Any(id => graph.FindElement(id) is null))
         {
             dirtyFields.Clear(); invalidDraft = false; editTimer.Stop(); pendingSelectionReload = false;
             formSession = session; formSelection = session.Selection.ToArray();
             formFingerprint = JsonSerializer.Serialize(new { Groups = session.Document.Groups.Where(group => session.Selection.Contains(group.Id)), Instances = session.Document.Instances.Where(instance => session.Selection.Contains(instance.Id)) });
             propertyPanel.Visibility = Wpf.Visibility.Collapsed;
             presentationSourceSelection = false; RefreshPresentationRuntime();
-            selectionLabel.Text = L.Format("GroupTransform.Selection", session.Selection.Count); selectionLabel.Visibility = Wpf.Visibility.Visible;
-            AppWindowChrome.SetHeaderDetail(this, L.Format("Feedback4.Inspector.MultipleHeader", session.Selection.Count)); return;
+            SetStatus(locked ? L.Get("Audit.LockedSelection") : "", false);
+            return;
         }
-        var selected = session.SelectedElements().ToArray();
+        var selected = targets.Select(graph.FindElement).OfType<CanvasElement>().ToArray();
         presentationSourceSelection = selected.Any(element => element.Kind == ElementKind.Presentation); RefreshPresentationRuntime();
         var element = selected.FirstOrDefault();
         if (element?.Kind == ElementKind.Number) numberFormatPicker.SetCustomExamples(numberSequence().Items);
         var fingerprint = JsonSerializer.Serialize(selected);
-        if (!discardDraft && !pendingSelectionReload && ReferenceEquals(formSession, session) && fingerprint == formFingerprint && formProjectionEnabled==session.Document.Canvas.Projection.Enabled &&
+        if (!discardDraft && !pendingSelectionReload && ReferenceEquals(formSession, session) && fingerprint == formFingerprint && propertyPanel.IsEnabled == (selected.Length > 0 && !locked && !session.IsReadOnly) && formProjectionEnabled==session.Document.Canvas.Projection.Enabled &&
             (!presentationSourceSelection || HasCurrentPresentationSettingsContext) &&
             (!invalidDraft || (IsVisible && propertyPanel.IsKeyboardFocusWithin) || !canMutate())) return;
         refreshing = true;
@@ -460,14 +479,10 @@ internal sealed partial class InspectorWindow : Wpf.Window
             formProjectionEnabled=session.Document.Canvas.Projection.Enabled;
             dirtyFields.Clear();
             invalidDraft=false;
-            propertyPanel.IsEnabled = selected.Length > 0 && selected.All(e => !e.Locked);
+            propertyPanel.IsEnabled = selected.Length > 0 && !locked && !session.IsReadOnly;
             PrepareEffectSelection(selected);
             RefreshNumericRanges(selected);
             SetPropertyVisibility(selected, cueChanges);
-            selectionLabel.Text = selected.Length > 1 ? L.Format("Feedback4.Inspector.MultipleSelection", selected.Length) : element is null ? L.Get("Inspector.SelectElement")
-                : L.Format("Inspector.ElementSelection", ElementName(element), element.Locked ? L.Get("Inspector.LockedSuffix") : "", !element.Visible ? L.Get("Inspector.HiddenSuffix") : "");
-            selectionLabel.Visibility = selected.Length == 1 ? Wpf.Visibility.Collapsed : Wpf.Visibility.Visible;
-            AppWindowChrome.SetHeaderDetail(this, selected.Length > 1 ? L.Format("Feedback4.Inspector.MultipleHeader", selected.Length) : selected.Length == 1 ? selectionLabel.Text : "");
             foreach (var (key, color) in colorFields)
                 if (IsFieldVisible(key)) { color.Value = (uint)PropertyValue(element!, key)!; color.IsMixed = false; color.PrepareForShow(); }
             if (IsFieldVisible("LinkColors"))
@@ -544,7 +559,7 @@ internal sealed partial class InspectorWindow : Wpf.Window
                 foreach (var (key, color) in colorFields)
                     if (IsFieldVisible(key)) { color.IsMixed = selected.Skip(1).Any(other => !Equals(PropertyValue(element, key), PropertyValue(other, key))); color.PrepareForShow(); }
             }
-            SetStatus(selected.Any(item => item.Locked) ? L.Format("Audit.LockedSelection", selected.Count(item => item.Locked)) : L.Get("Feedback4.Inspector.LiveHint"), false);
+            SetStatus(L.Get(locked ? "Audit.LockedSelection" : "Feedback4.Inspector.LiveHint"), false);
         }
         finally { refreshing = false; }
     }
@@ -597,11 +612,9 @@ internal sealed partial class InspectorWindow : Wpf.Window
         {
             if (!canMutate()) throw new InvalidOperationException(L.Get("Inspector.BusyDraftRetained"));
             var session = getSession();
-            var selected = session.SelectedElements().ToArray();
+            var selected = PropertyElements(session, editableOnly: true);
             if (!ReferenceEquals(session, formSession) || !session.Selection.SetEquals(formSelection) || selected.Length == 0)
                 throw new InvalidOperationException(L.Get("Inspector.SelectionChanged"));
-            var selectionGraph = new SceneGraph(session.Document);
-            if (selected.Any(e => selectionGraph.IsLocked(e.Id))) throw new InvalidOperationException(L.Get("Inspector.ElementLocked"));
             bool ownsTransaction = ReferenceEquals(editSession, session) && session.IsTransactionActive && session.TransactionId == editTransaction;
             if (session.IsTransactionActive && !ownsTransaction) throw new InvalidOperationException(L.Get("Inspector.FinishDrawing"));
             if (dirtyFields.Count == 0) return;
@@ -1036,7 +1049,7 @@ internal sealed partial class InspectorWindow : Wpf.Window
         field.GestureStarted += () =>
         {
             if (field.OpacityDragDelta.HasValue)
-                opacityDragColors = getSession().SelectedElements().ToDictionary(element => element.Id, element => (uint)PropertyValue(element, key)!);
+                opacityDragColors = PropertyElements(getSession(), editableOnly: true).ToDictionary(element => element.Id, element => (uint)PropertyValue(element, key)!);
         };
         field.GestureCompleted += commit =>
         {
@@ -1081,9 +1094,9 @@ internal sealed partial class InspectorWindow : Wpf.Window
         CompleteEdit();
         if (!canMutate() || dirtyFields.Count > 0) return false;
         var session = getSession();
-        var selected = session.SelectedElements().ToArray();
+        var selected = PropertyElements(session, editableOnly: true);
         if (session.IsTransactionActive || !ReferenceEquals(session, formSession) || selected.Length == 0 ||
-            !session.Selection.SetEquals(formSelection) || selected.Any(e => e.Locked) || JsonSerializer.Serialize(selected) != formFingerprint) return false;
+            !session.Selection.SetEquals(formSelection) || JsonSerializer.Serialize(selected) != formFingerprint) return false;
         var source = selected[0];
         var size = GeometricSize(source); var bounds = PropertyBounds(source);
         if (selected.Any(e => key == "W" && GeometricSize(e).X < 1e-9 || key == "H" && GeometricSize(e).Y < 1e-9)) return false;
@@ -1108,7 +1121,7 @@ internal sealed partial class InspectorWindow : Wpf.Window
         { CancelScrub(); return; }
         double displayValue = scrubStartValue;
         var changes = new List<(CanvasElement Target, CanvasElement Edited)>();
-        var targets = session.Document.Elements.ToDictionary(element => element.Id);
+        var targets = PropertyElements(session, editableOnly: true).ToDictionary(element => element.Id);
         foreach (var source in scrubSources)
         {
             if (!targets.TryGetValue(source.Id, out var target)) { CancelScrub(); return; }
@@ -1322,14 +1335,13 @@ internal sealed partial class InspectorWindow : Wpf.Window
     private void UpdatePropertyVisibility(CanvasElement[] selected)
     {
         var element = selected.FirstOrDefault();
-        var graph = new SceneGraph(getSession().Document);
-        bool editable = selected.Length > 0 && selected.All(e => !graph.IsLocked(e.Id));
+        bool hasProperties = selected.Length > 0;
         foreach (var key in new[] { "W", "H" }) fieldContainers[key].ToolTip = selected.Any(e => e.ProjectivePlacement is not null)
             ? L.Get("Perspective.InspectorPlaneBounds") : null;
-        propertyPanel.Visibility = editable ? Wpf.Visibility.Visible : Wpf.Visibility.Collapsed;
-        textSection.Visibility = editable && (selected.All(e => Supports(e, "FontSize")) || selected.All(e => e.Kind==ElementKind.Emoji)) ? Wpf.Visibility.Visible : Wpf.Visibility.Collapsed;
+        propertyPanel.Visibility = hasProperties ? Wpf.Visibility.Visible : Wpf.Visibility.Collapsed;
+        textSection.Visibility = hasProperties && (selected.All(e => Supports(e, "FontSize")) || selected.All(e => e.Kind==ElementKind.Emoji)) ? Wpf.Visibility.Visible : Wpf.Visibility.Collapsed;
         foreach (var (key, container) in fieldContainers)
-            container.Visibility = editable && selected.All(e => Supports(e, key)) ? Wpf.Visibility.Visible : Wpf.Visibility.Collapsed;
+            container.Visibility = hasProperties && selected.All(e => Supports(e, key)) ? Wpf.Visibility.Visible : Wpf.Visibility.Collapsed;
         numberSequenceRegion.Visibility = fieldContainers["NumberFormat"].Visibility;
         if (selected.Any(e => e.Kind != element?.Kind)) fieldContainers["StyleVariant"].Visibility = Wpf.Visibility.Collapsed;
         if (selected.All(e => e.Kind == ElementKind.Number)) fieldContainers["LinkColors"].Visibility = Wpf.Visibility.Collapsed;
@@ -1436,7 +1448,7 @@ internal sealed partial class InspectorWindow : Wpf.Window
     {
         status.Text = text;
         if (error) { status.SetResourceReference(Controls.TextBlock.ForegroundProperty, "CanvasErrorText"); status.Text = "⚠ " + text; }
-        else status.SetResourceReference(Controls.TextBlock.ForegroundProperty, Wpf.SystemColors.GrayTextBrushKey);
+        else status.SetResourceReference(Controls.TextBlock.ForegroundProperty, "CanvasMuted");
     }
 
     private void HandleEscape()

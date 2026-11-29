@@ -58,7 +58,9 @@ internal sealed partial class DesktopSession
             RememberCanvasViewing();
             _canvasViewKey = key; _canvasViewViewport = viewport; _canvasViewPanLast = null;
             if (!_canvasViews.TryRestore(key, viewport, out _canvasView))
-                _canvasView = CanvasViewTransform.Identity;
+                _canvasView = _groupCanvasMode == GroupCanvasMode.Temporary && (Active.EditScopeId.HasValue || HasPrefabEditContext)
+                    ? AutomaticCanvasView(display.Document, viewport, CanvasViewTransform.Identity)
+                    : CanvasViewTransform.Identity;
             _canvasViewEpoch = new();
             RememberCanvasViewing();
         }
@@ -106,6 +108,15 @@ internal sealed partial class DesktopSession
         return bounds.Length > 0 ? bounds.Aggregate(RectD.Union) : emptyReference ?? document.Viewport;
     }
 
+    private static CanvasViewTransform AutomaticCanvasView(SceneDocument document, RectD viewport, CanvasViewTransform emptyView)
+    {
+        var content = CanvasViewingBounds(document, default(RectD));
+        if (content.IsEmpty) return emptyView;
+        double width = viewport.Width * .70, height = viewport.Height * .70;
+        var inner = new RectD(viewport.Center.X - width / 2, viewport.Center.Y - height / 2, width, height);
+        return CanvasViewTransform.Fit(content, inner, allowEnlarge: true, padding: 0);
+    }
+
     private void RememberCanvasViewing()
     {
         if (_canvasViews is null || _canvasViewKey is null) return;
@@ -145,6 +156,7 @@ internal sealed partial class DesktopSession
         ChangeCanvasViewing(command switch
         {
             CanvasViewingCommand.OriginalSize => view.ZoomAt(1, _canvasViewViewport.Center),
+            CanvasViewingCommand.Auto => AutomaticCanvasView(display.Document, _canvasViewViewport, view),
             CanvasViewingCommand.CenterContent => (view with { PlaneOffset = default }).Center(CanvasViewingBounds(display.Document, CanvasViewingReference(display)).Center, _canvasViewViewport),
             CanvasViewingCommand.FitContent => CanvasViewTransform.Fit(CanvasViewingBounds(display.Document, CanvasViewingReference(display)), _canvasViewViewport, allowEnlarge: true),
             CanvasViewingCommand.FullCanvas => CanvasViewTransform.Fit(CanvasViewingReference(display), _canvasViewViewport, allowEnlarge: true),

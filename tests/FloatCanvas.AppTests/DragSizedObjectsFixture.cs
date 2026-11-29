@@ -126,7 +126,7 @@ internal static class DragSizedObjectsFixture
         timer.Tick += (_, _) => frame.Continue = false;
         try { timer.Start(); Dispatcher.PushFrame(frame); } finally { timer.Stop(); }
     }
-    private sealed class OwnInput : IDisposable
+    internal sealed class OwnInput : IDisposable
     {
         private readonly nint target, previousDpi;
         private readonly PixelBounds bounds;
@@ -142,6 +142,7 @@ internal static class DragSizedObjectsFixture
             Send(new() { Type = 0, Data = new() { Mouse = new() { X = (int)Math.Round((x - left) * 65535 / (width - 1)), Y = (int)Math.Round((y - top) * 65535 / (height - 1)), Flags = 0xC001 } } });
         }
         internal void Down() { Send(new() { Type = 0, Data = new() { Mouse = new() { Flags = 2 } } }); held = true; }
+        internal void Wheel(int delta) => Send(new() { Type = 0, Data = new() { Mouse = new() { Flags = 0x0800, Data = unchecked((uint)delta) } } });
         internal void Up() { Send(new() { Type = 0, Data = new() { Mouse = new() { Flags = 4 } } }); held = false; }
         internal void Key(ushort key, bool up)
         {

@@ -11,6 +11,7 @@ internal sealed class ToolStateStore
 {
     private sealed class State
     {
+        public GroupCanvasMode CanvasPreviewMode { get; set; } = GroupCanvasMode.Temporary;
         public string CanvasPresetSelection { get; set; } = "";
         [JsonRequired] public int Version { get; set; } = 3;
         [JsonRequired] public Dictionary<EditorTool, ToolParameters> Tools { get; set; } = [];
@@ -28,6 +29,7 @@ internal sealed class ToolStateStore
     private string savedFingerprint;
 
     internal string CanvasPresetSelection { get; set; } = "";
+    internal GroupCanvasMode CanvasPreviewMode { get; set; }
     public Dictionary<EditorTool, ToolParameters> Tools { get; }
     public Dictionary<EditorTool, EditorTool> Buttons { get; }
     public Dictionary<EditorTool, string> Selections { get; }
@@ -57,6 +59,7 @@ internal sealed class ToolStateStore
             compatibility.Capture(state,JsonOptions);
         }
         CanvasPresetSelection = state.CanvasPresetSelection;
+        CanvasPreviewMode = state.CanvasPreviewMode;
         Tools = state.Tools; Buttons = state.Buttons; Selections = state.Selections;
         OfficialBaselines = state.OfficialBaselines; PreviewSources = state.PreviewSources;
         savedFingerprint = JsonSerializer.Serialize(state, JsonOptions);
@@ -87,7 +90,7 @@ internal sealed class ToolStateStore
     {
         foreach (var parameters in Tools.Values.Concat(OfficialBaselines.Values).Concat(PreviewSources.Values)) parameters.NormalizeAppearance();
         foreach (var parameters in Tools.Values.Concat(PreviewSources.Values)) parameters.NormalizeForCreation();
-        var state = new State { CanvasPresetSelection = CanvasPresetSelection, Tools = Tools, Buttons = Buttons, Selections = Selections,
+        var state = new State { CanvasPreviewMode = CanvasPreviewMode, CanvasPresetSelection = CanvasPresetSelection, Tools = Tools, Buttons = Buttons, Selections = Selections,
             OfficialBaselines = OfficialBaselines, PreviewSources = PreviewSources };
         Validate(state);
         string serialized = JsonSerializer.Serialize(state, JsonOptions);

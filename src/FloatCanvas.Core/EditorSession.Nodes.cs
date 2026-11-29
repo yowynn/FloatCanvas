@@ -90,6 +90,16 @@ public sealed partial class EditorSession
         .Where(id => !editableOnly || !graph.IsLocked(id))
         .SelectMany(graph.DescendantElementIds).ToHashSet();
     public IReadOnlySet<Guid> SelectedElementIds() => ExpandedSelectionIds(new SceneGraph(Document));
+    /// <summary>The Inspector edits unlocked selected nodes. A wholly locked selection remains inspectable.</summary>
+    public Guid[] PropertyTargetIds(bool editableOnly = false)
+    {
+        if (Selection.Count == 0) return [];
+        var graph = SceneGraph.Read(Document);
+        var selected = graph.NormalizeSelection(Selection).ToArray();
+        var editable = selected.Where(id => !graph.IsLocked(id)).ToArray();
+        return editableOnly || editable.Length > 0 ? editable : selected;
+    }
+
     public IEnumerable<CanvasElement> SelectedWorldElements(bool editableOnly = false)
     {
         if (Selection.Count == 0) return [];
@@ -267,7 +277,7 @@ public sealed partial class EditorSession
         {
             if (IsReadOnly || IsTransactionActive || !CanInsertInEditScope || Selection.Count == 0) return false;
             var graph = SceneGraph.Read(Document);
-            return Selection.All(id => (graph.FindElement(id) is not null || graph.FindGroup(id) is not null ||
+            return Selection.Any(id => (graph.FindElement(id) is not null || graph.FindGroup(id) is not null ||
                 graph.FindInstance(id) is not null) && InActiveRoot(graph, id) && !graph.IsLocked(id));
         }
     }

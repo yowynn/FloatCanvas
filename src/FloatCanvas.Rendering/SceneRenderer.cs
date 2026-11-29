@@ -17,6 +17,7 @@ public sealed partial class SceneRenderer : IDisposable
     private long _clock;
     private bool _disposed;
     private bool _referenceOpacityAtHorizon;
+    private SKSizeI? _regionOutputSize;
     private static readonly SKSamplingOptions Linear = new(SKFilterMode.Linear);
     private static readonly SKSamplingOptions Nearest = new(SKFilterMode.Nearest);
     public long CacheByteLimit { get; set; } = 256L * 1024 * 1024;
@@ -34,6 +35,14 @@ public sealed partial class SceneRenderer : IDisposable
     public double GridDashIntervalCount { get; private set; }
     public double UnresolvedGridDashIntervalCount { get; private set; }
     public long CachedImageBytes => _images.Values.Sum(e => e.CachedBytes) + _effects.Values.Sum(e => e.CachedBytes) + _imageBorders.Values.Sum(e => e.CachedBytes);
+
+    /// <summary>Draw only artwork, keeping intermediate depth surfaces at the requested output density.</summary>
+    internal void DrawCanvasRegion(SKCanvas canvas, SceneDocument document, AssetLibrary assets, SKSizeI output)
+    {
+        _regionOutputSize = output;
+        try { Draw(canvas, document, assets, includeBackground: false, includeCanvasBackground: false, includeGrid: false); }
+        finally { _regionOutputSize = null; }
+    }
 
     /// <summary>Preserves the caller's matrix and clip. Viewport is in document coordinates.</summary>
     public void Draw(SKCanvas canvas, SceneDocument document, AssetLibrary assets, bool includeBackground = true,

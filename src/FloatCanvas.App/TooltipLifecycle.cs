@@ -51,7 +51,11 @@ internal static class TooltipLifecycle
 
     internal static bool CanShow(FrameworkElement target) => target.IsVisible && target.IsMouseOver &&
         PresentationSource.FromVisual(target) is not null && ToolTipService.GetIsEnabled(target) &&
-        (target.IsEnabled || ToolTipService.GetShowOnDisabled(target)) && (int)target.GetValue(SuppressionProperty) == 0;
+        (target.IsEnabled || ToolTipService.GetShowOnDisabled(target)) && (int)target.GetValue(SuppressionProperty) == 0 &&
+        !HasEmptyText(target.ToolTip);
+
+    private static bool HasEmptyText(object? hint) =>
+        (hint is ToolTip tip ? tip.Content : hint) is string text && string.IsNullOrWhiteSpace(text);
 
     private static void OnOpened(object sender, RoutedEventArgs e)
     {

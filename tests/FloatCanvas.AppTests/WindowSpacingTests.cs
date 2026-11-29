@@ -48,6 +48,13 @@ internal static class WindowSpacingTests
                 Measure(inspectorRoot, inspector.Width - 2, 650);
                 var inspectorScroll = Descendants<ScrollViewer>(inspectorRoot).First();
                 Edges(prefix + " inspector viewport", inspectorRoot, inspectorScroll, check);
+                var status = Field<TextBlock>(inspector, "status");
+                status.Text = "OK"; Measure(inspectorRoot, inspector.Width - 2, 650);
+                check(prefix + " Inspector status occupies one text line with Layers footer spacing and no divider",
+                    ReferenceEquals(status.Parent, inspectorRoot) && status.Margin == WindowLayout.ContentMargin(6) &&
+                    status.ActualHeight > 0 && status.ActualHeight < 28);
+                status.Text = "";
+                check(prefix + " empty Inspector status collapses", status.Visibility == Visibility.Collapsed);
                 var properties = Field<StackPanel>(inspector, "propertyPanel");
                 check(prefix + " inspector content fills its inset viewport", Math.Abs(properties.ActualWidth - (inspectorScroll.ViewportWidth - 2 * PropertyChangeRegion.HighlightInset)) < .1);
 

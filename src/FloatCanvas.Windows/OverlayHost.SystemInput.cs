@@ -72,7 +72,6 @@ public sealed partial class OverlayHost
         var foreground=GetForegroundWindow();
         try
         {
-            foreach(var pair in _windows) if(IsVisible)ShowWindowPreservingZOrder(pair.Display.Handle);
             _systemInputReady=false;
             IsEditing=true;_focusTransitions.BeginSession();
             RequestSystemInput(foreground);

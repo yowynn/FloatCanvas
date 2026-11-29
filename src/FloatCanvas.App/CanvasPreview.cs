@@ -14,14 +14,15 @@ internal sealed record CanvasPreviewContext(object Session, object Monitors, Poi
     object? ScreenDraftEpoch = null, object? PresentationEpoch = null, object? WindowEpoch = null, object? GroupEpoch = null,
     CanvasViewTransform? View = null, bool DepthPriorityOcclusion = false, object? ContinuityEpoch = null,
     object? WindowContinuityEpoch = null, object? PresentationContinuityEpoch = null, bool OpaqueCalibrationGuides = false,
-    long EmojiFontRevision = 0)
+    long EmojiFontRevision = 0, GroupCanvasMode PreviewMode = GroupCanvasMode.RootProject, long DisplayRevealVersion = 0)
 {
     // Editing guides may lag one worker frame; never discard the matching base
     // scene while they update. Epoch still rejects a completed A→B→A transition.
     internal bool HasSameContent(CanvasPreviewContext other) => Equals(Session, other.Session) && Equals(Monitors, other.Monitors) &&
         Origin == other.Origin && Hidden == other.Hidden && Equals(DocumentEpoch, other.DocumentEpoch) &&
         Equals(VisibilityEpoch, other.VisibilityEpoch) && Equals(GroupEpoch, other.GroupEpoch) && View == other.View &&
-        DepthPriorityOcclusion == other.DepthPriorityOcclusion && Epoch == other.Epoch && Equals(ContinuityEpoch, other.ContinuityEpoch);
+        DepthPriorityOcclusion == other.DepthPriorityOcclusion && PreviewMode == other.PreviewMode && DisplayRevealVersion == other.DisplayRevealVersion &&
+        Epoch == other.Epoch && Equals(ContinuityEpoch, other.ContinuityEpoch);
 
     // A completed navigation frame is useful even when input has advanced the
     // camera. Keep lifecycle identity strict so scope/privacy transitions never
@@ -35,7 +36,10 @@ internal sealed record CanvasPreviewContext(object Session, object Monitors, Poi
     // their owner ends pixel continuity. Unscoped callers retain strict epoch checks.
     internal bool CanRetainPixelsFor(CanvasPreviewContext next) => ContinuityEpoch is not null &&
         ReferenceEquals(ContinuityEpoch, next.ContinuityEpoch) && ReferenceEquals(Session, next.Session) &&
-        ReferenceEquals(Monitors, next.Monitors) && Origin == next.Origin && Hidden == next.Hidden &&
+        ReferenceEquals(Monitors, next.Monitors) && Hidden == next.Hidden && DisplayRevealVersion == next.DisplayRevealVersion &&
+        // Independent and project previews may use different canvas origins for the same edited group.
+        // Leave the submitted surface in place until the replacement arrives at its own origin.
+        (Origin == next.Origin || PreviewMode != next.PreviewMode) &&
         ReferenceEquals(VisibilityEpoch, next.VisibilityEpoch) &&
         (PresentationContinuityEpoch is not null ? ReferenceEquals(PresentationContinuityEpoch, next.PresentationContinuityEpoch) : ReferenceEquals(PresentationEpoch, next.PresentationEpoch)) &&
         (WindowContinuityEpoch is not null ? ReferenceEquals(WindowContinuityEpoch, next.WindowContinuityEpoch) : ReferenceEquals(WindowEpoch, next.WindowEpoch)) &&

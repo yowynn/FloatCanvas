@@ -59,7 +59,11 @@ internal sealed partial class EditorController
     }
     private bool HasNodeSelection
     {
-        get { var containers = Session.Document.Groups.Select(group => group.Id).Concat(Session.Document.Instances.Select(instance => instance.Id)).ToHashSet(); return Session.Selection.Any(containers.Contains); }
+        get
+        {
+            var graph = SceneGraph.Read(Session.Document);
+            return Session.Selection.Any(id => graph.FindElement(id) is null && !graph.IsLocked(id));
+        }
     }
     private bool UsesHierarchicalSelection => viewPlacement is not null || HasNodeSelection || Session.TransformIndividually || Session.SelectedElements().Any(element => element.GroupId is not null) ||
         Session.Selection.Count > 1 && Session.SelectedElements().Any(element => element.IsBillboard);
@@ -94,7 +98,7 @@ internal sealed partial class EditorController
     {
         if (nodeTransform is null || gesture is not ("move" or "rotate" or "resize")) return false;
         var mapping = CurrentCanvasMapping;
-        bool directLeaf = Session.Selection.Count == 1 && !HasNodeSelection;
+        bool directLeaf = nodeOriginalElements.Count == 1 && !HasNodeSelection;
         if (directLeaf && nodeOriginalElements.Values.Single() is { BillboardSurface: not null } surfaceMember &&
             nodeOriginalAuthoredElements.TryGetValue(surfaceMember.Id, out var authored))
             return MoveSurfaceMember(surfaceMember, authored, modifiers);

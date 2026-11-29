@@ -1,6 +1,6 @@
 namespace FloatCanvas.App;
 
-internal enum CanvasViewingCommand { OriginalSize, CenterContent, FitContent, FullCanvas, Reset }
+internal enum CanvasViewingCommand { OriginalSize, CenterContent, FitContent, FullCanvas, Reset, Auto }
 
 internal sealed partial class CanvasToolOptions
 {

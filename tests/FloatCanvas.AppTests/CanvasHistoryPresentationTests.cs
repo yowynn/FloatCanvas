@@ -20,6 +20,18 @@ internal static class CanvasHistoryPresentationTests
         check("window render-plan changes retain submitted pixels within the same owner", windows.CanRetainPixelsFor(windows with { WindowEpoch = new object() }));
         check("window owner retirement cannot retain old source pixels", !windows.CanRetainPixelsFor(windows with { WindowContinuityEpoch = new object() }));
         var presentation = context with { PresentationEpoch = new object(), PresentationContinuityEpoch = new object() };
+        var project = presentation with { PreviewMode = GroupCanvasMode.RootProject };
+        var independent = project with { PreviewMode = GroupCanvasMode.Temporary, Origin = new(120, -60) };
+        check("preview switches retain the old surface in either direction across different group origins",
+            project.CanRetainPixelsFor(independent) && independent.CanRetainPixelsFor(project));
+        check("neither the old mode's worker frame nor an unrelated origin change is accepted",
+            !project.HasSameScene(project with { PreviewMode = GroupCanvasMode.Temporary }) &&
+            !project.CanRetainPixelsFor(project with { Origin = independent.Origin }));
+        check("a preview switch cannot extend a previous privacy lifetime",
+            !project.CanRetainPixelsFor(independent with { PresentationContinuityEpoch = new object() }));
+        check("showing a concealed window requires a new surface even when returning to the same preview",
+            !project.HasSameScene(project with { DisplayRevealVersion = 1 }) &&
+            !project.CanRetainPixelsFor(project with { DisplayRevealVersion = 1 }));
         check("capture pause can retain submitted pixels", presentation.CanRetainPixelsFor(presentation with { PresentationEpoch = null }));
         check("privacy change while capture is paused rejects submitted pixels", !presentation.CanRetainPixelsFor(presentation with { PresentationEpoch = null, PresentationContinuityEpoch = new object() }));
         foreach (var blocked in new[] { context with { ContinuityEpoch = new object() }, context with { Session = new object() },

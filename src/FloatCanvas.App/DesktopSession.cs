@@ -89,6 +89,7 @@ internal sealed partial class DesktopSession : IDisposable
         _presetHistorySession = () => Active;
         _toolPresets = new() { HistorySession = _presetHistorySession };
         _toolStateStore = new(legacyKeyboardScope: _settings.PresentationGlobal.KeyboardScope);
+        _groupCanvasMode = _toolStateStore.CanvasPreviewMode;
         _toolbarToolMemory = _toolStateStore.Tools;
         _toolbarButtonMemory = _toolStateStore.Buttons;
         _toolStateStore.Changed += ScheduleToolStateSave;
@@ -882,6 +883,8 @@ internal sealed partial class DesktopSession : IDisposable
             RequestCanvasPreview(false, null);
         }
         canvas.Save(); canvas.Translate((float)_editor.CanvasOrigin.X,(float)_editor.CanvasOrigin.Y);
+        if (_host.IsEditing && _hasEditableCanvasOccurrence && Active.IsReadOnly && _editor.ShouldShowSelection(_host.InteractionModifiers))
+            DrawLockedSelectionFrames(canvas);
         if (_host.IsEditing && _hasEditableCanvasOccurrence && !Active.IsReadOnly && _editor.InteractionTool != EditorTool.PointerPresentation)
         {
             DrawPresentationLayerGuides(canvas);
@@ -907,8 +910,9 @@ internal sealed partial class DesktopSession : IDisposable
 
     private void DrawSelectionFrame(SKCanvas canvas, SKPaint paint, OverlayModifiers modifiers)
     {
-        if (_inlineText is not null || _canvasCalibration.IsActive || !_editor.ShouldShowSelection(modifiers) ||
-            _editor.SelectionScreenCorners is not { Count: 4 } corners) return;
+        if (_inlineText is not null || _canvasCalibration.IsActive || !_editor.ShouldShowSelection(modifiers)) return;
+        DrawLockedSelectionFrames(canvas);
+        if (_editor.SelectionScreenCorners is not { Count: 4 } corners) return;
         DrawScreenPolygon(canvas, corners, paint);
         foreach(var p in corners) canvas.DrawRect((float)p.X-5,(float)p.Y-5,10,10,paint);
         if (EditorController.RotationAnchor(corners) is { } anchor && EditorController.RotationHandle(corners) is { } handle)
@@ -926,6 +930,12 @@ internal sealed partial class DesktopSession : IDisposable
             canvas.DrawCircle((float)radius.X, (float)radius.Y, 5, paint);
         }
     }
+    private void DrawLockedSelectionFrames(SKCanvas canvas)
+    {
+        using var ink = new SKPaint { Color = new SKColor(218, 163, 45), Style = SKPaintStyle.Stroke, StrokeWidth = 2, IsAntialias = true };
+        foreach (var outline in _editor.LockedSelectionFrames()) DrawScreenPolygon(canvas, outline, ink);
+    }
+
     private void ToggleInspector()
         => ToggleInspectorAt(null);
 

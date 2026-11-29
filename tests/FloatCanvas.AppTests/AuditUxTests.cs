@@ -98,8 +98,9 @@ internal static class AuditUxTests
         var desktop = (DesktopSession)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(DesktopSession));
         typeof(DesktopSession).GetField("_editor", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(desktop, editor);
         bool Can(string key) => (bool)typeof(DesktopSession).GetMethod("CanExecuteUiCommand", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(desktop, [key])!;
-        string Hint(string key) => (string)typeof(DesktopSession).GetMethod("UiCommandDisabledHint", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(desktop, [key])!;
-        check("audit empty command state disables undo redo object actions with reasons", !Can("undo") && !Can("redo") && !Can("delete") && !Can("group") && Hint("undo").Length > 0 && Hint("group").Length > 0 && Can("copy"));
+        string? Hint(string key) => (string?)typeof(DesktopSession).GetMethod("UiCommandDisabledHint", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(desktop, [key]);
+        check("empty canvas explains unavailable actions and supplies no tooltip for enabled Copy", !Can("undo") && !Can("redo") && !Can("delete") && !Can("group") &&
+            Hint("undo") is { Length: > 0 } && Hint("group") is { Length: > 0 } && Can("copy") && Hint("copy") is null);
         var one = new CanvasElement(); var two = new CanvasElement(); active.Add(one); active.Add(two); active.SetSelection([one.Id, two.Id]);
         check("audit editable selection enables grouping and undo", Can("group") && Can("delete") && Can("undo") && !Can("redo"));
         var groupId = active.GroupSelection()!.Value;
@@ -114,9 +115,12 @@ internal static class AuditUxTests
         active.Document.Elements.ForEach(element => element.Locked = true); active.SetSelection(active.Document.Elements.Select(element => element.Id));
         check("audit locked selection disables destructive object actions", !Can("delete") && !Can("duplicate") && !Can("group"));
         var inspector = new InspectorWindow(() => active); inspector.PrepareForShow();
-        check("audit locked inspector explains its unavailable fields", Field<TextBlock>(inspector, "status").Text.Contains("2") && Field<StackPanel>(inspector, "propertyPanel").Visibility == Visibility.Collapsed);
+        check("audit locked inspector shows read-only fields and counts only in the subtitle",
+            Equals(inspector.Resources["CanvasWindowDetail"], FloatCanvas.Localization.AppText.Format("Inspector.LockedReadOnlyCount", 2)) &&
+            Field<TextBlock>(inspector, "status").Text == FloatCanvas.Localization.AppText.Get("Audit.LockedSelection") &&
+            Field<StackPanel>(inspector, "propertyPanel") is { Visibility: Visibility.Visible, IsEnabled: false });
         active.Document.Elements[0].Locked = false; inspector.PrepareForShow();
-        check("audit mixed lock inspector explains the locked member", Field<TextBlock>(inspector, "status").Text == FloatCanvas.Localization.AppText.Format("Audit.LockedSelection", 1));
+        check("audit mixed lock inspector explains the locked member in the subtitle", Equals(inspector.Resources["CanvasWindowDetail"], FloatCanvas.Localization.AppText.Format("Inspector.EditingUnlockedCount", 1, 2)));
         inspector.Close();
         editor.ReplaceSession(new EditorSession(), new PointD()); check("audit switching to a blank document clears command eligibility", !Can("undo") && !Can("redo") && !Can("group"));
     }

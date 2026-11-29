@@ -144,7 +144,7 @@ internal sealed partial class DesktopSession
     }
     private CanvasElement? EditableWindowImage(Guid id)
     {
-        if (DocumentOperationBusy || Active.IsTransactionActive || Active.Selection.Count != 1 || !Active.Selection.Contains(id)) return null;
+        if (DocumentOperationBusy || Active.IsTransactionActive || Active.PropertyTargetIds(true) is not [var target] || target != id) return null;
         var graph = new SceneGraph(Active.Document); var image = graph.FindElement(id);
         return image?.WindowSource is not null && !graph.IsLocked(id) ? image : null;
     }

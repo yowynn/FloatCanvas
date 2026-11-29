@@ -1,7 +1,7 @@
 {
   "Audit.LockedSelection": {
-    "zh": "已锁定 {0} 项。请解锁后编辑这些对象。",
-    "en": "{0} selected items are locked. Unlock them to edit these properties."
+    "zh": "解锁后可编辑这些属性。",
+    "en": "Unlock to edit these properties."
   },
   "Audit.Selected": {
     "zh": "已选中",

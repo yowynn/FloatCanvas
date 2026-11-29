@@ -5,7 +5,7 @@ namespace FloatCanvas.App;
 
 internal sealed partial class DesktopSession
 {
-    private GroupCanvasMode _groupCanvasMode = GroupCanvasMode.RootProject;
+    private GroupCanvasMode _groupCanvasMode;
     private string MissingOccurrenceNotice => L.Get(_prefabEditContext is { } current && !current.Owner.Document.Instances.Any(i => i.DefinitionId == current.DefinitionId)
         ? "LayerExperience.Unplaced" : "LayerExperience.NoOccurrence");
     private bool HasGroupCanvasContext => _prefabEditContext is not null || Active.EditScopeId is not null || _groupCanvasMode == GroupCanvasMode.Temporary;
@@ -129,6 +129,7 @@ internal sealed partial class DesktopSession
         _inspector?.CompletePendingEdit(); FinishInlineText(); _editor.Cancel();
         EndCanvasCalibration(hidePanel: true); CancelLivePreparation(); ClearProjectionHover();
         _groupCanvasMode = mode;
+        _toolStateStore?.MarkChanged();
         _propertiesClicks?.Reset();
         _editor.ClearPresentedScene(); _editor.SuspendPresentedPicking();
         // A mode change replaces the displayed graph without changing the

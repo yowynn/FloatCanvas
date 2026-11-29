@@ -48,15 +48,25 @@ internal sealed partial class EditorController
         }
     }
     private AssetLibrary PickingAssets => presentedAssets ?? Session.Assets;
-    private IEnumerable<CanvasElement> SelectedEditingWorldElements(bool editableOnly = false)
+    private IEnumerable<CanvasElement> SelectedEditingWorldElements(bool editableOnly = false, bool geometryOnly = false)
     {
         var selected = Session.SelectedWorldElements(editableOnly);
         if (!independentCanvasView) return selected;
         var graph = SceneGraph.Read(Session.Document);
-        selected = selected.Select(element => graph.FindElement(element.Id) is { } source ? graph.ToWorld(source) : element);
-        var visible = PickingDocument.Elements.Where(element => element.Visible).Select(element => element.Id).ToHashSet();
+        selected = selected.Select(element => EditingWorldPlacement(graph, element));
+        if (geometryOnly) return selected;
+        var visible = IndependentVisibilitySource.Elements.Where(element => element.Visible).Select(element => element.Id).ToHashSet();
         return selected.Select(element => { element.Visible = visible.Contains(element.Id); return element; });
     }
+    // An independent view ignores a hidden host ancestor, but its own layer flags
+    // take effect immediately, including while the last submitted picking frame lags.
+    private SceneDocument IndependentVisibilitySource =>
+        viewDocument is { } current && (!ReferenceEquals(presentedOwner, Session.Document) || presentedContentRevision != Session.PreviewRevision)
+            ? SceneRenderer.WorldDocument(current) : PickingDocument;
+
+    private CanvasElement EditingWorldPlacement(SceneGraph graph, CanvasElement element) =>
+        independentCanvasView && graph.FindElement(element.Id) is { } source ? graph.ToWorld(source) : element;
+
     internal bool BackgroundPickingEnabled { get; set; }
     internal Task PendingPicking { get; private set; } = Task.CompletedTask;
 

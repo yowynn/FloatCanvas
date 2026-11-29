@@ -183,6 +183,8 @@
     "zh": "选择一个元素以编辑属性。",
     "en": "Select an element to edit its properties."
   },
+  "Inspector.LockedReadOnlyCount": { "zh": "已锁定 {0} 项 · 只读", "en": "{0} locked · Read only" },
+  "Inspector.EditingUnlockedCount": { "zh": "已选 {1} 项 · 正在编辑 {0} 项未锁定图层", "en": "{1} selected · Editing {0} unlocked" },
   "Inspector.LockedSuffix": {
     "zh": " · 已锁定",
     "en": " · Locked"

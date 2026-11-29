@@ -92,11 +92,13 @@ internal static class MonitorPresentationRecoveryTests
                 Transform = Affine2D.Translation(primary.Bounds.Left + 40, primary.Bounds.Top + 40),
                 Style = new() { Fill = 0xFF00FF00, StrokeWidth = 0 }
             });
+            editor.Session.NotifyChanged();
             typeof(DesktopSession).GetMethod("UpdateHiddenCanvasState", Private)!.Invoke(session, null);
             previous = host.Diagnostics[0].DisplayHandle;
             host.SetPreviewVisible(true);
+            Settle();
             check("hidden monitor fixture holds an active preview before rebuilding",
-                host.IsPreviewVisible && host.Diagnostics[0].DisplayVisible);
+                host.IsPreviewVisible && host.Diagnostics[0].DisplayVisible && Green(primary));
             SendMessageW(host.ControlHandle, 0x8001, 0, 0);
             Settle();
             check("monitor changes retain an active preview while the canvas stays hidden",

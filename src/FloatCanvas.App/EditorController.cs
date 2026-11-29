@@ -588,17 +588,29 @@ internal sealed partial class EditorController
     internal bool IsSelectionFrameHit(PointD screen, bool includeInterior = false)
     {
         if (CanvasContentHidden) return false;
-        if (!SelectedEditingWorldElements(editableOnly: true).Any(element => element.Visible)) return false;
         if (SelectionScreenRotationHandle is { } rotation && screen.DistanceTo(rotation) < 14 ||
             BillboardSelectionGuide is { } guide && screen.DistanceTo(guide.Center) < 12 ||
             SelectionScreenArcHandle is { } arc && screen.DistanceTo(arc) < 12 ||
             SelectionScreenCornerRadiusHandle is { } radius && screen.DistanceTo(radius) < CornerRadiusHitDistance ||
             SelectionScreenEndpoints.Any(endpoint => screen.DistanceTo(endpoint) < 12)) return true;
         var corners = SelectionScreenCorners;
-        return includeInterior && corners.Count == 4 && ElementGeometry.PointInPolygon(screen, corners) ||
+        return includeInterior && IsSelectionInteriorHit(screen) ||
             corners.Any(corner => corner.DistanceTo(screen) < 12) ||
             corners.Count == 4 && Enumerable.Range(0, 4).Any(index =>
                 ElementGeometry.DistanceToSegment(screen, corners[index], corners[(index + 1) % 4]) <= 6);
+    }
+
+    private IEnumerable<CanvasElement> EditableAuthoredSelection()
+    {
+        var graph = SceneGraph.Read(Session.Document);
+        return Session.SelectedElements().Where(element => !graph.IsLocked(element.Id));
+    }
+
+    private bool IsSelectionInteriorHit(PointD point)
+    {
+        var visible = SelectedEditingWorldElements(editableOnly: true).Where(e => e.Visible).ToArray();
+        var corners = FrameCorners(visible);
+        return corners.Count == 4 && ElementGeometry.PointInPolygon(point, corners);
     }
 
     private void ApplyDefaultSize(CanvasElement element, PointD center, OverlayModifiers modifiers)
@@ -715,8 +727,7 @@ internal sealed partial class EditorController
             }
             if (SelectionScreenRotationHandle is { } rotation && pointerScreen.DistanceTo(rotation) < 14) gesture = "rotate";
             else if (SelectionScreenCorners.Any(c => pointerScreen.DistanceTo(c) < 12)) gesture = "resize";
-            else if ((modifiers & OverlayModifiers.Control) == 0 && SelectionScreenCorners is { Count: 4 } screenCorners &&
-                ElementGeometry.PointInPolygon(pointerScreen, screenCorners)) gesture = "move";
+            else if (IsSelectionFrameHit(pointerScreen, includeInterior: true)) gesture = "move";
         }
         if (gesture == null && selectedOnly && bounds is not null)
         { selectionBounds = bounds.Value; gesture = "move"; }
@@ -747,10 +758,10 @@ internal sealed partial class EditorController
             selectionBounds = Session.SelectionBounds(editableOnly: true)!.Value;
             gesture = "move";
         }
-        transforms = Session.SelectedElements().Where(x => !x.Locked).ToDictionary(x => x.Id, x => x.Transform);
-        billboardSources = Session.SelectedElements().Where(x => !x.Locked && x.IsBillboard).ToDictionary(x => x.Id, x => x.Clone());
+        transforms = EditableAuthoredSelection().ToDictionary(x => x.Id, x => x.Transform);
+        billboardSources = EditableAuthoredSelection().Where(x => x.IsBillboard).ToDictionary(x => x.Id, x => x.Clone());
         if (gesture == "resize" && (selected.Length == 1 || Session.Selection.Count == 1) &&
-            selected.Where(element => element.Visible).ToArray() is [var leaf])
+            selected is [var leaf])
         {
             singleResize = BeginSingleLayerResize(leaf);
             if (singleResize is null) { gesture = null; return; }
@@ -769,8 +780,8 @@ internal sealed partial class EditorController
             if (!gestureMoved) return;
             Session.DuplicateSelection(0, 0, withinTransaction: true);
             duplicatedOnDrag = true; selectionOnClick = null; shiftDeselectOnClick = false;
-            transforms = Session.SelectedElements().Where(x=>!x.Locked).ToDictionary(x=>x.Id,x=>x.Transform);
-            billboardSources = Session.SelectedElements().Where(x=>!x.Locked && x.IsBillboard).ToDictionary(x=>x.Id,x=>x.Clone());
+            transforms = EditableAuthoredSelection().ToDictionary(x=>x.Id,x=>x.Transform);
+            billboardSources = EditableAuthoredSelection().Where(x=>x.IsBillboard).ToDictionary(x=>x.Id,x=>x.Clone());
             PrepareNodeTransform();
         }
         // A plain click must not round-trip an unchanged billboard anchor through
@@ -900,7 +911,7 @@ internal sealed partial class EditorController
         }
         else if (gesture == "resize")
         {
-            var single = Session.SelectedElements().Where(e => !e.Locked).ToArray();
+            var single = EditableAuthoredSelection().ToArray();
             if (single is [var target] && singleResize is { } drag)
             {
                 if (TryResizeLeaf(target, drag.Source, modifiers)) NotifyGeometryChanged();

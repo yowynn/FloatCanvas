@@ -50,14 +50,16 @@ internal static class LayerRowPolishTests
         }).ToList();
         var windowImage = new CanvasElement { Kind = ElementKind.Image, Name = "Window source", Width = 50, Height = 30, AssetId = asset, WindowSource = new() { BindingIntent = Guid.NewGuid() } };
         elements.Add(windowImage);
-        var group = new CanvasGroup { Name = "OOO", OrderMode = GroupOrderMode.AtomicBlock, ChildOrder = [] };
+        var groupChild = Box();
+        var group = new CanvasGroup { Name = "OOO", OrderMode = GroupOrderMode.AtomicBlock, ChildOrder = [groupChild.Id] };
+        groupChild.GroupId = group.Id;
         var plain = new PrefabDefinition { Name = "Shared definition", Graph = new() { Elements = [Box()] } };
         var linked = new PrefabDefinition { Name = "Linked definition", Graph = new() { Elements = [Box()] },
             Source = new() { Locator = "synthetic.floatcanvas", IsRelative = true, SourceResourceId = Guid.NewGuid(), EntryKind = PrefabSourceKind.ProjectContent,
                 LastAcceptedFileSha256 = new string('0', 64), LastAcceptedContentRevision = Guid.NewGuid() } };
         var first = new PrefabInstance { DefinitionId = plain.Id, Name = "Shared OOO" };
         var second = new PrefabInstance { DefinitionId = linked.Id, Name = "Linked OOO" };
-        var session = new EditorSession(new() { Elements = elements, Groups = [group], Definitions = [plain, linked], Instances = [first, second],
+        var session = new EditorSession(new() { Elements = [..elements, groupChild], Groups = [group], Definitions = [plain, linked], Instances = [first, second],
             RootOrder = [.. elements.Select(element => element.Id), group.Id, first.Id, second.Id] }, assets);
         var window = new LayersWindow(() => session) { Height = 1000 };
         using var host = new NativeHost(window, 300, 1000);
@@ -69,14 +71,19 @@ internal static class LayerRowPolishTests
         {
             var row = window.FindNode(element.Id)!;
             var presenter = Show(window, host, element.Id);
-            var icon = (ContentControl)typeof(LayerTreeRowPresenter).GetField("kind", Hidden)!.GetValue(presenter)!;
+            var icon = (Border)typeof(LayerTreeRowPresenter).GetField("kind", Hidden)!.GetValue(presenter)!;
             bool artwork = row.Symbol is not null
-                ? icon.Content is FrameworkElement symbolArt && InkCount(symbolArt) > 5
-                : icon.Content is ShapePath path &&
+                ? icon.Child is FrameworkElement symbolArt && InkCount(symbolArt) > 5
+                : icon.Child is ShapePath path &&
                     path.Data.ToString() == System.Windows.Media.Geometry.Parse(LayerTypeIcon.Geometry(element.Kind, windowSource: element.WindowSource is not null)).ToString() &&
                     InkCount(path) > 5;
             check(prefix + " " + element.Kind + (element.WindowSource is null ? "" : " window") + " row carries and paints its type artwork",
                 row.Kind == element.Kind && artwork);
+            var slot = new Rect(presenter.ColumnDefinitions[1].Offset, 0, presenter.ColumnDefinitions[1].ActualWidth, presenter.ActualHeight);
+            var hoverPoints = new[] { new Point(slot.Left + 1, 1), new(slot.Right - 1, slot.Bottom - 1), new(slot.Left + slot.Width / 2, slot.Height / 2) };
+            check(prefix + " " + element.Kind + " type hint covers the whole icon cell", icon.ToolTip is string { Length: > 0 } &&
+                hoverPoints.All(point => ReferenceEquals(presenter.InputHitTest(point), icon)) &&
+                !ReferenceEquals(presenter.InputHitTest(new Point(slot.Right + 2, slot.Height / 2)), icon));
             var dots = Descendants<System.Windows.Shapes.Ellipse>(presenter.Handle).ToArray();
             var bounds = Rect.Empty; foreach (var dot in dots) bounds.Union(dot.TransformToAncestor(presenter).TransformBounds(new Rect(dot.RenderSize)));
             var labelBounds = presenter.Label.TransformToAncestor(presenter).TransformBounds(new Rect(presenter.Label.RenderSize));
@@ -168,7 +175,7 @@ internal static class LayerRowPolishTests
     private static CanvasElement Box() => new() { Kind = ElementKind.Rectangle, Width = 20, Height = 20 };
     private static IEnumerable<Button> Crumbs(LayersWindow window) => ((StackPanel)typeof(LayersWindow).GetField("breadcrumbs", Hidden)!.GetValue(window)!).Children.OfType<Button>().Where(b=>!Equals(b.Tag,"overflow"));
     private static void ReturnRoot(LayersWindow window) { Crumbs(window).First().RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent)); window.PrepareForShow(); }
-    private static LayerTreeRowPresenter Show(LayersWindow window, NativeHost host, Guid id) { var list = (ListBox)typeof(LayersWindow).GetField("layers", Hidden)!.GetValue(window)!; list.ScrollIntoView(window.FindNode(id)); host.Layout(); return LayerTreeRowPresenter.Find(window.Container(id)) ?? throw new InvalidOperationException("Expected real current row."); }
+    private static LayerTreeRowPresenter Show(LayersWindow window, NativeHost host, Guid id) { var list = (ListBox)typeof(LayersWindow).GetField("layers", Hidden)!.GetValue(window)!; list.ScrollIntoView(window.FindNode(id)); host.Layout(); return LayerTreeRowPresenter.Find(window.Container(id)) ?? throw new InvalidOperationException($"Expected real current row. Model={window.FindNode(id)?.Name} count={list.Items.Count} container={window.Container(id)!=null} scroll={Descendants<ScrollViewer>(list).FirstOrDefault()?.VerticalOffset} generator={list.ItemContainerGenerator.Status}"); }
     private static IEnumerable<T> Descendants<T>(DependencyObject root) where T : DependencyObject { for (int i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++) { var child = VisualTreeHelper.GetChild(root, i); if (child is T value) yield return value; foreach (var item in Descendants<T>(child)) yield return item; } }
     private sealed class NativeHost : IDisposable
     {

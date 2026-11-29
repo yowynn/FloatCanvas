@@ -27,7 +27,7 @@ internal static class InspectorValidationLifecycleTests
                 !session.IsTransactionActive && session.Document.Elements[0].Width == 100);
             window.PrepareForShow();
             check(theme + " refreshing invalid inspector clears its warning without retaining error styling", !IsError(status) &&
-                status.Foreground is SolidColorBrush normal && status.TryFindResource(SystemColors.GrayTextBrushKey) is SolidColorBrush muted && normal.Color == muted.Color && fields["W"].Text == "100");
+                status.Foreground is SolidColorBrush normal && status.TryFindResource("CanvasMuted") is SolidColorBrush muted && normal.Color == muted.Color && fields["W"].Text == "100");
             window.Close();
         }
         AppTheme.Apply("light");

@@ -75,6 +75,12 @@ internal static class TooltipLifecycleTests
             ToolTipService.SetShowOnDisabled(picker, true); HintEvent(picker);
             check($"{theme}: disabled-control reason tips remain available on hover", OverlayTransientControls.IsHintOpen(hint));
             OverlayTransientControls.CloseHint(hint); picker.IsEnabled = true;
+            SetHover(picker, true);
+            picker.ToolTip = "";
+            check($"{theme}: empty text does not qualify for a hover popup", !TooltipLifecycle.CanShow(picker));
+            var blank = new ToolTip { Content = "  " }; picker.ToolTip = blank; HintEvent(picker);
+            check($"{theme}: whitespace does not open a hosted tooltip shell", !OverlayTransientControls.IsHintOpen(blank));
+            picker.ToolTip = hint;
             SetHover(root, true); root.ToolTip = new ToolTip { Content = "Ancestor" }; HintEvent(root);
             using (var first = TooltipLifecycle.Suppress(picker))
             {

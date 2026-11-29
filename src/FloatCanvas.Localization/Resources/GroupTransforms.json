@@ -8,5 +8,6 @@
   "GroupTransform.FlipVertical": { "zh": "垂直翻转", "en": "Flip vertically" },
   "GroupTransform.Enter": { "zh": "进入组内编辑", "en": "Edit group contents" },
   "GroupTransform.Selection": { "zh": "已选择 {0} 个图层节点", "en": "{0} layer nodes selected" },
+  "GroupTransform.SingleLayoutHelp": { "zh": "位置和尺寸按画布平面计算，每次旋转输入为增量。", "en": "Position and size use the canvas plane. Rotation is an increment." },
   "GroupTransform.LayoutHelp": { "zh": "位置和尺寸按画布平面计算；每次旋转输入为增量。选择“各自”时，每个组仍作为一个整体。", "en": "Position and size use the canvas plane. Rotation is an increment. With individual pivots, each group still moves as one object." }
 }

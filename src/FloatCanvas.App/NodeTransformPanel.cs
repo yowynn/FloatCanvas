@@ -14,6 +14,7 @@ internal sealed class NodeTransformPanel : StackPanel
     private readonly Func<bool> canMutate;
     private readonly Dictionary<string, NumericValueField> fields = [];
     private readonly SegmentedChoice mode = new();
+    private readonly FrameworkElement pivotRow;
     private readonly SegmentedChoice placement = new();
     private readonly FrameworkElement placementRow;
     private readonly FrameworkElement heightRow;
@@ -31,7 +32,15 @@ internal sealed class NodeTransformPanel : StackPanel
     internal event Action<Guid>? EditPrefabRequested;
     internal bool HasCurrentContext => editingSession is { IsTransactionActive: true } session && ReferenceEquals(session, getSession()) &&
         session.TransactionId == transaction && session.Selection.SetEquals(selection);
-    internal bool IsApplicable => getSession().Selection.Count > 1 || getSession().Selection.Any(id => getSession().Document.Groups.Any(group => group.Id == id) || getSession().Document.Instances.Any(instance => instance.Id == id));
+    internal bool IsApplicable
+    {
+        get
+        {
+            var session = getSession();
+            var targets = session.PropertyTargetIds();
+            return targets.Length > 1 || targets is [var id] && SceneGraph.Read(session.Document).FindElement(id) is null;
+        }
+    }
 
     internal NodeTransformPanel(Func<EditorSession> getSession, Func<bool> canMutate, Action? completeInspectorEdit = null)
     {
@@ -42,15 +51,16 @@ internal sealed class NodeTransformPanel : StackPanel
         placementRow = PropertyPanelLayout.Row(new PropertyLabel(L.Get("Billboard.Placement")), placement);
         placement.SelectionChanged += (_, _) =>
         {
-            if (refreshing || placement.SelectedValue is not bool enabled || getSession().Selection.Count != 1) return;
+            if (refreshing || !canMutate() || placement.SelectedValue is not bool enabled || getSession().PropertyTargetIds(true) is not [var id]) return;
             CompletePendingEdit();
-            try { getSession().SetContainerBillboard(getSession().Selection.Single(), enabled); Refresh(); }
+            try { getSession().SetContainerBillboard(id, enabled); Refresh(); }
             catch (InvalidOperationException error) { Refresh(); status.Text = error.Message; }
         };
         Visibility = Visibility.Collapsed;
         mode.Add(L.Get("GroupTransform.Overall"), false, SegmentedChoicePreviews.Icon("combined"));
         mode.Add(L.Get("GroupTransform.Individual"), true, SegmentedChoicePreviews.Icon("canvas"));
-        Children.Add(PropertyPanelLayout.Row(new PropertyLabel(L.Get("GroupTransform.Pivot")), mode));
+        pivotRow = PropertyPanelLayout.Row(new PropertyLabel(L.Get("GroupTransform.Pivot")), mode);
+        Children.Add(pivotRow);
         mode.SelectionChanged += (_, _) => { if (!refreshing && mode.SelectedValue is bool value) { CompletePendingEdit(); getSession().TransformIndividually = value; Refresh(); } };
         foreach (var (key, label) in new[] { ("X", "X"), ("Y", "Y"), ("W", L.Get("Inspector.Width")), ("H", L.Get("Inspector.Height")), ("Angle", L.Get("GroupTransform.RotationDelta")), ("CardHeight", L.Get("Billboard.Height")), ("Opacity", L.Get("Inspector.Opacity")) })
         {
@@ -103,8 +113,11 @@ internal sealed class NodeTransformPanel : StackPanel
         try
         {
             var graph = new SceneGraph(session.Document);
-            bool editable = canMutate() && session.Selection.All(id => !graph.IsLocked(id)) && !session.IsTransactionActive;
-            Guid? container = session.Selection.Count == 1 && (graph.FindGroup(session.Selection.First()) is not null || graph.FindInstance(session.Selection.First()) is not null) ? session.Selection.First() : null;
+            var targets = session.PropertyTargetIds();
+            pivotRow.Visibility = targets.Length > 1 ? Visibility.Visible : Visibility.Collapsed;
+            bool editable = canMutate() && !session.IsReadOnly && !graph.IsLocked(targets[0]) && !session.IsTransactionActive;
+            aspect.IsEnabled = mode.IsEnabled = editable;
+            Guid? container = targets is [var id] && graph.FindElement(id) is null ? id : null;
             var card = container is { } node ? graph.ContainerBillboard(node) : null;
             placementRow.Visibility = container is not null ? Visibility.Visible : Visibility.Collapsed;
             heightRow.Visibility = card is not null ? Visibility.Visible : Visibility.Collapsed;
@@ -116,7 +129,7 @@ internal sealed class NodeTransformPanel : StackPanel
             var current = Bounds(session);
             fields["X"].SetModelValue(current.X); fields["Y"].SetModelValue(current.Y);
             fields["W"].SetModelValue(Math.Max(.01, current.Width)); fields["H"].SetModelValue(Math.Max(.01, current.Height)); fields["Angle"].SetModelValue(0);
-            var opacity = graph.NormalizeSelection(session.Selection).Select(graph.NodeOpacity).Distinct().ToArray();
+            var opacity = targets.Select(graph.NodeOpacity).Distinct().ToArray();
             fields["Opacity"].SetModelValue(opacity.FirstOrDefault(1) * 100);
             if (opacity.Length > 1) fields["Opacity"].ShowPlaceholder("");
             flipRow.IsEnabled = editable && session.CanFlipSelection;
@@ -124,7 +137,7 @@ internal sealed class NodeTransformPanel : StackPanel
             fields["W"].IsEnabled = fields["H"].IsEnabled = editable && current.Width > 0 && current.Height > 0;
             enter.Visibility = session.Selection.Count == 1 && (graph.FindGroup(session.Selection.First()) is not null || graph.FindInstance(session.Selection.First()) is not null) ? Visibility.Visible : Visibility.Collapsed;
             enter.IsEnabled = canMutate() && container is { } browse && session.CanBrowseNode(browse);
-            status.Text = L.Get("GroupTransform.LayoutHelp");
+            status.Text = L.Get(targets.Length > 1 ? "GroupTransform.LayoutHelp" : "GroupTransform.SingleLayoutHelp");
         }
         finally { refreshing = false; }
     }
@@ -158,9 +171,10 @@ internal sealed class NodeTransformPanel : StackPanel
 
     private static RectD Bounds(EditorSession session)
     {
-        if (session.SelectionBounds() is { } bounds) return bounds;
+        var targets = session.PropertyTargetIds();
+        if (session.SelectionBounds(editableOnly: session.PropertyTargetIds(true).Length > 0) is { } bounds) return bounds;
         var graph = new SceneGraph(session.Document);
-        return session.Selection.Where(id => graph.FindGroup(id) is not null || graph.FindInstance(id) is not null)
+        return targets.Where(id => graph.FindGroup(id) is not null || graph.FindInstance(id) is not null)
             .Select(id => graph.NodeWorldPlacement(id).PlaneTransform.TransformPoint(default))
             .Select(point => new RectD(point.X, point.Y, 0, 0)).DefaultIfEmpty(default).Aggregate(RectD.Union);
     }
@@ -171,7 +185,7 @@ internal sealed class NodeTransformPanel : StackPanel
         var session = getSession();
         if (!canMutate() || session.IsTransactionActive || !IsApplicable) return false;
         var graph = new SceneGraph(session.Document);
-        if (session.Selection.Any(graph.IsLocked)) return false;
+        if (session.IsReadOnly || session.Selection.All(graph.IsLocked)) return false;
         bounds = Bounds(session); selection = session.Selection.ToArray();
         original = session.CaptureSelectionTransform();
         session.BeginTransaction(L.Get("Editor.History.Transform")); transaction = session.TransactionId; editingSession = session;
@@ -184,7 +198,7 @@ internal sealed class NodeTransformPanel : StackPanel
         if (!ReferenceEquals(session, getSession()) || !session.Selection.SetEquals(selection) || !session.IsTransactionActive || session.TransactionId != transaction) { CancelEditing(); return; }
         if (key == "CardHeight")
         {
-            if (selection is [var id] && !session.TryUpdateContainerBillboardHeight(id, value)) status.Text = L.Get("Perspective.InputOutsidePlane");
+            if (session.PropertyTargetIds(true) is [var id] && !session.TryUpdateContainerBillboardHeight(id, value)) status.Text = L.Get("Perspective.InputOutsidePlane");
             return;
         }
         if (key == "Opacity") { session.TrySetSelectionOpacity(value / 100); return; }

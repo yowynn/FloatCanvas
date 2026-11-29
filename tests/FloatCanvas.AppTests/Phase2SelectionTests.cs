@@ -55,7 +55,7 @@ internal static class Phase2SelectionTests
         check("transparent image region is not marquee-selectable", session.Selection.Count == 0);
         editor.DetachSession();
 
-        void Reset(CanvasElement element) { editor.Cancel(); session.Execute("selection fixture", document => document.Elements = [element]); session.SetSelection([]); }
+        void Reset(CanvasElement element) { editor.Cancel(); session.Execute("selection fixture", document => { document.Elements = [element]; document.RootOrder = [element.Id]; }); session.SetSelection([]); }
         void Click(double x, double y) { Send(OverlayPointerKind.Down, x, y); Send(OverlayPointerKind.Up, x, y); }
         void Drag(double x, double y, double endX, double endY) { Send(OverlayPointerKind.Down, x, y); Send(OverlayPointerKind.Move, endX, endY); Send(OverlayPointerKind.Up, endX, endY); }
         void Send(OverlayPointerKind kind, double x, double y) => editor.PointerForCanvas(new(kind, new(x, y), OverlayMouseButton.Left, OverlayModifiers.None), false);

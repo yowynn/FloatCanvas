@@ -18,6 +18,7 @@ internal static class ToolStateStoreTests
     {
         string path = Path.Combine(folder, "working.json");
         var store = new ToolStateStore(path);
+        check("new tool configurations start in Independent canvas", store.CanvasPreviewMode == GroupCanvasMode.Temporary);
         store.Save();
         check("tool state without a cache does not create a default file", !File.Exists(path) && store.Tools.Count == 0);
         int notifications = 0; store.Changed += () => notifications++;
@@ -25,6 +26,7 @@ internal static class ToolStateStoreTests
         check("marking tool state only notifies its owner", notifications == 2 && !File.Exists(path));
 
         var pen = Parameters(EditorTool.Freehand);
+        store.CanvasPreviewMode = GroupCanvasMode.RootProject;
         store.Tools[EditorTool.Freehand] = pen;
         store.Tools[EditorTool.Line] = Parameters(EditorTool.DoubleArrow);
         store.Tools[EditorTool.Rectangle] = Parameters(EditorTool.RoundedRectangle);
@@ -41,6 +43,12 @@ internal static class ToolStateStoreTests
         store.PreviewSources[EditorTool.Freehand] = new ToolParameters();
         store.Save();
         var restored = new ToolStateStore(path);
+        check("Project preview survives reloading the tool configuration", restored.CanvasPreviewMode == GroupCanvasMode.RootProject);
+        string legacyPath = Path.Combine(folder, "legacy-preview.json");
+        File.WriteAllText(legacyPath, Change(File.ReadAllText(path), n => n.Remove("CanvasPreviewMode")));
+        var legacy = new ToolStateStore(legacyPath);
+        check("existing tool configurations without a preview preference open in Independent canvas", legacy.CanvasPreviewMode == GroupCanvasMode.Temporary &&
+            legacy.Tools.ContainsKey(EditorTool.Freehand));
         check("tool state survives reconstruction with every tool parameter field", restored.Tools.Count == 5 && store.Tools.All(pair =>
             JsonSerializer.Serialize(pair.Value) == JsonSerializer.Serialize(restored.Tools[pair.Key])));
         check("tool state keeps canonical families with their legacy alias parameters", restored.Tools[EditorTool.Line].Tool == EditorTool.DoubleArrow &&
@@ -60,6 +68,9 @@ internal static class ToolStateStoreTests
         check("unchanged tool state does not rewrite an existing file", File.GetLastWriteTimeUtc(path) == marker);
         restored.Selections[EditorTool.Freehand] = "user-deleted-but-valid"; restored.Save();
         check("syntactically valid missing preset IDs remain for gallery repair", new ToolStateStore(path).Selections[EditorTool.Freehand] == "user-deleted-but-valid");
+        restored.CanvasPreviewMode = GroupCanvasMode.Temporary; restored.Save();
+        check("switching back to Independent canvas persists over the previous Project preview choice",
+            new ToolStateStore(path).CanvasPreviewMode == GroupCanvasMode.Temporary);
     }
 
     private static void InvalidCaches(string folder, Action<string, bool> check)

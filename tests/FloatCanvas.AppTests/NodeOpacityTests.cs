@@ -40,6 +40,12 @@ internal static class NodeOpacityTests
         check("opacity batch undo restores group and peer without touching child settings",session.Undo() && session.Document.Groups.Single().Opacity==1 && session.Document.Elements.Single(e=>e.Id==peer.Id).Style.Opacity==.3 && session.Redo());
         panel.Refresh();fields["Opacity"].Input.Text="20";typeof(NodeTransformPanel).GetMethod("Publish",Hidden)!.Invoke(panel,["Opacity"]);panel.CancelEditing();
         check("cancelled opacity gesture restores both targets",session.Document.Groups.Single().Opacity==.5 && session.Document.Elements.Single(e=>e.Id==peer.Id).Style.Opacity==.5);
+        session.SetNodeLocked(peer.Id, true); panel.Refresh();
+        check("locked peer is excluded from the aggregate group opacity", fields["Opacity"].IsEnabled && fields["Opacity"].Input.Text == "50");
+        fields["Opacity"].Input.Text="65"; typeof(NodeTransformPanel).GetMethod("Publish",Hidden)!.Invoke(panel,["Opacity"]); panel.CompletePendingEdit();
+        check("mixed group edit changes the unlocked container only", session.Document.Groups.Single().Opacity==.65 &&
+            session.Document.Elements.Single(e=>e.Id==peer.Id).Style.Opacity==.5 && session.Selection.SetEquals([group.Id,peer.Id]));
+        session.Undo(); session.SetNodeLocked(peer.Id, false);
         var previous=SceneEvaluation.Build(session.Document);session.SetSelection([group.Id]);session.BeginTransaction("opacity preview");session.TrySetSelectionOpacity(.25);
         var incremental=SceneEvaluation.UpdatePlacements(session.Document,previous,[group.Id],new SceneEvaluationCache());
         check("incremental group opacity refreshes descendants and draft resolution",Math.Abs(incremental.Leaves.Single(l=>l.SourceElementId==child.Id).RenderElement.Style.Opacity-.2)<1e-9 && Math.Abs(incremental.ResolveElement(session.Document.Elements.Single(e=>e.Id==child.Id)).Style.Opacity-.2)<1e-9);session.Cancel();

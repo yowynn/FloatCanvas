@@ -14,7 +14,7 @@ internal sealed partial class EditorController
     {
         get
         {
-            if (Session.Selection.Count != 1 || SceneGraph.Read(Session.Document).FindElement(Session.Selection.First())?.Kind
+            if (Session.PropertyTargetIds(editableOnly: true) is not [var id] || SceneGraph.Read(Session.Document).FindElement(id)?.Kind
                 is not (ElementKind.Rectangle or ElementKind.RoundedRectangle)) return null;
             return SelectedEditingWorldElements(editableOnly: true).ToArray() is [var element]
                 ? ScreenCornerRadiusHandle(element) : null;
@@ -24,8 +24,7 @@ internal sealed partial class EditorController
     private PointD? ScreenCornerRadiusHandle(CanvasElement element)
     {
         if (element.Kind is not (ElementKind.Rectangle or ElementKind.RoundedRectangle) ||
-            !element.Visible || element.Locked || Session.IsReadOnly || gesture == "draw" ||
-            Session.Selection.Count != 1 || !Session.Selection.Contains(element.Id)) return null;
+            element.Locked || Session.IsReadOnly || gesture == "draw" || !Session.Selection.Contains(element.Id)) return null;
         var mapping = CurrentCanvasMapping;
         var toScreen = mapping.ElementToScreen(element);
         double maximum = Math.Min(element.Width, element.Height) / 2;

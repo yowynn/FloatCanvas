@@ -24,6 +24,7 @@ internal sealed partial class DesktopSession
             Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom, TargetPressToggles = true };
         foreach (var (command, label) in new[] {
             (CanvasViewingCommand.Reset, "Canvas.ResetView"),
+            (CanvasViewingCommand.Auto, "Canvas.AutoView"),
             (CanvasViewingCommand.OriginalSize, "Canvas.View100"),
             (CanvasViewingCommand.CenterContent, "Canvas.CenterContent"),
             (CanvasViewingCommand.FitContent, "Canvas.FitContent"),
@@ -34,11 +35,20 @@ internal sealed partial class DesktopSession
             if(id is not null) menu.Opened+=(_,_)=>item.InputGestureText=EditorCommandCatalog.Hint(id);
             item.Click += (_, _) => ExecuteCanvasViewing(command);
             menu.Items.Add(item);
+            if (command == CanvasViewingCommand.Reset) menu.Items.Add(new Separator());
         }
         var fitSelection=new MenuItem {Header=L.Get("Shortcuts.Command.View.Selection")};
         fitSelection.Click+=(_,_)=>FitSelectedContent();
         menu.Opened+=(_,_)=>{fitSelection.InputGestureText=EditorCommandCatalog.Hint("View.Selection");fitSelection.IsEnabled=Active.Selection.Count>0;};
         menu.Items.Add(fitSelection);
+        menu.Items.Add(new Separator());
+        foreach (bool region in new[] { false, true })
+        {
+            var capture = new MenuItem { Header = L.Get(region ? "ViewCapture.Region" : "ViewCapture.Current") };
+            capture.Click += (_, _) => _ = RunCommand(() => CaptureCanvasViewAsync(region));
+            menu.Opened += (_, _) => capture.IsEnabled = _host.IsEditing && _host.IsVisible && !DocumentOperationBusy;
+            menu.Items.Add(capture);
+        }
         menu.Items.Add(new Separator());
         _navigationApply = new MenuItem { Header = L.Get("Canvas.ApplyView"), ToolTip = L.Get("Canvas.ApplyViewHint") };
         _navigationApply.Click += (_, _) => ApplyCanvasViewing(); menu.Items.Add(_navigationApply);

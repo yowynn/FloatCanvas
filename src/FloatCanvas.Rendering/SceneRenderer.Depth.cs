@@ -36,24 +36,26 @@ public sealed partial class SceneRenderer
         // and grid extent intact, but rasterize only the current output's pixels. Filters and isolated
         // selection sampling retain the full source viewport, including their cross-tile dependencies.
         bool localOutput = ReferenceEquals(source, document) && !HasLiveEffects(source);
-        if (localOutput) viewport = DepthOutputBounds(canvas, viewport);
+        var outputSize = ReferenceEquals(source, document) ? _regionOutputSize : null;
+        if (localOutput && outputSize is null) viewport = DepthOutputBounds(canvas, viewport);
         if (viewport.IsEmpty) return;
-        int width = checked((int)Math.Ceiling(viewport.Width)), height = checked((int)Math.Ceiling(viewport.Height));
+        int width = outputSize?.Width ?? checked((int)Math.Ceiling(viewport.Width));
+        int height = outputSize?.Height ?? checked((int)Math.Ceiling(viewport.Height));
         if (width <= 0 || height <= 0 || (long)width * height > int.MaxValue / 4)
             throw new InvalidOperationException("The depth composition viewport is too large.");
         var info = new SKImageInfo(width, height, SKColorType.Bgra8888, SKAlphaType.Premul);
-        var imageBounds = new RectD(viewport.X, viewport.Y, width, height);
-        using var boundarySamples = new DepthBoundarySamples(source, mapping, imageBounds, localOutput, HasPresentationInk);
+        var imageBounds = outputSize.HasValue ? viewport : new RectD(viewport.X, viewport.Y, width, height);
+        using var boundarySamples = new DepthBoundarySamples(source, mapping, imageBounds, info, localOutput || outputSize.HasValue, HasPresentationInk);
         using var workingBuffer = RentDepthSurface(canvas, info, "Cannot allocate the depth composition surface.");
         var working = workingBuffer.Surface;
-        working.Canvas.Clear(SKColors.Transparent); working.Canvas.Translate(-(float)viewport.X, -(float)viewport.Y);
+        PrepareDepthSurface(working, imageBounds, info);
         // Transparent exports omit the canvas color from their output, while live filters still
         // sample the original colored canvas, just as they sample an omitted desktop background.
         bool separateSampling = !ReferenceEquals(source, document) || !includeCanvasBackground &&
                 source.Canvas.HasBackgroundPaint && HasLiveEffects(source);
         using var selectedBuffer = !separateSampling ? null : RentDepthSurface(canvas, info, "Cannot allocate the selected depth composition surface.");
         var selected = selectedBuffer?.Surface;
-        if (selected is not null) { selected.Canvas.Clear(SKColors.Transparent); selected.Canvas.Translate(-(float)viewport.X, -(float)viewport.Y); }
+        if (selected is not null) PrepareDepthSurface(selected, imageBounds, info);
         var chosen = selected is null ? null : document.Elements.Select(e => e.Id).ToHashSet();
         bool sourceColor = (selected is not null || includeCanvasBackground) &&
             !(includeBackground && source.Background is { Visible: true });
@@ -64,7 +66,7 @@ public sealed partial class SceneRenderer
             !source.Elements.Any(e => RootOf(source, e) == RootCanvasKind.Main && e.Visible && e.Style.Opacity > 0 && !e.IsBillboard && ElementGeometry.IsLiveEffect(e.Kind))
             ? RentDepthSurface(canvas, info, "Cannot allocate the shared plane composition surface.") : null;
         using var plane = planeBuffer is null ? null : BuildDepthPlane(planeBuffer.Surface, source, assets,
-            imageBounds, sourceColor, includeGrid);
+            imageBounds, info, sourceColor, includeGrid);
         var previousSamplePainter = _depthSamplePainter;
         try
         {
@@ -139,10 +141,17 @@ public sealed partial class SceneRenderer
         return new(left, top, Math.Ceiling(visible.Right) - left, Math.Ceiling(visible.Bottom) - top);
     }
 
-    private SKImage BuildDepthPlane(SKSurface surface, SceneDocument document, AssetLibrary assets,
-        RectD bounds, bool includeCanvasBackground, bool includeGrid)
+    private static void PrepareDepthSurface(SKSurface surface, RectD bounds, SKImageInfo info)
     {
-        surface.Canvas.Clear(SKColors.Transparent); surface.Canvas.Translate(-(float)bounds.X, -(float)bounds.Y);
+        surface.Canvas.Clear(SKColors.Transparent);
+        surface.Canvas.Scale((float)(info.Width / bounds.Width), (float)(info.Height / bounds.Height));
+        surface.Canvas.Translate(-(float)bounds.X, -(float)bounds.Y);
+    }
+
+    private SKImage BuildDepthPlane(SKSurface surface, SceneDocument document, AssetLibrary assets,
+        RectD bounds, SKImageInfo info, bool includeCanvasBackground, bool includeGrid)
+    {
+        PrepareDepthSurface(surface, bounds, info);
         surface.Canvas.ClipRect(ToRect(document.Viewport));
         DrawPlaneColor(surface.Canvas, document, assets, includeCanvasBackground);
         if (includeGrid) DrawGrid(surface.Canvas, document);
@@ -308,12 +317,15 @@ public sealed partial class SceneRenderer
         private readonly Dictionary<double, SKPath> samples = [];
         private readonly List<(int Row, int Column, double Depth)> corrections = [];
         private readonly RectD bounds;
+        private readonly double pixelWidth, pixelHeight;
         internal SKPath All { get; }
         internal SKPath? ForDepth(double depth) => samples.GetValueOrDefault(depth);
 
-        internal DepthBoundarySamples(SceneDocument document, CanvasMapping mapping, RectD bounds, bool correctRasterOwnership, Func<CanvasElement, bool> include)
+        internal DepthBoundarySamples(SceneDocument document, CanvasMapping mapping, RectD bounds, SKImageInfo info, bool correctRasterOwnership, Func<CanvasElement, bool> include)
         {
             this.bounds = bounds;
+            pixelWidth = bounds.Width / info.Width;
+            pixelHeight = bounds.Height / info.Height;
             if (mapping.PlaneToScreen.M31 == 0 && mapping.PlaneToScreen.M32 == 0) { All = new(); return; }
             var inverse = mapping.ScreenToPlane;
             var depths = document.Elements.Where(e => RootOf(document, e) == RootCanvasKind.Main && e.IsBillboard && e.Visible && e.Style.Opacity > 0 && include(e))
@@ -322,30 +334,31 @@ public sealed partial class SceneRenderer
             // Preserve their exact equality masks and lower-prefix sampling unchanged.
             if (!correctRasterOwnership) { All = BuildEqualitySamples(mapping, depths); return; }
             var pixels = new Dictionary<long, double>();
-            int width = (int)bounds.Width;
-            double gradient = Math.Sqrt(inverse.M31 * inverse.M31 + inverse.M32 * inverse.M32);
+            int width = info.Width;
+            double dx = inverse.M31 * pixelWidth, dy = inverse.M32 * pixelHeight;
+            double gradient = Math.Sqrt(dx * dx + dy * dy);
             foreach (double depth in depths)
             {
-                for (int row = 0; row < (int)bounds.Height; row++)
+                for (int row = 0; row < info.Height; row++)
                 {
-                    double y = bounds.Top + row + .5;
+                    double y = bounds.Top + (row + .5) * pixelHeight;
                     int first = 0, last = width - 1;
                     if (inverse.M31 == 0)
                     {
-                        if (Math.Abs(inverse.Denominator(new(bounds.Left + .5, y)) - 1 / depth) > gradient) continue;
+                        if (Math.Abs(inverse.Denominator(new(bounds.Left + .5 * pixelWidth, y)) - 1 / depth) > gradient) continue;
                     }
                     else
                     {
                         // A one-pixel perpendicular band covers the hard-clip quantization error.
                         // Near-horizontal boundaries may cover an entire row, rather than a few columns.
-                        double center = (1 / depth - inverse.M32 * y - inverse.M33) / inverse.M31 - bounds.Left - .5;
-                        double radius = gradient / Math.Abs(inverse.M31);
+                        double center = ((1 / depth - inverse.M32 * y - inverse.M33) / inverse.M31 - bounds.Left) / pixelWidth - .5;
+                        double radius = gradient / Math.Abs(dx);
                         double left = Math.Floor(center - radius), right = Math.Ceiling(center + radius);
                         if (double.IsNaN(left) || double.IsNaN(right) || right < 0 || left >= width) continue;
                         first = (int)Math.Clamp(left, 0, width - 1); last = (int)Math.Clamp(right, 0, width - 1);
                     }
                     for (int column = first; column <= last; column++)
-                        if (CanvasDepthOrder.TryPlaneDepth(mapping, new(bounds.Left + column + .5, y), out double actual))
+                        if (CanvasDepthOrder.TryPlaneDepth(mapping, new(bounds.Left + (column + .5) * pixelWidth, y), out double actual))
                             pixels.TryAdd((long)row * width + column, actual);
                 }
             }
@@ -397,8 +410,8 @@ public sealed partial class SceneRenderer
             void EmitPending()
             {
                 if (pendingTop < 0) return;
-                builder.AddRect(new((float)(bounds.Left + pendingLeft), (float)(bounds.Top + pendingTop),
-                    (float)(bounds.Left + pendingRight), (float)(bounds.Top + pendingBottom)));
+                builder.AddRect(new((float)(bounds.Left + pendingLeft * pixelWidth), (float)(bounds.Top + pendingTop * pixelHeight),
+                    (float)(bounds.Left + pendingRight * pixelWidth), (float)(bounds.Top + pendingBottom * pixelHeight)));
                 pendingTop = -1;
             }
         }

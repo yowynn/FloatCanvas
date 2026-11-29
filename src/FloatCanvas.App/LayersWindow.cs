@@ -135,10 +135,7 @@ internal sealed partial class LayersWindow : Wpf.Window
         viewMoveTarget.Click += (_, _) => (viewMoveTarget.Tag as Action)?.Invoke();
         var footer = new Controls.StackPanel(); footer.Children.Add(statistics); footer.Children.Add(status); footer.Children.Add(viewMoveTarget);
         statistics.SetResourceReference(Controls.TextBlock.ForegroundProperty, "CanvasMuted");
-        var statusStyle = new Wpf.Style(typeof(Controls.TextBlock));
-        var noMessage = new Wpf.Trigger { Property = Controls.TextBlock.TextProperty, Value = "" };
-        noMessage.Setters.Add(new Wpf.Setter(VisibilityProperty, Wpf.Visibility.Collapsed)); statusStyle.Triggers.Add(noMessage); status.Style = statusStyle;
-        status.Margin = new(0, 6, 0, 0); status.SetResourceReference(Controls.TextBlock.ForegroundProperty, "CanvasMuted");
+        WindowLayout.ConfigureStatusText(status, new(0, 6, 0, 0));
         Controls.Grid.SetRow(footer, 3); body.Children.Add(footer); Content = body;
         Automation.AutomationProperties.SetName(layers, L.Get("Inspector.LayerList"));
         AppWindowChrome.Apply(this); AppWindowChrome.SetHelp(this, L.Get("Layers.Help"), L.Get("Layers.TreeHelp"));
@@ -264,14 +261,14 @@ internal sealed partial class LayersWindow : Wpf.Window
     }
 
     private string breadcrumbsScopeName(EditorSession session) => session.EditScopePath.LastOrDefault() is { } group ? GroupName(group) : editContextName ?? L.Get("Layers.RootScope");
-    private static string GroupName(CanvasGroup group) => string.IsNullOrWhiteSpace(group.Name) ? L.Get("Layers.UntitledGroup") : group.Name;
+    internal static string GroupName(CanvasGroup group) => string.IsNullOrWhiteSpace(group.Name) ? L.Get("Layers.UntitledGroup") : group.Name;
     private static Wpf.FrameworkElement RootIcon(RootCanvasKind root) => IconPath(root switch
     {
         RootCanvasKind.Foreground => "M2,2 H12 V12 H2 Z M5,14 H14 V5",
         RootCanvasKind.Background => "M4,4 H14 V14 H4 Z M2,11 V2 H11",
         _ => "M2,3 H14 V13 H2 Z M5,6 H11 V10 H5 Z"
     });
-    private static string InstanceName(PrefabInstance instance, PrefabDefinition? definition) => !string.IsNullOrWhiteSpace(instance.Name) ? instance.Name :
+    internal static string InstanceName(PrefabInstance instance, PrefabDefinition? definition) => !string.IsNullOrWhiteSpace(instance.Name) ? instance.Name :
         !string.IsNullOrWhiteSpace(definition?.Name) ? definition.Name : L.Get("Prefab.DefaultName");
     internal LayerTreeRow? FindNode(Guid id) => rows.GetValueOrDefault(id);
     internal Controls.ListBoxItem? Container(Guid id) => rows.TryGetValue(id, out var row) ? layers.ItemContainerGenerator.ContainerFromItem(row) as Controls.ListBoxItem : null;

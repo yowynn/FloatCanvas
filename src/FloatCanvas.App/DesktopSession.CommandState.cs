@@ -33,9 +33,9 @@ internal sealed partial class DesktopSession
         };
     }
 
-    private string UiCommandDisabledHint(string command)
+    private string? UiCommandDisabledHint(string command)
     {
-        if (CanExecuteUiCommand(command)) return "";
+        if (CanExecuteUiCommand(command)) return null;
         if (DocumentOperationBusy || Active.IsTransactionActive) return L.Get("Audit.CommandBusy");
         if (Active.IsReadOnly) return L.Get("GroupCanvas.ReadOnly");
         if (command == "ungroup" && Active.Selection.Any(id => SceneGraph.Read(Active.Document).FindGroup(id)?.Billboard is not null))

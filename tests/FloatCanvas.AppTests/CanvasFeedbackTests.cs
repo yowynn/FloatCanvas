@@ -43,6 +43,14 @@ internal static class CanvasFeedbackTests
         var element = new CanvasElement { Kind = ElementKind.Rectangle, Width = 60, Height = 40,
             Transform = Affine2D.Translation(20, 30) };
         editor.Session.Add(element);
+        foreach (var root in Enum.GetValues<RootCanvasKind>())
+        {
+            editor.Session.SetRootCanvas(root);
+            Call("SetGroupCanvasMode", GroupCanvasMode.Temporary); Call("CurrentGroupCanvasView");
+            Expect("root independent first opening keeps the default camera: " + root, Field<CanvasViewTransform>("_canvasView") == CanvasViewTransform.Identity);
+        }
+        editor.Session.SetRootCanvas(RootCanvasKind.Main);
+        Call("SetGroupCanvasMode", GroupCanvasMode.RootProject);
         Call("CurrentGroupCanvasView");
         var view = new CanvasViewTransform(2, new(27, 35));
         Call("ChangeCanvasViewing", view, false);
@@ -65,7 +73,7 @@ internal static class CanvasFeedbackTests
         new SceneGraph(editor.Session.Document).ReparentPreservingWorld([element.Id], group.Id);
         editor.Session.NotifyChanged(); editor.Session.SetEditScope(group.Id);
         Call("CurrentGroupCanvasView");
-        Expect("first independent opening preserves authored placement", Field<CanvasViewTransform>("_canvasView") == CanvasViewTransform.Identity);
+        Expect("first independent group opening enlarges its small contents", Field<CanvasViewTransform>("_canvasView").Zoom > 1);
         using (var editing = (CanvasPreviewSnapshot)Call("CaptureCanvasPreview")!)
             Expect("editing isolates the entered group", editing.Document.Groups.All(item => item.Id != group.Id));
         Call("ChangeCanvasViewing", new CanvasViewTransform(3, new(12, 34)), false);

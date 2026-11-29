@@ -96,7 +96,7 @@ internal sealed partial class LayersWindow
         description?.ToggleMode ?? (() => InvokeGroupAction(context => context.Mode == GroupCanvasMode.Temporary ? context.Root : context.Temporary)),
         description?.CanToggleMode ?? (() => groupCanvasChoice.IsEnabled));
     private string NavigationMode(EditingScopeDescription? description) => description?.Mode ??
-        L.Get(groupContext?.Mode is GroupCanvasMode.Temporary ? "GroupCanvas.Temporary" : "GroupCanvas.RootProject");
+        L.Get(groupContext?.Mode is GroupCanvasMode.RootProject ? "GroupCanvas.RootProject" : "GroupCanvas.Temporary");
     private static void OpenNavigationMenu(Button button)
     { if (button.ContextMenu is { } menu) { menu.PlacementTarget = button; OverlayContextMenu.SetOpen(menu,true); } }
     private void SizeBreadcrumbs()

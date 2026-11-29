@@ -31,10 +31,13 @@ internal static class InspectorLiveTests
         check("dependent text height refreshes while font size remains editable", double.Parse(fields["H"].Text) == session.Document.Elements[1].Height && fields["FontSize"].Text == "40");
         window.CompletePendingEdit();
         session.SetSelection([first, second]);
-        check("multiple selection is explicitly labeled and shows only common fields", Field<Controls.TextBlock>(window, "selectionLabel").Visibility == Wpf.Visibility.Visible &&
-            Field<Controls.TextBlock>(window, "selectionLabel").Text.Contains("2") && containers["Opacity"].Visibility == Wpf.Visibility.Collapsed &&
+        check("multiple selection is labeled in the title bar and shows only common fields",
+            Equals(window.Resources["CanvasWindowDetail"], FloatCanvas.Localization.AppText.Format("Feedback4.Inspector.MultipleHeader", 2)) && containers["Opacity"].Visibility == Wpf.Visibility.Collapsed &&
             containers["Stroke"].Visibility == Wpf.Visibility.Visible && containers["Fill"].Visibility == Wpf.Visibility.Collapsed && containers["Text"].Visibility == Wpf.Visibility.Collapsed && containers["FontSize"].Visibility == Wpf.Visibility.Collapsed);
         var nodePanel = Field<NodeTransformPanel>(window, "nodeTransforms");
+        var pivotRow = Field<Wpf.FrameworkElement>(nodePanel, "pivotRow");
+        check("multiple independent targets show the pivot choice without a duplicate body summary", pivotRow.IsVisible &&
+            !((Controls.StackPanel)nodePanel.Parent).Children.OfType<Controls.TextBlock>().Any(t => t.IsVisible));
         var nodeFields = Field<Dictionary<string, NumericValueField>>(nodePanel, "fields");
         check("multi-selection geometry shows the whole selection size and hides per-layer geometry", containers["W"].Visibility == Wpf.Visibility.Collapsed &&
             Math.Abs(nodeFields["W"].Value - session.SelectionBounds()!.Value.Width) < 1e-8);
@@ -76,7 +79,18 @@ internal static class InspectorLiveTests
         session.SetSelection([first]);
         session.Execute("lock", _ => session.Document.Elements[0].Locked = true);
         session.SetSelection([first, second]);
-        check("selection with no jointly editable fields has an empty property list", Field<Controls.StackPanel>(window, "propertyPanel").Visibility == Wpf.Visibility.Collapsed);
+        var panel = Field<Controls.StackPanel>(window, "propertyPanel");
+        check("mixed selection exposes editable properties of unlocked layers", panel.Visibility == Wpf.Visibility.Visible && panel.IsEnabled);
+        var beforeLocked = session.Document.Elements[0].Style.Stroke;
+        colors["Stroke"].SetUserValue(0xff314f74); window.CompletePendingEdit();
+        check("mixed color edit skips locked layers and retains both selections", session.Document.Elements[0].Style.Stroke == beforeLocked &&
+            session.Document.Elements[1].Style.Stroke == 0xff314f74 && session.Selection.SetEquals([first, second]));
+        session.SetNodeLocked(second, true);
+        check("all locked aggregate shows its common fields read-only", panel.Visibility == Wpf.Visibility.Visible && !panel.IsEnabled);
+        session.SetSelection([first]);
+        check("single locked leaf retains visible read-only geometry", panel.Visibility == Wpf.Visibility.Visible && !panel.IsEnabled &&
+            Field<Dictionary<string, Wpf.FrameworkElement>>(window, "fieldContainers")["X"].Visibility == Wpf.Visibility.Visible);
+        session.SetNodeLocked(second, false);
         session.SetSelection([second]);
         session.Add(new() { Kind = ElementKind.Text, Text = "Different font", Style = new ElementStyle { FontFamily = "Arial" } });
         var third = session.Selection.Single();
@@ -98,6 +112,15 @@ internal static class InspectorLiveTests
         check("UI command wrapper commits live properties before mutation", uiSeesEdit);
         session.SetSelection([]);
         check("empty selection collapses the property list without synchronizing hidden fields", containers.Values.All(container => container.Visibility == Wpf.Visibility.Collapsed) && Field<Controls.StackPanel>(window, "propertyPanel").Visibility == Wpf.Visibility.Collapsed);
+
+        session.SetSelection([second, third]);
+        var group = session.GroupSelection("Lettering")!.Value;
+        check("one selected group uses its layer name and hides the pivot row", Equals(window.Resources["CanvasWindowDetail"], "Lettering") &&
+            nodePanel.IsVisible && pivotRow.Visibility == Wpf.Visibility.Collapsed);
+        session.SetSelection([first, group]);
+        check("a group plus a locked peer keeps the mixed count but has just one transform target",
+            Equals(window.Resources["CanvasWindowDetail"], FloatCanvas.Localization.AppText.Format("Inspector.EditingUnlockedCount", 1, 2)) &&
+            pivotRow.Visibility == Wpf.Visibility.Collapsed);
 
         var highlight = new CanvasElement { Kind = ElementKind.Highlighter, Points = [new(30, 50), new(160, 50)], Style = new() { StrokeWidth = 24 } };
         session.Add(highlight);

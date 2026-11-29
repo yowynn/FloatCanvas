@@ -109,6 +109,8 @@ internal static class Phase3SystemScreenshotTests
                 Invoke("HandleSystemScreenshotMessage", 0x113u, (nuint)0x464D);
             }
             else Invoke("EndSystemScreenshot", true);
+            var revealWait = System.Diagnostics.Stopwatch.StartNew();
+            while (host.IsDisplayRevealPending && revealWait.ElapsedMilliseconds < 5000) { Pump(); Thread.Yield(); }
             check("ending the presentation destroys its temporary HWND and restores enhanced display", !IsWindow(mirror) && originals.All(IsWindowVisible));
             check("tools closed by focus loss stay closed while retained visuals recover", !tool.IsVisible && !IsWindowVisible(new WindowInteropHelper(tool).Handle) &&
                 retained.IsVisible && IsWindowVisible(new WindowInteropHelper(retained).Handle));

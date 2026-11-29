@@ -625,13 +625,8 @@ internal sealed partial class DesktopSession
         _documentBusy = true;
         try
         {
-        var dialog = new Microsoft.Win32.SaveFileDialog
-        {
-            Title = WindowTitles.Format(L.Get(transparent ? "Export.TransparentTitle" : "Export.CompositeTitle"), !_host.IsEditing),
-            Filter = transparent ? L.Get("Export.PngFilter") : L.Get("Export.ImageFilter"),
-            DefaultExt = ".png", AddExtension = true, FileName = L.Get("Project.FilePrefix") + DateTime.Now.ToString("yyyyMMdd-HHmmss")
-        };
-        if (SessionWindowCoordinator.ShowNativeModal(_toolbar, () => dialog.ShowDialog(_toolbar)) != true) return;
+            // The native picker releases editing input and restores it asynchronously.
+            // Freeze the desktop with the scene while the original input lease is still valid.
             string? captureWarning = snapshot.Kind == DocumentKind.FrozenCapture ? _documentFrozenCaptureWarning : null;
             CapturedDesktop? screenCapture = null;
             if ((!transparent || SceneRenderer.HasLiveEffects(snapshot)) && snapshot.Kind == DocumentKind.LiveOverlay)
@@ -640,6 +635,13 @@ internal sealed partial class DesktopSession
                 captureWarning = CaptureWarning(capture);
                 screenCapture = capture;
             }
+            var dialog = new Microsoft.Win32.SaveFileDialog
+            {
+                Title = WindowTitles.Format(L.Get(transparent ? "Export.TransparentTitle" : "Export.CompositeTitle"), !_host.IsEditing),
+                Filter = transparent ? L.Get("Export.PngFilter") : L.Get("Export.ImageFilter"),
+                DefaultExt = ".png", AddExtension = true, FileName = L.Get("Project.FilePrefix") + DateTime.Now.ToString("yyyyMMdd-HHmmss")
+            };
+            if (SessionWindowCoordinator.ShowNativeModal(_toolbar, () => dialog.ShowDialog(_toolbar)) != true) return;
             bool jpeg = !transparent && Path.GetExtension(dialog.FileName).ToLowerInvariant() is ".jpg" or ".jpeg";
             byte[] result = await Task.Run(() =>
             {
@@ -722,12 +724,7 @@ internal sealed partial class DesktopSession
                 }) : null;
                 return (png, internalObjects);
             }, _documentLifetime.Token);
-            var data = new Wpf.DataObject();
-            using var pngStream = new MemoryStream(encoded.png, writable: false);
-            var decoder = new PngBitmapDecoder(pngStream, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad);
-            var bitmap = decoder.Frames[0]; bitmap.Freeze();
-            data.SetData("PNG", new MemoryStream(encoded.png, writable: false));
-            data.SetData(Wpf.DataFormats.Bitmap, bitmap);
+            var data = PngClipboardData(encoded.png);
             if (encoded.internalObjects is not null) data.SetData(ObjectClipboardFormat, encoded.internalObjects);
             Wpf.Clipboard.SetDataObject(data, copy: true);
             if (cut && objects && ReferenceEquals(Active, session) && session.SceneRevision == cutRevision &&
@@ -816,6 +813,17 @@ internal sealed partial class DesktopSession
         }
         return ReadClipboardPng(data);
     }
+    internal static Wpf.DataObject PngClipboardData(byte[] png)
+    {
+        using var stream = new MemoryStream(png, writable: false);
+        var bitmap = new PngBitmapDecoder(stream, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad).Frames[0];
+        bitmap.Freeze();
+        var data = new Wpf.DataObject();
+        data.SetData("PNG", new MemoryStream(png, writable: false));
+        data.SetData(Wpf.DataFormats.Bitmap, bitmap);
+        return data;
+    }
+
     private static byte[]? ReadClipboardPng(Wpf.IDataObject data)
     {
         if (data.GetDataPresent("PNG"))

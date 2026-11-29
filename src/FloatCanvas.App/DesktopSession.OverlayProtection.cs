@@ -20,7 +20,7 @@ internal sealed partial class DesktopSession
         Dictionary<EditorSession, (string? Path, string? Fingerprint, long ContentVersion, FloatCanvas.Storage.ProjectFileVersion? DiskVersion)> Files,
         WorkspaceRecoveryHistory? History, string? RecoveryFingerprint, bool RecoveryWritesBlocked,
         string? FrozenCaptureWarning, ProjectOpenRequest[] PendingProjects, PointD LiveOrigin = default,
-        PrefabEditContext? PrefabContext = null, PointD ActiveOrigin = default, GroupCanvasMode GroupMode = GroupCanvasMode.RootProject);
+        PrefabEditContext? PrefabContext = null, PointD ActiveOrigin = default, GroupCanvasMode GroupMode = GroupCanvasMode.Temporary);
 
     internal bool TryRequestDesktopFallback(Exception error)
     {

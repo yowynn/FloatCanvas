@@ -109,7 +109,7 @@ internal sealed partial class LayersWindow
     private void SynchronizeGroupCanvasMode()
     {
         var context = groupContext;
-        groupCanvasChoice.Synchronize(context?.Mode ?? GroupCanvasMode.RootProject,
+        groupCanvasChoice.Synchronize(context?.Mode ?? GroupCanvasMode.Temporary,
             canMutate() && !getSession().IsTransactionActive && context is not null &&
             (context.Mode == GroupCanvasMode.Temporary ? context.Root : context.Temporary) is not null,
             L.Get(getSession().IsTransactionActive || !canMutate() ? "Inspector.BusyLayersRetained" : "GroupCanvas.SwitchUnavailable"));

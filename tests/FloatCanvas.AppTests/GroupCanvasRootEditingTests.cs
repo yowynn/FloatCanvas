@@ -38,6 +38,7 @@ internal static partial class GroupCanvasRootEditingTests
         if (scopeRecoveryOnly) { InvalidScopeRecovery(check,app,root); Console.WriteLine("SCOPE_RECOVERY_EVIDENCE " + root); return; }
         if (!temporaryRefreshOnly && !persistentRootsOnly) Case("independent 4K desktop extent", () => IndependentDesktopExtent(check, app, root));
         if (!temporaryRefreshOnly && !persistentRootsOnly) Case("CU native independent pixels", () => CuNativeIndependentPixels(check, app, root));
+        if (!temporaryRefreshOnly && !persistentRootsOnly) Case("hidden canvas first visible frame", () => HiddenCanvasFirstFrame(check, app, root));
         if (!temporaryRefreshOnly && !persistentRootsOnly) Case("CU independent pixels", () => CuIndependentPixels(check, app, root));
         if (!temporaryRefreshOnly) Case("persistent root selector and canvas targets", () => PersistentRoots(check, app, root));
         if (!persistentRootsOnly) Case("ordinary temporary canvas refresh", () => TemporaryRefresh(check, app, root));
@@ -135,6 +136,15 @@ internal static partial class GroupCanvasRootEditingTests
 
     private static void PersistentRoots(Action<string, bool> check, Application app, string root)
     {
+        // Other cases may already have chosen and saved a mode in their shared profile.
+        ApplicationPaths.Configure(["--profile", Path.Combine(root, "selector-profile"), "--primary-screen"]);
+        using (var first = new Fixture(app, Path.Combine(root, "selector-first-launch")))
+        {
+            first.Call("OpenLayers"); Pump();
+            var choice = Field<CanvasModeSwitch>(Field<LayersWindow>(first.Desktop, "_layers"), "groupCanvasChoice");
+            check("the visible selector starts on Independent canvas", choice.Mode == GroupCanvasMode.Temporary);
+            choice.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+        }
         using var fixture = new Fixture(app, Path.Combine(root, "persistent-roots"));
         var main = Box("Main artwork", 60, 60, 60, 40); var foreground = Box("Foreground artwork", 60, 60, 60, 40); var background = Box("Background artwork", 60, 60, 60, 40);
         var document = new SceneDocument { Viewport = new(0, 0, 800, 600), Elements = [main, foreground, background] };
@@ -142,7 +152,8 @@ internal static partial class GroupCanvasRootEditingTests
         fixture.Reset(document); fixture.Call("OpenLayers"); Pump();
         var layers = Field<LayersWindow>(fixture.Desktop, "_layers"); var session = fixture.Editor.Session;
         var roots = Field<SegmentedChoice>(layers, "rootCanvasChoice"); var modes = Field<CanvasModeSwitch>(layers, "groupCanvasChoice");
-        check("root canvas view selector is present by default with RootProject selected and no group actions", layers.CurrentGroupContext is { IsRootContext: true, Mode: GroupCanvasMode.RootProject, Export: null, Detach: null });
+        check("next session restores the chosen Project preview in both the selector and the root context", modes.Mode == GroupCanvasMode.RootProject &&
+            layers.CurrentGroupContext is { IsRootContext: true, Mode: GroupCanvasMode.RootProject, Export: null, Detach: null });
         int history = session.UndoCount;
         foreach (var rootCanvas in Enum.GetValues<RootCanvasKind>())
         {
@@ -254,6 +265,7 @@ internal static partial class GroupCanvasRootEditingTests
         check("native CU repro uses a running keyboard broker without observing the real input desktop", runtime.ObservingKeyboard);
         fixture.Call("OpenLayers"); Pump(); var layers = Field<LayersWindow>(fixture.Desktop, "_layers");
         var modes = Field<CanvasModeSwitch>(layers, "groupCanvasChoice");
+        fixture.Call("SetGroupCanvasMode", GroupCanvasMode.RootProject);
         using var initial = fixture.PresentNative("cu-native-root-project");
         Sample("native RootProject", initial);
         using var workerStarted = new ManualResetEventSlim(); using var workerRelease = new ManualResetEventSlim();
@@ -273,7 +285,10 @@ internal static partial class GroupCanvasRootEditingTests
                 if (timeout.ElapsedMilliseconds > 10000) throw new TimeoutException("Mode transition did not reach its pending native frame.");
                 Pump(); Thread.Yield();
             }
-            check("pending navigation retains the previously presented pixels without a presentation failure", !Field<bool>(fixture.Desktop, "_presentationUncertain"));
+            using var waitingImage = fixture.SnapshotNativeOutput();
+            using var waitingPixels = SKBitmap.FromImage(waitingImage);
+            check("pending navigation retains the entire previous native output until the replacement is ready",
+                !Field<bool>(fixture.Desktop, "_presentationUncertain") && waitingPixels.Bytes.AsSpan().SequenceEqual(initial.Pixels.Bytes));
             var previousLifetime = runtime.Lifetime; long requested = pump.RequestedSequence;
             runtime.ClearKeyboardForFocusChange();
             Pump();
@@ -293,6 +308,75 @@ internal static partial class GroupCanvasRootEditingTests
                 Console.WriteLine($"CU_NATIVE_PIXEL {name} {layer} point={center} color={ColorAt(frame.Pixels, center)} expected={new SKColor(color)}");
                 check(name + " submits " + layer + " to the actual OverlayHost DIB", ColorAt(frame.Pixels, center) == new SKColor(color));
             }
+        }
+    }
+
+    private static void HiddenCanvasFirstFrame(Action<string, bool> check, Application app, string root)
+    {
+        using var fixture = new Fixture(app, Path.Combine(root, "first-visible-frame"));
+        var doc = new SceneDocument { Viewport = new(0, 0, 800, 600) };
+        var graph = new SceneGraph(doc);
+        var group = graph.InsertGroup(new() { Name = "Child", OrderMode = GroupOrderMode.AtomicBlock, ChildOrder = [], Transform = Affine2D.Translation(180, 60) });
+        graph.InsertElement(Box("Inside", 90, 70, 60, 40), group.Id, worldCoordinates: false);
+        graph.InsertElement(Box("Outside", 500, 200, 80, 60));
+        fixture.Reset(doc);
+        fixture.Editor.Tool = EditorTool.Freehand;
+        fixture.Editor.Session.SetEditScope(group.Id);
+        fixture.Call("SetGroupCanvasMode", GroupCanvasMode.Temporary);
+        using var subgroup = fixture.PresentNative("subgroup");
+        // As elsewhere in this fixture, exercise the production renderer on a private
+        // desktop without taking the user's input lease.
+        void Edit(bool editing)
+        {
+            typeof(OverlayHost).GetProperty(nameof(OverlayHost.IsEditing))!.SetValue(fixture.Host, editing);
+            fixture.Call("UpdateHiddenCanvasState"); fixture.Call("RequestRender"); Pump();
+        }
+        Edit(false);
+        using var project = fixture.PresentNative("project");
+        check("root and independent reference images differ", !project.Pixels.Bytes.AsSpan().SequenceEqual(subgroup.Pixels.Bytes));
+        var pump = Field<CanvasPreviewPump>(fixture.Desktop, "_canvasPreview");
+        foreach (bool enterEditing in new[] { true, false })
+        {
+            fixture.Call("ToggleCanvasVisibility"); Edit(enterEditing);
+            var timeout = System.Diagnostics.Stopwatch.StartNew();
+            while (pump.Busy || pump.Frame?.Context.Hidden != true)
+            {
+                if (timeout.ElapsedMilliseconds > 10000) throw new TimeoutException("Hidden context did not settle.");
+                Pump();
+            }
+            using var release = new ManualResetEventSlim(); using var renderer = new CanvasPreviewRenderer();
+            var hook = typeof(CanvasPreviewPump).GetField("renderOverride", Hidden)!;
+            hook.SetValue(pump, (Func<CanvasPreviewSnapshot, CanvasPreviewFrame>)(snapshot => { release.Wait(); return renderer.Render(snapshot); }));
+            var expected = (enterEditing ? subgroup : project).Pixels.Bytes;
+            bool? firstVisibleMatches = null;
+            void ObserveFirst(OverlayFrameTiming timing)
+            {
+                if (firstVisibleMatches.HasValue || !timing.Succeeded || timing.Outputs.Count == 0 ||
+                    !fixture.Host.Diagnostics[0].DisplayVisible) return;
+                using var image = fixture.SnapshotNativeOutput();
+                using var bitmap = SKBitmap.FromImage(image);
+                firstVisibleMatches = bitmap.Bytes.AsSpan().SequenceEqual(expected);
+            }
+            fixture.Host.FrameSubmitted += ObserveFirst;
+            bool shownWhileWaiting;
+            try
+            {
+                fixture.Call("ToggleCanvasVisibility"); Pump();
+                shownWhileWaiting = fixture.Host.Diagnostics.Any(output => output.DisplayVisible);
+                using var waiting = fixture.SnapshotNativeOutput();
+                using var bitmap = SKBitmap.FromImage(waiting);
+                Console.WriteLine($"REVEAL editing={enterEditing} visibleBeforeReady={shownWhileWaiting} storedRoot={bitmap.Bytes.AsSpan().SequenceEqual(project.Pixels.Bytes)}");
+                // Cancel the pending reveal, then ask for it again while the first request is in flight.
+                fixture.Call("ToggleCanvasVisibility"); fixture.Call("ToggleCanvasVisibility"); Pump();
+                shownWhileWaiting |= fixture.Host.Diagnostics.Any(output => output.DisplayVisible);
+            }
+            finally { release.Set(); }
+            using var revealed = fixture.PresentNative(enterEditing ? "revealed-subgroup" : "revealed-project");
+            fixture.Host.FrameSubmitted -= ObserveFirst;
+            hook.SetValue(pump, null);
+            check($"editing={enterEditing} keeps the hidden HWND concealed until the correct scene can replace its retained surface",
+                !shownWhileWaiting && firstVisibleMatches == true && fixture.Host.Diagnostics.All(output => output.DisplayVisible) &&
+                revealed.Pixels.Bytes.AsSpan().SequenceEqual(expected));
         }
     }
 
@@ -540,6 +624,7 @@ internal static partial class GroupCanvasRootEditingTests
         fixture.Reset(document); var session = fixture.Editor.Session;
         session.SetEditScope(group.Id); session.SetSelection([leaf.Id]);
         fixture.Call("SetGroupCanvasMode", GroupCanvasMode.Temporary);
+        fixture.Call("ExecuteCanvasViewing", CanvasViewingCommand.Reset);
         fixture.PresentAndDispose("temporary-warm");
         using var before = fixture.PresentRefresh("temporary-before");
         var start = Center(before.Content, leaf.Name!); var delta = new PointD(180, 40); var destination = start + delta;
@@ -681,12 +766,16 @@ internal static partial class GroupCanvasRootEditingTests
                 current.Context != (CanvasPreviewContext)Call("CurrentPreviewContext")! ||
                 !Equals(typeof(DesktopSession).GetField("_presentedCanvasContext", Hidden)!.GetValue(Desktop), current.Context));
             using var snapshot = (CanvasPreviewSnapshot)Call("CaptureCanvasPreview")!;
+            using var image = SnapshotNativeOutput(); var pixels = SKBitmap.FromImage(image);
+            using var encoded = image.Encode(SKEncodedImageFormat.Png, 100); File.WriteAllBytes(Path.Combine(output, name + ".png"), encoded.ToArray());
+            return new(snapshot.Document, snapshot.Context.Origin - new PointD(bounds.Left, bounds.Top), pixels) { View = snapshot.Context.View ?? CanvasViewTransform.Identity };
+        }
+        internal SKImage SnapshotNativeOutput()
+        {
             var outputs = (System.Collections.IEnumerable)typeof(OverlayHost).GetField("_windows", Hidden)!.GetValue(Host)!;
             var output = outputs.Cast<object>().Single(); var buffer = output.GetType().GetProperty("Buffer")!.GetValue(output)!;
             var surface = (SKSurface)buffer.GetType().GetProperty("Surface", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public)!.GetValue(buffer)!;
-            using var image = surface.Snapshot(); var pixels = SKBitmap.FromImage(image);
-            using var encoded = image.Encode(SKEncodedImageFormat.Png, 100); File.WriteAllBytes(Path.Combine(this.output, name + ".png"), encoded.ToArray());
-            return new(snapshot.Document, snapshot.Context.Origin - new PointD(bounds.Left, bounds.Top), pixels) { View = snapshot.Context.View ?? CanvasViewTransform.Identity };
+            return surface.Snapshot();
         }
         internal Rendered Present(string name)
         {

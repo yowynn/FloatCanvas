@@ -17,28 +17,40 @@ internal sealed partial class EditorController
     }
     // All adorner points use the output coordinate system, before CanvasOrigin is added.
     internal IReadOnlyList<PointD> SelectionScreenCorners
+        => FrameCorners(SelectedEditingWorldElements(editableOnly: true, geometryOnly: true).ToArray());
+
+    internal IEnumerable<IReadOnlyList<PointD>> LockedSelectionFrames()
     {
-        get
+        var graph = SceneGraph.Read(Session.Document);
+        EvaluatedScene? evaluated = null;
+        foreach (var id in Session.Selection.Where(graph.IsLocked))
         {
-            var elements = SelectedEditingWorldElements(editableOnly: true).ToArray();
-            if (elements.Length == 0) return [];
-            var selected = elements.Where(e => e.Visible).ToArray();
-            var mapping = CurrentCanvasMapping;
-            if (selected is [var single])
-            {
-                if (single.IsBillboard && !mapping.IsElementSafe(single)) return [];
-                var frame = SingleSelectionFrame(single, mapping);
-                return MapCorners(frame.Bounds, frame.ToScreen);
-            }
-            if (selected.Any(e => e.IsBillboard))
-            {
-                var displayed = selected.Where(e => !e.IsBillboard || mapping.IsElementSafe(e)).ToArray();
-                if (displayed.Length == 0) return [];
-                var screenBounds = displayed.Select(e => mapping.ProjectedBounds(e)).Aggregate(RectD.Union);
-                return Corners(screenBounds);
-            }
-            return ToScreenPoints(Corners(elements.Select(e => ElementGeometry.Bounds(e)).Aggregate(RectD.Union)));
+            var leaves = Session.Document.Instances.Count == 0
+                ? graph.DescendantElementIds(id).Select(leaf => graph.ResolveElement(graph.FindElement(leaf)!))
+                : (evaluated ??= CurrentPickingEvaluation).OccurrencesOfHostNode(id).Select(leaf => leaf.RenderElement);
+            var corners = FrameCorners(leaves.Select(element => EditingWorldPlacement(graph, element)).ToArray());
+            if (corners.Count == 4) yield return corners;
         }
+    }
+
+    private IReadOnlyList<PointD> FrameCorners(CanvasElement[] selected)
+    {
+        if (selected.Length == 0) return [];
+        var mapping = CurrentCanvasMapping;
+        if (selected is [var single])
+        {
+            if (single.IsBillboard && !mapping.IsElementSafe(single)) return [];
+            var frame = SingleSelectionFrame(single, mapping);
+            return MapCorners(frame.Bounds, frame.ToScreen);
+        }
+        if (selected.Any(e => e.IsBillboard))
+        {
+            var displayed = selected.Where(e => !e.IsBillboard || mapping.IsElementSafe(e)).ToArray();
+            if (displayed.Length == 0) return [];
+            var screenBounds = displayed.Select(e => mapping.ProjectedBounds(e)).Aggregate(RectD.Union);
+            return Corners(screenBounds);
+        }
+        return ToScreenPoints(Corners(selected.Select(e => ElementGeometry.Bounds(e)).Aggregate(RectD.Union)));
     }
 
     private static (RectD Bounds, Projective2D ToScreen, bool AfterProjection) SingleSelectionFrame(CanvasElement element, CanvasMapping mapping)
@@ -87,7 +99,7 @@ internal sealed partial class EditorController
     {
         get
         {
-            if (HasNodeSelection || SelectedEditingWorldElements().ToArray() is not [var line] || !ElementGeometry.IsLine(line.Kind)) return [];
+            if (HasNodeSelection || SelectedEditingWorldElements(editableOnly: true).ToArray() is not [var line] || !ElementGeometry.IsLine(line.Kind)) return [];
             var mapping = CurrentCanvasMapping;
             if (line.IsBillboard && !mapping.IsElementSafe(line)) return [];
             return line.Points.Select(mapping.ElementToScreen(line).TransformPoint).ToArray();
@@ -162,7 +174,7 @@ internal sealed partial class EditorController
         return individual ? evaluation.HostNodeOfOccurrence(runtimeId) : selectable;
     }
     private bool IsPickingOccurrenceSelectable(EvaluatedScene evaluation, Guid id) => evaluation.IsPickableOccurrence(id,
-        independentCanvasView ? PickingDocument.Elements.FirstOrDefault(element => element.Id == id)?.Visible == true : null);
+        independentCanvasView ? IndependentVisibilitySource.Elements.FirstOrDefault(element => element.Id == id)?.Visible == true : null);
     private static bool IsShownInkSelectable(SceneDocument document, CanvasElement element) =>
         SceneEvaluation.RuntimeView(document)?.IsPickableOccurrence(element.Id) ?? (element.Visible && !element.Locked);
 

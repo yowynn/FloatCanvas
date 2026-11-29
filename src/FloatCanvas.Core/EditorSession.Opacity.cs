@@ -8,8 +8,8 @@ public sealed partial class EditorSession
     {
         if (IsReadOnly || !double.IsFinite(opacity) || opacity is < 0 or > 1) return false;
         var graph = new SceneGraph(Document);
-        var ids = graph.NormalizeSelection(Selection).ToArray();
-        if (ids.Length == 0 || ids.Any(graph.IsLocked)) return false;
+        var ids = graph.NormalizeSelection(Selection).Where(id => !graph.IsLocked(id)).ToArray();
+        if (ids.Length == 0) return false;
         void Apply()
         {
             foreach (var id in ids)

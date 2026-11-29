@@ -44,8 +44,8 @@ internal sealed partial class EditorController
             if (!CurrentCanvasMapping.IsPerspective) return null;
             if (HasNodeSelection)
             {
-                if (Session.Selection.Count != 1) return null;
-                var graph = SceneGraph.Read(Session.Document); var id = Session.Selection.Single();
+                if (Session.PropertyTargetIds(true) is not [var id]) return null;
+                var graph = SceneGraph.Read(Session.Document);
                 if (graph.IsLocked(id) || graph.ContainerBillboard(id) is not { } card) return null;
                 var group = graph.FindGroup(id); var instance = graph.FindInstance(id);
                 var transform = group?.Transform ?? instance!.Transform;
@@ -56,7 +56,7 @@ internal sealed partial class EditorController
                 return (parent.Enter(transform, elevation, card).PlaneToTarget(root.PlaneToScreen).TransformPoint(card.ReferencePoint),
                     parent.PlaneToTarget(root.PlaneToScreen).TransformPoint(ground));
             }
-            var elements = SelectedEditingWorldElements().Where(e => e.Visible && !e.Locked).ToArray();
+            var elements = SelectedEditingWorldElements(editableOnly: true).Where(e => !e.Locked).ToArray();
             if (elements is not [var item] || !item.IsBillboard) return null;
             if (item.BillboardSurface is not null)
             {
@@ -252,9 +252,9 @@ internal sealed partial class EditorController
     {
         if (BillboardSelectionGuide is not { } guide || pointerScreen.DistanceTo(guide.Center) >= 12) return false;
         heightContainer = null; heightContainerDelta = null;
-        if (HasNodeSelection && Session.Selection.Count == 1)
+        if (HasNodeSelection && Session.PropertyTargetIds(true) is [var id])
         {
-            var id = Session.Selection.Single(); var graph = SceneGraph.Read(Session.Document);
+            var graph = SceneGraph.Read(Session.Document);
             if (graph.ContainerBillboard(id) is not { } card) return false;
             var group = graph.FindGroup(id); var instance = graph.FindInstance(id);
             var transform = group?.Transform ?? instance!.Transform;
@@ -276,7 +276,7 @@ internal sealed partial class EditorController
             heightContainer = id; heightContainerStart = card.Height;
             gesture = "billboard-height"; BeginPointerTransaction(L.Get("Editor.History.Transform")); return true;
         }
-        billboardSources = SelectedEditingWorldElements().ToDictionary(e => e.Id, e => e.Clone());
+        billboardSources = SelectedEditingWorldElements(editableOnly: true).ToDictionary(e => e.Id, e => e.Clone());
         nodeOriginalAuthoredElements = Session.Document.Elements.Where(element => billboardSources.ContainsKey(element.Id)).ToDictionary(element => element.Id, element => element.Clone());
         transforms = billboardSources.ToDictionary(e => e.Key, e => e.Value.Transform);
         gesture = "billboard-height"; BeginPointerTransaction(L.Get("Editor.History.Transform")); return true;
@@ -313,7 +313,7 @@ internal sealed partial class EditorController
             NotifyGeometryChanged(); return true;
         }
         if (gesture is not ("move" or "rotate" or "resize") || billboardSources.Count == 0) return false;
-        var selected = Session.SelectedElements().Where(e => !e.Locked).ToArray();
+        var selected = EditableAuthoredSelection().ToArray();
         bool mixed = selected.Any(e => !e.IsBillboard);
         var canvas = CurrentCanvasMapping;
         billboardMoveDelta = null;

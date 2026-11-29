@@ -182,9 +182,7 @@ public sealed partial class OverlayHost
         {
             if (restore && !_disposed)
             {
-                Render();
-                foreach (var pair in _windows)
-                    if (IsVisible || IsPreviewVisible) ShowWindowPreservingZOrder(pair.Display.Handle);
+                UpdateDisplayVisibility(IsVisible || IsPreviewVisible);
             }
             SystemScreenshotFinished?.Invoke(tools);
         }

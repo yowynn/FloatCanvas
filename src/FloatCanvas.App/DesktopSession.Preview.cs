@@ -23,7 +23,7 @@ internal sealed partial class DesktopSession
     private object? _hiddenPreviewMembership;
     private long _hiddenPreviewRevision = -1;
     private CanvasPreviewContext? _currentCanvasContext;
-    private (EditorSession Session, long Generation, long Scope, PrefabEditContext? Prefab, GroupCanvasMode Mode)? _canvasContinuityKey;
+    private (EditorSession Session, long Generation, long Scope, PrefabEditContext? Prefab)? _canvasContinuityKey;
     private object _canvasContinuityEpoch = new();
     private long _canvasContextEpoch, _canvasInputSequence, _canvasControlsSequence;
     private long _canvasDraftRevision;
@@ -47,6 +47,7 @@ internal sealed partial class DesktopSession
     private DispatcherOperation? _presentOperation;
     private readonly List<PixelBounds> _presentationDirty = [], _previewPixelDamage = [];
     private IReadOnlyList<PixelBounds> _presentedControls = [];
+    private IReadOnlyList<PixelBounds>? _submittingControls;
     private SceneDocument? _preparedHiddenPreview;
     private CanvasPreviewFrame? _submittingCanvasFrame;
     private CanvasPreviewContext? _submittingCanvasContext, _failedPresentationContext;
@@ -69,7 +70,7 @@ internal sealed partial class DesktopSession
     private CanvasPreviewContext CurrentPreviewContext()
     {
         var view = CurrentGroupCanvasView();
-        var continuity = (Active, Active.DocumentGeneration, Active.EditScopeVersion, _prefabEditContext, _groupCanvasMode);
+        var continuity = (Active, Active.DocumentGeneration, Active.EditScopeVersion, _prefabEditContext);
         if (_canvasContinuityKey != continuity)
         { _canvasContinuityKey = continuity; _canvasContinuityEpoch = new(); }
         bool foreignSource = view.IsRootPreview && _prefabEditContext is not null;
@@ -84,7 +85,8 @@ internal sealed partial class DesktopSession
             View: EditingCanvasView == CanvasViewTransform.Identity ? null : EditingCanvasView,
             DepthPriorityOcclusion: PreviewAppearance.DepthPriorityOcclusion, ContinuityEpoch: _canvasContinuityEpoch,
             WindowContinuityEpoch: WindowOwnerToken(Active), PresentationContinuityEpoch: _presentationRuntime?.PixelContinuity,
-            OpaqueCalibrationGuides: gridSample, EmojiFontRevision: _emojiFontRevision);
+            OpaqueCalibrationGuides: gridSample, EmojiFontRevision: _emojiFontRevision,
+            PreviewMode: _host.IsEditing ? _groupCanvasMode : GroupCanvasMode.RootProject, DisplayRevealVersion: _host.DisplayRevealVersion);
         if (_currentCanvasContext is { } current && current with { Epoch = 0 } == context) return current;
         long epoch = _currentCanvasContext is { } prior && prior.HasSameScene(context with { Epoch = prior.Epoch })
             ? prior.Epoch : ++_canvasContextEpoch;
@@ -136,7 +138,9 @@ internal sealed partial class DesktopSession
         if (retry) RequestRender();
     }
 
-    private bool CanvasControlsVisible() => HasCanvasViewingBadge || _hasEditableCanvasOccurrence && !Active.IsReadOnly && _editor.InteractionTool != EditorTool.PointerPresentation && (_host.IsReceivingDrop || _host.IsEditing &&
+    private bool CanvasControlsVisible() => HasCanvasViewingBadge ||
+        (_hasEditableCanvasOccurrence && Active.IsReadOnly && _host.IsEditing && _editor.ShouldShowSelection(_host.InteractionModifiers) &&
+            Active.Selection.Any(id => Active.IsNodeLocked(id))) || _hasEditableCanvasOccurrence && !Active.IsReadOnly && _editor.InteractionTool != EditorTool.PointerPresentation && (_host.IsReceivingDrop || _host.IsEditing &&
         (_inlineText is not null || _canvasCalibration.IsActive || _editor.Tool == EditorTool.Canvas ||
          _unsafeHoverVisible || _eyedropper is not null || _editor.CapturePreview is not null || HasPresentationLayerGuides || CurrentBrushTip() is not null ||
          _editor.EffectPreviewPolygon is { Count: > 0 } || _editor.Marquee is not null ||
@@ -168,6 +172,8 @@ internal sealed partial class DesktopSession
         if (_editor.MarqueeScreenPolygon is { } marquee) Polygon(marquee);
         if (_editor.ShouldShowSelection(_host.InteractionModifiers) && _editor.SelectionScreenCorners is { } corners)
         {
+            foreach (var outline in _editor.LockedSelectionFrames()) Polygon(outline);
+            if (Active.IsReadOnly) return regions;
             Polygon(corners);
             foreach (var point in _editor.SelectionScreenEndpoints) Region(point, point);
             if (_editor.SelectionScreenArcHandle is { } arc) Region(arc, arc);
@@ -264,6 +270,13 @@ internal sealed partial class DesktopSession
         if (_editor.IsMovingCanvasSelection && frame?.Context.View != context.View) frame = null;
         _submittingCanvasContext = context;
         _submittingCanvasFrame = null;
+        if (_host.IsDisplayRevealPending && (frame is null || frame.Context != context || frame.ContentRevision != Active.PreviewRevision))
+        {
+            // A hidden HWND can still contain another view. Reveal only after this request's
+            // current content has been submitted to all outputs, including on retries.
+            request.Deferred = true; _submittingCanvasContext = null;
+            RequestCanvasPreview(false, null); return;
+        }
         // Finishing a text transaction can replace the document identity (Escape)
         // or end a screen draft. Keep the last displayed pixels for this exact
         // transition only, until the replacement scene is ready.
@@ -284,11 +297,15 @@ internal sealed partial class DesktopSession
         }
         _sceneExitPresentation = null;
         _submissionDirtyCount = _presentationDirty.Count;
+        _submittingControls = CanvasControlRegions();
         if (_presentationUncertain || _presentedCanvasContext != context) request.DirtyRegions = null;
         else if (request.DirtyRegions is { } dirty)
         {
             var pixels = _submittingCanvasFrame?.Pixels.DamageComparedTo(_presentedPixels) ?? [];
-            request.DirtyRegions = dirty.Concat(_presentationDirty).Concat(pixels).ToArray();
+            var regions = dirty.Concat(_presentationDirty).Concat(pixels);
+            if (!_presentedControls.SequenceEqual(_submittingControls))
+                regions = regions.Concat(_presentedControls).Concat(_submittingControls);
+            request.DirtyRegions = regions.ToArray();
         }
         _host.SetPresentationStamp(_submittingCanvasFrame?.Sequence ?? 0, _submittingCanvasFrame?.InputSequence ?? 0, ++_canvasControlsSequence);
     }
@@ -298,6 +315,7 @@ internal sealed partial class DesktopSession
         using var sceneRead = SceneGraph.BeginReadScope();
         var frame = _submittingCanvasFrame;
         var context = _submittingCanvasContext;
+        var controls = _submittingControls; _submittingControls = null;
         _submittingCanvasFrame = null; _submittingCanvasContext = null;
         try
         {
@@ -384,7 +402,13 @@ internal sealed partial class DesktopSession
             _presentationFailures = 0; _failedPresentationContext = null;
             if (!reuseFrame || _presentedPixels is null)
             { _presentedPixels?.Dispose(); _presentedPixels = frame?.Pixels.Retain(); }
-            _presentedCanvasContext = frame?.Context ?? context; _presentedControls = CanvasControlRegions();
+            _presentedCanvasContext = frame?.Context ?? context;
+            _presentedControls = controls ?? CanvasControlRegions();
+            if (!reuseFrame && controls is not null)
+            {
+                var next = CanvasControlRegions();
+                if (!controls.SequenceEqual(next)) QueueCanvasPresentation(controls.Concat(next));
+            }
             if (frame is { IsTransitionFallback: false } && !context.Hidden && context.ScreenDraftEpoch is null)
             {
                 _lastBaseFrame?.Dispose(); _lastBaseFrame = frame.Retain();

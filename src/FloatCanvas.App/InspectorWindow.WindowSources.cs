@@ -38,7 +38,9 @@ internal sealed partial class InspectorWindow
         var owner = getSession(); windowSourcesOwner = owner; windowSourcesDocument = owner.Document;
         windowSourcesContent = owner.ContentVersion; windowSourcesScope = owner.EditScopeVersion;
         windowSourcesSelection = owner.Selection.ToArray();
-        windowSources.Refresh(windowSourcesProvider?.Invoke(Array.AsReadOnly(windowSourcesSelection)) ?? new());
+        var targets = owner.PropertyTargetIds();
+        windowSources.IsEnabled = !owner.IsReadOnly && targets.Length > 0 && !owner.IsNodeLocked(targets[0]);
+        windowSources.Refresh(windowSourcesProvider?.Invoke(targets) ?? new());
     }
 
     private void InitializeWindowSourcesControls(StackPanel body)
@@ -50,7 +52,8 @@ internal sealed partial class InspectorWindow
             if (!ReferenceEquals(owner, windowSourcesOwner) || !ReferenceEquals(owner.Document, windowSourcesDocument) ||
                 owner.ContentVersion != windowSourcesContent || owner.EditScopeVersion != windowSourcesScope ||
                 !owner.Selection.SetEquals(windowSourcesSelection)) return;
-            var selected = Array.AsReadOnly(windowSourcesSelection.ToArray());
+            var selected = owner.PropertyTargetIds(editableOnly: true);
+            if (selected.Length == 0) return;
             if (action is WindowSourceAction.Pause or WindowSourceAction.Resume)
             { WindowSourcesPauseRequested?.Invoke(selected, action == WindowSourceAction.Pause); return; }
             if (!canMutate() || owner.IsTransactionActive) return;
