@@ -6,7 +6,7 @@ FloatCanvas ships unsigned Windows ZIP and EXE installer packages containing the
 
 ## 工程格式版本
 
-工程、预制体、自动恢复包共用 `SceneDocument.CurrentVersion`。只有为新发布版本定稿时才调整这个数。一次发布周期内的功能和提交共用当前格式号。兼容转换集中在读取入口，只为已发布格式维护迁移路径。0.4.1 对应工程格式 v20，0.4.2 对应 v21，0.4.3 对应 v22。
+工程、预制体、自动恢复包共用 `SceneDocument.CurrentVersion`。只有为新发布版本定稿时才调整这个数。一次发布周期内的功能和提交共用当前格式号。兼容转换集中在读取入口，只为已发布格式维护迁移路径。0.4.1 对应工程格式 v20，0.4.2 对应 v21，0.4.3 和 0.4.4 共用 v22。
 
 ## 更新日志写作 / Release-note style
 
@@ -71,16 +71,20 @@ SHA-256 detects corruption or a mismatch with release metadata. A ZIP and checks
 使用 PowerShell 7.2+，在装有项目要求的 .NET SDK、MSVC 和 Windows SDK 的 Windows 环境执行：
 
 ```powershell
+[xml]$project = Get-Content ./src/FloatCanvas.App/FloatCanvas.App.csproj -Raw
+$version = [string]$project.Project.PropertyGroup.Version
+$zip = "./dist/FloatCanvas-$version-win-x64.zip"
+$setup = "./dist/FloatCanvas-$version-win-x64-Setup.exe"
 ./scripts/Publish.ps1 -Configuration Release
-./scripts/Smoke-Package.ps1 -ZipPath ./dist/FloatCanvas-0.3.1-win-x64.zip -StaticOnly -RequireRelease
-./scripts/Publish-Installer.ps1 -ZipPath ./dist/FloatCanvas-0.3.1-win-x64.zip
+./scripts/Smoke-Package.ps1 -ZipPath $zip -StaticOnly -RequireRelease
+./scripts/Publish-Installer.ps1 -ZipPath $zip
 ./scripts/Test-InstallerRuntime.ps1
 ./scripts/Test-InstallerBootstrap.ps1
 ./scripts/Test-InstallerLifecycle.ps1
-Get-FileHash ./dist/FloatCanvas-0.3.1-win-x64.zip -Algorithm SHA256
-Get-Content ./dist/FloatCanvas-0.3.1-win-x64.zip.sha256
-Get-FileHash ./dist/FloatCanvas-0.3.1-win-x64-Setup.exe -Algorithm SHA256
-Get-Content ./dist/FloatCanvas-0.3.1-win-x64-Setup.exe.sha256
+Get-FileHash $zip -Algorithm SHA256
+Get-Content "$zip.sha256"
+Get-FileHash $setup -Algorithm SHA256
+Get-Content "$setup.sha256"
 ```
 
 将计算结果分别与各自 `.sha256` 中的 hash 比较，示例版本号应与本次构建一致。`-StaticOnly` 仅验证包内容，不启动应用；省略该参数可运行独立配置的启动 smoke。生成安装包不会安装或启动浮绘。

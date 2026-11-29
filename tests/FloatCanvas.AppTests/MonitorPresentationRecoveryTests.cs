@@ -47,18 +47,27 @@ internal static class MonitorPresentationRecoveryTests
         host.Draw += Observe;
         try
         {
-            typeof(OverlayHost).GetProperty(nameof(OverlayHost.IsVisible))!.SetValue(host, true);
+            host.SetVisible(true);
             editor.Session.Execute("monitor recovery fixture", doc => doc.Elements =
             [new CanvasElement { Kind = ElementKind.Rectangle, Width = 80, Height = 60,
                 Transform = Affine2D.Translation(primary.Bounds.Left + 10, primary.Bounds.Top + 10),
                 Style = new() { Fill = 0xFFFF0000, StrokeWidth = 0 } }]);
             Settle();
-            check("monitor recovery begins with visible canvas pixels and an unchanged foreground", Red(primary) && GetForegroundWindow() == foreground);
+            check("monitor recovery begins with visible canvas pixels and an unchanged foreground", Red(primary) &&
+                host.Diagnostics.Single().DisplayVisible && GetForegroundWindow() == foreground);
             string elementsBefore = JsonSerializer.Serialize(editor.Session.Document.Elements);
             int undoBefore = editor.Session.UndoCount;
 
             var previous = host.Diagnostics.Single().DisplayHandle;
-            host.SetMonitorScope(OverlayMonitorScope.AllScreens);
+            void DeferFirstFrame(OverlayFrameRequest request) => request.Deferred = true;
+            host.FrameRendering += DeferFirstFrame;
+            try
+            {
+                host.SetMonitorScope(OverlayMonitorScope.AllScreens);
+                check("the unchanged monitor keeps a visible display while its replacement frame is deferred",
+                    host.IsDisplayRevealPending && host.Diagnostics.First(pair => pair.Bounds == primary.Bounds).DisplayVisible);
+            }
+            finally { host.FrameRendering -= DeferFirstFrame; }
             Settle();
             check("scope expansion replaces HWNDs and preserves canvas content without another edit", host.Diagnostics.Count == 2 &&
                 host.Diagnostics[0].DisplayHandle != previous && host.IsVisible && Red(primary));

@@ -49,6 +49,10 @@ internal static class ToolStateStoreTests
         var legacy = new ToolStateStore(legacyPath);
         check("existing tool configurations without a preview preference open in Independent canvas", legacy.CanvasPreviewMode == GroupCanvasMode.Temporary &&
             legacy.Tools.ContainsKey(EditorTool.Freehand));
+        string unknownPath = Path.Combine(folder, "unknown-preview.json");
+        File.WriteAllText(unknownPath, Change(File.ReadAllText(path), n => n["CanvasPreviewMode"] = 99));
+        check("an unknown preview preference falls back to Independent canvas",
+            new ToolStateStore(unknownPath).CanvasPreviewMode == GroupCanvasMode.Temporary);
         check("tool state survives reconstruction with every tool parameter field", restored.Tools.Count == 5 && store.Tools.All(pair =>
             JsonSerializer.Serialize(pair.Value) == JsonSerializer.Serialize(restored.Tools[pair.Key])));
         check("tool state keeps canonical families with their legacy alias parameters", restored.Tools[EditorTool.Line].Tool == EditorTool.DoubleArrow &&

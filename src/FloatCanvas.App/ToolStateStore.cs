@@ -59,7 +59,7 @@ internal sealed class ToolStateStore
             compatibility.Capture(state,JsonOptions);
         }
         CanvasPresetSelection = state.CanvasPresetSelection;
-        CanvasPreviewMode = state.CanvasPreviewMode;
+        CanvasPreviewMode = Enum.IsDefined(state.CanvasPreviewMode) ? state.CanvasPreviewMode : GroupCanvasMode.Temporary;
         Tools = state.Tools; Buttons = state.Buttons; Selections = state.Selections;
         OfficialBaselines = state.OfficialBaselines; PreviewSources = state.PreviewSources;
         savedFingerprint = JsonSerializer.Serialize(state, JsonOptions);

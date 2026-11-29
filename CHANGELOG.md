@@ -5,6 +5,59 @@ Major user-facing changes, with explicit language and category markers. See the 
 
 ## [Unreleased]
 
+## [0.4.4] - 2026-11-30
+
+<!-- floatcanvas-notes:1 -->
+### 简体中文
+<!-- lang:zh-CN -->
+
+#### 新功能
+<!-- category:feature -->
+- **画布区域高清导出。** 从「浏览视图」截取当前视图或自选区域，按指定宽度保存或复制透明 PNG。选区可覆盖视图外的内容，也可用键盘调整。
+
+#### 改进
+<!-- category:improvement -->
+- **复杂画布更流畅。** 加快组合旋转预览、密集表情与纹理画布重绘、局部模糊更新和无损 PNG 编码。
+- **图层与印章管理。** 大型工程可直接在图层面板选择移动目标，减少打开等待。印章库刷新和搜索更快。额外工具条收起后，标题条最远可延伸到主工具条的右边缘。
+- **增强模式紧急释放输入。** 增强覆盖占用外部输入时，支持独立释放的系统可按 `Ctrl+Alt+Shift+F12` 在界面无响应时交还输入。
+
+#### 修复
+<!-- category:fix -->
+- **选框与变换。** 修复组合局部轴、旋转角度和立牌尺寸调整，统一隐藏或锁定图层的选框行为。
+- **画面与弹窗。** 修复部分操作中的预览闪帧和共享实例不透明度更新。图层右键菜单按实际内容定位，翻到点击点上方后仍贴住点击点。
+- **保存与配置。** 文件被占用时，保存会结束等待并提供另存选项。新版视图配置会保留，快捷键导出中断时可保留原备份。
+
+#### 兼容性
+<!-- category:compatibility -->
+- **继续使用工程格式 v22。** 0.4.3 的工程、预制体和恢复包可直接使用。
+
+<!-- /lang -->
+
+### English
+<!-- lang:en -->
+
+#### Features
+<!-- category:feature -->
+- **High-resolution canvas export.** Capture the current view or a chosen region from Navigate view and save or copy a transparent PNG at your chosen width. A region can include content outside the current view and can be adjusted with the keyboard.
+
+#### Improvements
+<!-- category:improvement -->
+- **Faster complex canvases.** Group-rotation previews, dense emoji and textured-canvas rendering, local blur updates and lossless PNG encoding are faster.
+- **Layers and stamps.** In large projects, choose a move destination inside the Layers panel for a faster opening. The stamp library refreshes and searches faster. The title strip can extend to the main toolbar's right edge when More tools are closed.
+- **Emergency input release in enhanced mode.** While the enhanced overlay owns external input, press `Ctrl+Alt+Shift+F12` to return input even when the UI thread is unresponsive on systems with independent release support.
+
+#### Fixes
+<!-- category:fix -->
+- **Selection and transforms.** Corrected local group axes, rotation angles and billboard sizing. Hidden and locked layers now use consistent selection frames.
+- **Preview and menus.** Fixed flashes during some preview transitions and stale opacity on shared instances. The layer context menu uses its final size so it stays next to the click when opening upward.
+- **Saving and settings.** Saving a busy file times out and offers Save As. Newer view settings are preserved, and an interrupted shortcut export preserves an existing backup.
+
+#### Compatibility
+<!-- category:compatibility -->
+- **Scene format stays at v22.** Projects, prefabs and recovery files from 0.4.3 continue to work.
+
+<!-- /lang -->
+
 ## [0.4.3] - 2026-11-28
 
 <!-- floatcanvas-notes:1 -->

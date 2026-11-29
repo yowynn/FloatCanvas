@@ -44,6 +44,7 @@ internal sealed class CanvasCaptureArtwork
         this.assets = assets;
         this.renderer = renderer;
         if (camera.PlaneOffset != default) renderer.NavigationSource = world;
+        else if (SceneRenderer.HasLiveEffects(world)) renderer.LiveEffectContext = world;
     }
 
     // Allow for raster, native intermediate surfaces, PNG buffers and the clipboard bitmap.

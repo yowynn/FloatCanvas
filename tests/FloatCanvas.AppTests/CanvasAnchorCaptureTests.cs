@@ -150,10 +150,10 @@ internal static class CanvasAnchorCaptureTests
         }
         System.Windows.Input.Keyboard.ClearFocus();
         Pump();
-        fixture.Invoke("OnKey", 0x08);
+        fixture.Invoke("OnCommandInput", new OverlayKeyEvent(0x08, OverlayModifiers.None, false));
         check("Backspace removes only the last reference line", Field<List<CanvasReferenceLine>>(fixture.Session, "_canvasReferenceLines").Count == 3 && session.UndoCount == undo);
         fixture.Pointer(OverlayPointerKind.Down, segments[3][0]); fixture.Pointer(OverlayPointerKind.Up, segments[3][1]);
-        fixture.Invoke("OnKey", 0x0D); Pump();
+        fixture.Invoke("OnCommandInput", new OverlayKeyEvent(0x0D, OverlayModifiers.None, false)); Pump();
         check("confirmed four-line frame creates one undo and restores previous panels", session.UndoCount == undo + 1 && fixture.Panel.IsVisible && fixture.Secondary.IsVisible && !fixture.Hidden.IsVisible);
         check("four-line result maps the requested frame corners", session.Document.Canvas.Projection.Quad[0].DistanceTo(new(200, 200)) < 1e-6 && session.Document.Canvas.Projection.Quad[2].DistanceTo(new(500, 500)) < 1e-6);
         session.Document.Canvas.Grid.Visible = false;
@@ -202,7 +202,7 @@ internal static class CanvasAnchorCaptureTests
             WaitForSafeCandidate(dialog);
             Descendants(dialog).OfType<System.Windows.Controls.Button>().Single(b => Equals(b.Content, L.Get("Canvas.ApplyPlane"))).RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
         }));
-        fixture.Invoke("OnKey", 0x1B); Pump();
+        fixture.Invoke("OnCommandInput", new OverlayKeyEvent(0x1B, OverlayModifiers.None, false)); Pump();
         check("sample application creates one undo while preserving hidden grid setting and restoring panels", session.UndoCount == undo + 2 && !session.Document.Canvas.Grid.Visible && fixture.Panel.IsVisible);
         check("sample application preserves authored red and reference opacity", session.Document.Canvas.Grid.Color == 0xFFFF0000 && Field<double>(fixture.Session,"_canvasGuideOpacity") == 0);
         check("calibration undo and redo remain single steps", session.Undo() && session.Redo());
@@ -249,7 +249,7 @@ internal static class CanvasAnchorCaptureTests
         check("known-cell calibration starts with the exact editor session and no document mutation", ReferenceEquals(Field<EditorSession>(fixture.Session, "_canvasGridCalibrationSession"), target) && target.UndoCount == undo);
         // This fixture sends plain Escape. Never borrow Alt/Ctrl state left by
         // an earlier HWND/input fixture; restore the exact thread state afterward.
-        using (new ThreadModifierScope(System.Windows.Input.ModifierKeys.None)) fixture.Invoke("OnKey", 0x1B);
+        fixture.Invoke("OnCommandInput", new OverlayKeyEvent(0x1B, OverlayModifiers.None, false));
         if (typeof(DesktopSession).GetField("_canvasGridCalibrationSession", Private)!.GetValue(fixture.Session) is not null)
             Console.WriteLine($"CALIBRATION_ESCAPE modal={SessionKeyboardRouter.IsModal} modifiers={OverlayHost.CurrentModifiers} focus={System.Windows.Input.Keyboard.FocusedElement} focusVisible={(System.Windows.Input.Keyboard.FocusedElement as UIElement)?.IsVisible}");
         check("Escape clears known-cell state without a history entry", typeof(DesktopSession).GetField("_canvasGridCalibrationSession", Private)!.GetValue(fixture.Session) is null && target.UndoCount == undo);
@@ -358,7 +358,7 @@ internal static class CanvasAnchorCaptureTests
             fixture.Panel.IsVisible && Wanted() && fixture.Pinned);
         fixture.Begin(); fixture.Invoke("ShowEditingWindows");
         fixture.Pointer(OverlayPointerKind.Down, points[0]); fixture.Pointer(OverlayPointerKind.Up, points[0]); Pump();
-        fixture.Invoke("OnKey", 0x1B); Pump();
+        fixture.Invoke("OnCommandInput", new OverlayKeyEvent(0x1B, OverlayModifiers.None, false)); Pump();
         check("Escape restores real wanted layers after a partial anchor capture", layers.IsVisible && fixture.Panel.IsVisible &&
             Wanted() && fixture.Pinned && !fixture.Calibration.IsPlacing);
         fixture.AssertNoDesktopInput(check);
@@ -371,13 +371,13 @@ internal static class CanvasAnchorCaptureTests
         int undo = fixture.Editor.Session.UndoCount;
         fixture.Begin();
         fixture.Pointer(OverlayPointerKind.Down, new(140, 90)); fixture.Pointer(OverlayPointerKind.Up, new(140, 90));
-        fixture.Invoke("OnKey", 0x1B);
+        fixture.Invoke("OnCommandInput", new OverlayKeyEvent(0x1B, OverlayModifiers.None, false));
         check("Escape cancels four-point capture and restores the panels in one command", !fixture.Calibration.IsPlacing &&
             fixture.Panel.IsVisible && fixture.Secondary.IsVisible && !fixture.Hidden.IsVisible && fixture.Editor.Tool == EditorTool.Canvas);
         check("cancelled anchor placement does not change projection or history", fixture.Editor.Session.UndoCount == undo &&
             fixture.Editor.Session.Document.Canvas.Projection.Quad.SequenceEqual(before.Quad));
         fixture.Begin(); fixture.Invoke("BeginCanvasFourPoints");
-        fixture.Invoke("OnKey", 0x1B);
+        fixture.Invoke("OnCommandInput", new OverlayKeyEvent(0x1B, OverlayModifiers.None, false));
         check("restarting an active capture does not lose its original window snapshot", fixture.Panel.IsVisible && fixture.Secondary.IsVisible && !fixture.Hidden.IsVisible);
         fixture.Begin();
         int previousToolPanelShows = 0;
@@ -395,7 +395,7 @@ internal static class CanvasAnchorCaptureTests
     private static void Lifetime(Application app, Action<string, bool> check)
     {
         using var fixture = new Fixture(app);
-        fixture.Begin(); fixture.Secondary.Close(); fixture.Invoke("OnKey", 0x1B);
+        fixture.Begin(); fixture.Secondary.Close(); fixture.Invoke("OnCommandInput", new OverlayKeyEvent(0x1B, OverlayModifiers.None, false));
         check("a panel closed during capture is not resurrected on cancellation", fixture.Panel.IsVisible && !fixture.App.Windows.Cast<Window>().Contains(fixture.Secondary));
         fixture.Begin(); fixture.Invoke("SetEditing", false, false); Pump();
         check("exiting editing abandons the snapshot without resurrecting its panels", !fixture.Host.IsEditing && !fixture.Panel.IsVisible &&

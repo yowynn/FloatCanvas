@@ -37,6 +37,8 @@ public:
         released=false; emergencyDown=false; armed=true;
         ReleaseSRWLockExclusive(&leaseLock);
     }
+    void BeginOwnerRelease() {ownerReleasing=true;}
+    void EndOwnerRelease() {ownerReleasing=false;}
     bool IndependentlyReleased() {
         AcquireSRWLockShared(&leaseLock);
         bool result=released;
@@ -66,7 +68,7 @@ private:
     ReleaseLease releaseLease{};
     bool released{};
     bool enabled{true};
-    std::atomic<bool> armed{},emergencyDown{};
+    std::atomic<bool> armed{},emergencyDown{},ownerReleasing{};
     static DWORD WINAPI Run(void* value) {
         auto& self=*static_cast<InputSafetyWatchdog*>(value);
         HRESULT initialized=RoInitialize(RO_INIT_MULTITHREADED);
@@ -81,7 +83,7 @@ private:
             if(chord&&!previous) {
                 AcquireSRWLockExclusive(&self.leaseLock);
                 if (self.armed.load()) {
-                    if (!self.released && self.releaseLease && self.delegation)
+                    if (!self.ownerReleasing.load() && !self.released && self.releaseLease && self.delegation)
                         self.released=SUCCEEDED(self.releaseLease(self.delegation,self.pid));
                     PostMessageW(self.window,EmergencyMessage,self.generation,0);
                 }

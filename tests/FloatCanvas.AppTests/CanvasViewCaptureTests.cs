@@ -16,6 +16,7 @@ internal static class CanvasViewCaptureTests
     internal static void Run(Action<string, bool> check, string output, bool desktop)
     {
         FineDetail(check);
+        LiveFilterCrop(check);
         check("large buffers rejected before native allocation", !CanvasCaptureArtwork.Fits(22000, 22000));
         string root = Path.Combine(Path.GetFullPath(output), Guid.NewGuid().ToString("N"));
         ApplicationPaths.Configure(["--profile", Path.Combine(root, "profile")]);
@@ -247,6 +248,30 @@ internal static class CanvasViewCaptureTests
                 throw new InvalidOperationException("Depth rendering lost fine detail at output pixel " + x);
         check("subpixel vector details outside the authored viewport render at target resolution in both depth modes",
             Enumerable.Range(0, flat.Width).Count(x => flat.GetPixel(x, 112).Alpha > 250) is >= 18 and <= 25);
+    }
+
+    private static void LiveFilterCrop(Action<string, bool> check)
+    {
+        var scene = new SceneDocument { Viewport = new(0, 0, 160, 96) };
+        scene.Canvas.Grid.Visible = false;
+        scene.Elements.Add(new() { Kind = ElementKind.Rectangle, Width = 22, Height = 96,
+            Transform = Affine2D.Translation(40, 0), Style = new() { Fill = 0xFFFF0000, StrokeWidth = 0 } });
+        scene.Elements.Add(new() { Kind = ElementKind.LiveBlur, Width = 96, Height = 72,
+            Transform = Affine2D.Translation(40, 8),
+            Effects = [new() { Kind = ImageEffectKind.Blur, Amount = 6 }] });
+        scene.Elements.Add(new() { Kind = ElementKind.Rectangle, IsBillboard = true, BillboardAnchor = new(120, 76),
+            Width = 4, Height = 6, Style = new() { Fill = 0xff0000ff, StrokeWidth = 0 } });
+        foreach (bool depth in new[] { false, true })
+        {
+            scene.Canvas.Projection.Enabled = scene.Canvas.DepthPriorityOcclusion = depth;
+            using var renderer = new SceneRenderer();
+            var artwork = new CanvasCaptureArtwork(scene, new(), CanvasViewTransform.Identity, renderer);
+            using var full = SKBitmap.Decode(artwork.Encode(scene.Viewport, 160, 96));
+            using var crop = SKBitmap.Decode(artwork.Encode(new(64, 0, 50, 96), 50, 96));
+            check($"cropping preserves live blur sampling beyond the region (depth={depth})",
+                full.GetPixel(64, 36).Red > full.GetPixel(90, 36).Red &&
+                Enumerable.Range(0, 50).All(x => crop.GetPixel(x, 36) == full.GetPixel(x + 64, 36)));
+        }
     }
 
     private static void PumpUntil(Func<bool> ready)

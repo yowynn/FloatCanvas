@@ -669,6 +669,22 @@ public sealed partial class OverlayHost : IDisposable
             }
             InputActivated?.Invoke();
             UpdateDisplayVisibility(IsVisible || IsPreviewVisible);
+            if (IsDisplayRevealPending)
+            {
+                // An async first frame can be deferred. Carry the already visible
+                // pixels forward only for an unchanged physical output.
+                foreach (var pair in _windows)
+                {
+                    var previous = previousWindows.FirstOrDefault(old => old.Monitor == pair.Monitor &&
+                        IsWindowVisible(old.Display.Handle));
+                    if (previous is null) continue;
+                    pair.Buffer.Surface.Canvas.Clear(SKColors.Transparent);
+                    pair.Buffer.Surface.Canvas.DrawSurface(previous.Buffer.Surface, 0, 0);
+                    pair.Buffer.Surface.Canvas.Flush();
+                    pair.Buffer.Present(pair.Display.Handle, pair.Monitor.Bounds);
+                    ShowWindowPreservingZOrder(pair.Display.Handle);
+                }
+            }
             foreach (var pair in _windows)
             {
                 if (IsEditing && _nativeDialogDepth==0) ShowWindowPreservingZOrder(pair.Input.Handle);
@@ -686,8 +702,8 @@ public sealed partial class OverlayHost : IDisposable
             IsDisplayRevealPending = previousReveal;
             throw;
         }
-        // Commit only after every candidate HWND, first render and first show succeeded.
-        // A failed attempt leaves the old visible/input windows and editing lease intact.
+        // Every candidate has been initialized. Unchanged outputs already have a visible
+        // frame while a deferred first render completes.
         _availableMonitors = available;
         foreach (var pair in previousWindows) DestroyMonitorPair(pair);
         TryBeginSystemScreenshot();

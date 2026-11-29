@@ -62,15 +62,19 @@
 
 显式截图冻结当前显示范围、最终查看映射和上下文；作品随查看变换，实际桌面像素保持屏幕位置，实时滤镜保留作品位置采样。插入使用捕获时的最终逆映射，避免重复缩放。异步期间视角、原点、来源或祖先上下文改变则拒绝迟到结果。透视扭正也取样查看后的四角，预览展开时组合查看矩阵，持久化的平面尺寸和校准排除临时视角。
 
+画布区域导出冻结作品和查看映射，按所选区域及输出分辨率重绘透明 PNG。选择范围可超出当前视口。实时滤镜保留创作坐标中的采样范围，最终合成裁到选区。桌面、画布底色及辅助网格不进入输出。
+
 ## English contract
 
-Scene format19 separates authored geometry and canvas headers, the root authoring reference, local editor navigation, and runtime desktop placement. Pixel units remain unchanged. DPI, viewing zoom and authored resolution must never be conflated.
+Starting with scene format v19, the model separates authored geometry and canvas headers, the root authoring reference, local editor navigation, and runtime desktop placement. Pixel units remain unchanged. DPI, viewing zoom and authored resolution must never be conflated.
 
 `CanvasMapping` owns the composed forward/inverse mapping. Perspective navigation translates along canvas-plane axes before projection, followed by positive output zoom/translation; the mapping is VHT. It excludes the OS desktop origin. Projection safety is evaluated before division. Preview redraws vectors/text at output resolution; picking, IME placement and calibration use the same mapping. Global pointer presentation remains in actual screen coordinates. Dynamic window bindings and desktop sampling remain authored while navigating.
 
 Local views store observation center, zoom and perspective plane offset under document/scope/source identities, with atomic persistence and 30-day/1000-item retention. Save As copies records without changing the original; history contexts retain their own observations. View-only operations never dirty content or enter formal exports.
 
 Explicit screenshots freeze the displayed scope and final viewing mapping. Artwork follows the view while desktop pixels stay in screen space; live filters retain authored sampling. Insertion uses the frozen inverse mapping, and stale view/origin/context results are rejected. Rectification samples the displayed quadrilateral without persisting the editor camera in the authored calibration.
+
+Canvas-region export freezes the artwork and viewing mapping and renders a transparent PNG at the requested size. The selection can extend beyond the viewport. Live filters keep their sampling area in authored coordinates. The final composite is clipped to the selection. The desktop, canvas fill and guides are omitted.
 
 Legacy files without persistent resource IDs use local path and canvas kind until an explicit save promotes the view to the persisted identity. Reading does not upgrade the source. Detaching a file forks its workspace view while retaining the original file's record.
 

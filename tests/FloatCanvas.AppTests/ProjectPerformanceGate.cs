@@ -127,7 +127,13 @@ internal sealed class ProjectPerformanceGate(string output)
         var artwork = new CanvasCaptureArtwork(filter.Document, filter.Assets, CanvasViewTransform.Identity, encoder);
         var pngTime = Measure(_ => GC.KeepAlive(artwork.Encode(filter.Document.Viewport,1280,720)), 7);
         using var decoded = SKBitmap.Decode(artwork.Encode(filter.Document.Viewport,1280,720));
-        using var original = SKImage.FromBitmap(decoded);
+        var unencoded = artwork.Preview(filter.Document.Viewport,1280,720);
+        using var raster = new SKBitmap(new SKImageInfo(1280,720,SKColorType.Bgra8888,SKAlphaType.Premul));
+        unencoded.CopyPixels(System.Windows.Int32Rect.Empty, raster.GetPixels(), raster.ByteCount, raster.RowBytes);
+        using var original = SKImage.FromBitmap(raster);
+        using var referenceData = original.Encode(SKEncodedImageFormat.Png, 100);
+        using var referencePixels = SKBitmap.Decode(referenceData);
+        Require(decoded.GetPixelSpan().SequenceEqual(referencePixels.GetPixelSpan()), "PNG differs from the reference lossless encoding");
         var reference = Measure(_ => { using var result = original.Encode(SKEncodedImageFormat.Png, 100); }, 7);
         metrics.Add(new { Case = "png", pngTime, reference });
         Require(pngTime.P50 < reference.P50 * .85, "PERF-003 PNG render plus encode exceeds the reference compression budget");
@@ -205,18 +211,59 @@ internal sealed class ProjectPerformanceGate(string output)
         var context = new CanvasPreviewContext(doc,outputs,default,false,false,false);
         var freezer = new CanvasPreviewScene(); using var worker = new CanvasPreviewRenderer();
         var resources = p.Assets.Resources.ToArray(); HashSet<Guid> empty = [], changed = [group.Id]; int revision = 0;
-        var samples = Measure(_ =>
+        CanvasPreviewSnapshot NextRotation()
         {
             int frame = revision++;
             group.Transform = original.Compose(Affine2D.Rotation(frame * .25));
             var frozen = freezer.Capture(doc,frame,frame,1,-1,-1,false,frame == 0 ? null : empty, definitionsRevision:0, changedContainers: frame == 0 ? null : changed);
-            using var snapshot = new CanvasPreviewSnapshot { Context = context, SceneIdentity = doc, Document = frozen, FrozenEvaluation = freezer.EvaluationFor(frozen),
+            return new CanvasPreviewSnapshot { Context = context, SceneIdentity = doc, Document = frozen, FrozenEvaluation = freezer.EvaluationFor(frozen),
                 Outputs = outputs, Resources = resources, ContentRevision = frame, Revision = 1, Transaction = 1, RotatingGroup = frame > 0, GraphChanged = true };
+        }
+        var samples = Measure(_ =>
+        {
+            using var snapshot = NextRotation();
             using var pixels = worker.Render(snapshot);
         });
+        using var comparison = NextRotation();
+        using var current = worker.Render(comparison);
+        using var freshWorker = new CanvasPreviewRenderer();
+        using var fresh = freshWorker.Render(comparison);
+        using var actual = PreviewTestPixels.Read(current.Pixels);
+        using var expected = PreviewTestPixels.Read(fresh.Pixels);
+        var (differentPixels, maxChannelDelta) = PixelDifference(actual, expected);
+        // The textured partial repaint and a fresh full composite use different
+        // clip/blend paths at antialiased edges. Allow only sparse channel rounding.
+        bool textured = doc.Canvas.Texture is { Enabled: true, Opacity: > 0 };
+        Require(differentPixels == 0 || textured && differentPixels <= (long)actual.Width * actual.Height / 2000 && maxChannelDelta <= 32,
+            $"{name} rotation differs from the fresh frame ({differentPixels} pixels, max channel delta {maxChannelDelta})");
         group.Transform = original;
-        metrics.Add(new { Case = "rotation", name, samples, Nodes = doc.Elements.Count + doc.Groups.Count });
+        metrics.Add(new { Case = "rotation", name, samples, Nodes = doc.Elements.Count + doc.Groups.Count, differentPixels, maxChannelDelta });
         Require(samples.MedianBytes < byteLimit && samples.P95 < limit, name + " rotation allocation or latency budget");
+    }
+
+    private static (long DifferentPixels, int MaxChannelDelta) PixelDifference(SKBitmap actual, SKBitmap expected)
+    {
+        if (actual.Width != expected.Width || actual.Height != expected.Height)
+            return (long.MaxValue, int.MaxValue);
+        long different = 0;
+        int maximum = 0;
+        var a = actual.GetPixelSpan();
+        var b = expected.GetPixelSpan();
+        for (int y = 0; y < actual.Height; y++)
+        {
+            var rowA = a.Slice(y * actual.RowBytes, actual.Width * 4);
+            var rowB = b.Slice(y * expected.RowBytes, expected.Width * 4);
+            if (rowA.SequenceEqual(rowB)) continue;
+            for (int x = 0; x < rowA.Length; x += 4)
+            {
+                int delta = 0;
+                for (int c = 0; c < 4; c++)
+                    delta = Math.Max(delta, Math.Abs(rowA[x+c] - rowB[x+c]));
+                if (delta != 0) different++;
+                maximum = Math.Max(maximum, delta);
+            }
+        }
+        return (different, maximum);
     }
 
     private void CheckFilter(LoadedProject project, bool preferGpu)

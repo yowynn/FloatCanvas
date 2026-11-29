@@ -18,8 +18,10 @@ static constexpr UINT BusyMessage=WM_APP+0x600;
 static unsigned long long busyMessages{},emergencyRequests{};
 static std::atomic<unsigned> independentReleases{};
 static std::atomic<DWORD> releaseThread{};
+static std::atomic<DWORD> raceOwner{};
 static HRESULT STDMETHODCALLTYPE RecordRelease(void*,UINT32 pid,UINT32 mode) {
     if(pid!=42||mode!=ReleaseMode)return E_INVALIDARG;
+    if(raceOwner==GetCurrentThreadId()) {emergencyChord=true;Sleep(150);}
     ++independentReleases;releaseThread=GetCurrentThreadId();return S_OK;
 }
 static HRESULT STDMETHODCALLTYPE FailRelease(void*,UINT32,UINT32) {return E_FAIL;}
@@ -76,6 +78,12 @@ int wmain(int argc,wchar_t** argv) {
             SendMessageW(owner.window,InputSafetyWatchdog::EmergencyMessage,7,0);
             if(!owner.requested||independentReleases!=1)return 14;
             owner.requested=false;
+
+            emergencyChord=false;
+            owner.pid=42;owner.requested=true;
+            raceOwner=GetCurrentThreadId();
+            guard.Arm(owner.generation,owner.delegation,owner.pid,ReleaseExternal);
+            if(FAILED(Release(owner))||owner.requested||independentReleases!=2||releaseThread!=raceOwner)return 15;
         }
         guard.Disarm();guard.Stop();
         if(owner.window)DestroyWindow(owner.window);

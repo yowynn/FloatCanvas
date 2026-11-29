@@ -70,7 +70,7 @@ struct Host {
     INT64 token{};
     unsigned generation{};
     HRESULT last{S_OK};
-    bool initialized{},subscribed{},requested{},acknowledged{},local{},waiting{},focusSaved{};
+    bool initialized{},subscribed{},requested{},acknowledged{},local{},waiting{},focusSaved{},independentRelease{},releasing{};
     bool enabling{},cancelBegin{},destroyPending{};
     Ack* deferredAck{};
     HMODULE textServices{};
@@ -117,9 +117,9 @@ HRESULT Initialize(Host& host) {
     if (FAILED(hr) || !host.delegation) return FAILED(hr)?hr:E_UNEXPECTED;
     // Only an agile delegation object may be used by the independent release monitor.
     IAgileObject* agile{};
-    hr=host.delegation->QueryInterface(IID_PPV_ARGS(&agile));
+    host.independentRelease=SUCCEEDED(host.delegation->QueryInterface(IID_PPV_ARGS(&agile))) && agile!=nullptr;
     if (agile) agile->Release();
-    return hr;
+    return S_OK;
 }
 void Unsubscribe(Host& host) {
     if(host.handler) host.handler->window=nullptr;
@@ -138,11 +138,18 @@ HRESULT Release(Host& host) {
     if(GetCurrentThreadId()!=host.thread) return RPC_E_WRONG_THREAD;
     if(host.enabling) {host.cancelBegin=true;return S_OK;}
     if(!host.requested&&!host.subscribed&&!host.waiting) {host.safety.Disarm();return S_OK;}
-    if(host.requested&&!host.local&&!host.safety.IndependentlyReleased()) {
-        HRESULT hr=ReleaseExternal(host.delegation,host.pid);
-        if(FAILED(hr)&&!host.safety.IndependentlyReleased()) return host.last=hr;
+    if(host.releasing) return S_OK;
+    if(host.requested&&!host.local) {
+        // Claim the release before reading the worker result. A running worker
+        // finishes first, and a later worker only posts the owner notification.
+        host.releasing=true;
+        host.safety.BeginOwnerRelease();
+        HRESULT hr=host.safety.IndependentlyReleased()?S_OK:ReleaseExternal(host.delegation,host.pid);
+        host.releasing=false;
+        if(FAILED(hr)) {host.safety.EndOwnerRelease();return host.last=hr;}
     }
     host.safety.Disarm();
+    host.safety.EndOwnerRelease();
     KillTimer(host.window,EntryKeysTimer);host.waiting=false;host.entryDeadline=0;
     host.requested=false; host.acknowledged=false; host.local=false;
     Unsubscribe(host); ++host.generation;
@@ -164,7 +171,7 @@ HRESULT Request(Host& host) {
     HRESULT hr=host.cancelBegin?HRESULT_FROM_WIN32(ERROR_CANCELLED):
         reinterpret_cast<Set>(table[6])(host.delegation,host.pid,AcquireMode);
     host.requested=SUCCEEDED(hr);
-    if(host.requested) host.safety.Arm(host.generation,host.delegation,host.pid,ReleaseExternal);
+    if(host.requested) host.safety.Arm(host.generation,host.delegation,host.pid,host.independentRelease?ReleaseExternal:nullptr);
     host.enabling=false;
     auto deferred=host.deferredAck;host.deferredAck=nullptr;
     if(FAILED(hr)||host.cancelBegin) {

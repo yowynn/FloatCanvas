@@ -53,9 +53,14 @@ public sealed partial class SceneRenderer
         // sample the original colored canvas, just as they sample an omitted desktop background.
         bool separateSampling = !ReferenceEquals(source, document) || !includeCanvasBackground &&
                 source.Canvas.HasBackgroundPaint && HasLiveEffects(source);
-        using var selectedBuffer = !separateSampling ? null : RentDepthSurface(canvas, info, "Cannot allocate the selected depth composition surface.");
+        // Regional export may need the full authored prefix for a live filter while
+        // drawing the selected artwork at a different, higher output density.
+        var selectedBounds = separateSampling && _regionOutputSize.HasValue ? document.Viewport : imageBounds;
+        var selectedInfo = separateSampling && _regionOutputSize is { } size
+            ? new SKImageInfo(size.Width, size.Height, SKColorType.Bgra8888, SKAlphaType.Premul) : info;
+        using var selectedBuffer = !separateSampling ? null : RentDepthSurface(canvas, selectedInfo, "Cannot allocate the selected depth composition surface.");
         var selected = selectedBuffer?.Surface;
-        if (selected is not null) PrepareDepthSurface(selected, imageBounds, info);
+        if (selected is not null) PrepareDepthSurface(selected, selectedBounds, selectedInfo);
         var chosen = selected is null ? null : document.Elements.Select(e => e.Id).ToHashSet();
         bool sourceColor = (selected is not null || includeCanvasBackground) &&
             !(includeBackground && source.Background is { Visible: true });
@@ -115,11 +120,12 @@ public sealed partial class SceneRenderer
                 }
             }
             using var image = (selected ?? working).Snapshot();
-            if (opacity >= 1) canvas.DrawImage(image, ToRect(imageBounds), Nearest);
+            var finalBounds = ToRect(selected is null ? imageBounds : selectedBounds);
+            if (opacity >= 1) canvas.DrawImage(image, finalBounds, Nearest);
             else
             {
                 using var alpha = new SKPaint { Color = SKColors.White.WithAlpha(Alpha(opacity)) };
-                canvas.DrawImage(image, ToRect(imageBounds), Nearest, alpha);
+                canvas.DrawImage(image, finalBounds, Nearest, alpha);
             }
         }
         finally { _depthSamplePainter = previousSamplePainter; ClearLiveEffectImages(); }

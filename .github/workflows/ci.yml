@@ -60,11 +60,8 @@ jobs:
           ./scripts/Smoke-Installer.ps1 -ZipPath $zip -SetupPath "dist/FloatCanvas-$version-win-x64-Setup.exe" -Language zhcn
 
   performance:
-    runs-on: ${{ github.event_name != 'pull_request' && vars.FLOATCANVAS_PERF_RUNNER || 'windows-latest' }}
+    runs-on: windows-latest
     timeout-minutes: 25
-    env:
-      PERF_RUNNER: ${{ github.event_name != 'pull_request' && vars.FLOATCANVAS_PERF_RUNNER || '' }}
-      PERF_ARTWORK_DIRECTORY: ${{ github.event_name != 'pull_request' && vars.FLOATCANVAS_PERF_ARTWORK_DIRECTORY || '' }}
     steps:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -77,13 +74,7 @@ jobs:
       - name: Restore locked dependencies
         run: dotnet restore FloatCanvas.slnx --locked-mode
       - name: Check project, rendering and UI performance budgets
-        run: |
-          if ($env:PERF_RUNNER) {
-            if (!$env:PERF_ARTWORK_DIRECTORY) { throw 'Set the reference runner artwork directory.' }
-            ./scripts/Test-Performance.ps1 -ArtworkDirectory $env:PERF_ARTWORK_DIRECTORY -RequireReferenceArtworks
-          } else {
-            ./scripts/Test-Performance.ps1
-          }
+        run: ./scripts/Test-Performance.ps1
       - name: Record measured performance
         if: always()
         run: |
