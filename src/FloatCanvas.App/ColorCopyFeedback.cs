@@ -1,6 +1,5 @@
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Controls.Primitives;
 using System.Windows.Interop;
 using System.Windows.Threading;
 using L = FloatCanvas.Localization.AppText;
@@ -36,8 +35,7 @@ internal sealed class ColorCopyFeedback
         var bubble = new RoundedSurfaceBorder { Child = message, CornerRadius = new(6), Padding = new(9, 5, 9, 5), BorderThickness = new(1) };
         bubble.SetResourceReference(Border.BackgroundProperty, "CanvasInput");
         bubble.SetResourceReference(Border.BorderBrushProperty, "CanvasBorder");
-        window = new OverlayPopupWindow(bubble, target, PlacementMode.Bottom, 0, 4, Close,
-            hitTestVisible: false, ownerScope: ownerScope, returnFocus: false);
+        window = OverlayPopupWindow.ForHint(bubble, target, Close, ownerScope);
         window.Show(); timer.Start();
     }
 

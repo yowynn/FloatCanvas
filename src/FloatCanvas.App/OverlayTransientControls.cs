@@ -64,7 +64,7 @@ internal static class OverlayTransientControls
         void Leave(object sender,MouseEventArgs args)=>Close();
         void Unload(object sender,RoutedEventArgs args)=>Close();
         void VisibleChanged(object sender,DependencyPropertyChangedEventArgs args){if(!element.IsVisible)Close();}
-        owned=new OverlayPopupWindow(toolTip,element,System.Windows.Controls.Primitives.PlacementMode.Bottom,0,4,Close,hitTestVisible:false,ownerScope:scope,returnFocus:false,measuredSize:toolTip.DesiredSize);
+        owned=OverlayPopupWindow.ForHint(toolTip,element,Close,scope,toolTip.DesiredSize);
         if(!IsAnchored()){owned.Dispose();return;}
         toolTip.PlacementTarget=element;
         toolTip.SetValue(HostedCloseProperty,(Action)Close);

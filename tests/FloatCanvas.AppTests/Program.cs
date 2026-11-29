@@ -76,6 +76,7 @@ internal static class Program
             FloatCanvas.Localization.AppText.Initialize("zh-CN");
             if (args.Contains("--grid-count-picker-only")) { GridCountPickerTests.Run(Assert, args.SkipWhile(a => a != "--grid-count-picker-only").Skip(1).FirstOrDefault()); return 0; }
             if (args.Contains("--tooltip-lifecycle-only")) { TooltipLifecycleTests.Run(Assert); return 0; }
+            if (args is ["--hint-placement-only", var hintBackend]) { HintPlacementTests.Run(Assert, hintBackend); return 0; }
             if (args.Contains("--canvas-ui-ux-only")) { CanvasUiUxTests.Run(Assert); return 0; }
             if (args.Contains("--canvas-systems-fixes-only")) { CanvasSystemsFixTests.Run(Assert); return 0; }
             if (args is ["--canvas-systems-perf", var moveProject, var moveOutput]) { CanvasSystemsFixTests.Performance(moveProject, moveOutput); return 0; }

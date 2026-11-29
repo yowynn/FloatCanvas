@@ -231,6 +231,27 @@ internal sealed class OverlayPopupWindow : IDisposable
     private readonly Point openingPoint;
     private readonly Rect openingAnchor=Rect.Empty;
     private readonly Size dragThreshold;
+    internal static OverlayPopupWindow ForHint(FrameworkElement hint, FrameworkElement target, Action close, OverlayWindowScope scope, Size? measuredSize = null)
+    {
+        var window = new OverlayPopupWindow(hint, target, PlacementMode.Custom, 0, 0, close, (size, _, _) =>
+        {
+            var dpi = VisualTreeHelper.GetDpi(target);
+            var pixels = new Size(Math.Ceiling(size.Width * dpi.DpiScaleX), Math.Ceiling(size.Height * dpi.DpiScaleY));
+            return [new CustomPopupPlacement(target.PointFromScreen(HintPlacement.OnScreen(target, pixels)), PopupPrimaryAxis.None)];
+        }, hitTestVisible: false, ownerScope: scope, returnFocus: false, measuredSize: measuredSize);
+        // Rich previews can grow after their thumbnail or scale label arrives.
+        void Reposition()
+        {
+            if (window.disposed || PresentationSource.FromVisual(target) is null || window.ScreenBounds is not { IsEmpty: false } bounds) return;
+            var point = HintPlacement.OnScreen(target, bounds.Size);
+            int x = (int)Math.Round(point.X), y = (int)Math.Round(point.Y);
+            if (x != bounds.X || y != bounds.Y)
+                OverlayCoordinates.PositionToolWindow(window.source.Handle, new OverlayPoint(x, y));
+        }
+        window.source.AutoResized += (_, _) => Reposition();
+        Reposition();
+        return window;
+    }
     internal OverlayPopupWindow(UIElement child,UIElement? target,PlacementMode placement,double offsetX,double offsetY,Action close,CustomPopupPlacementCallback? custom=null,Func<bool>? closeOnOutside=null,bool hitTestVisible=true,bool targetPressToggles=false,OverlayWindowScope? ownerScope=null,bool returnFocus=true,Size? measuredSize=null)
     {
         scope=ownerScope??OverlayWindowScope.Current??throw new InvalidOperationException("No active system overlay window owner.");

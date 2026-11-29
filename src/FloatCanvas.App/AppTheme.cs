@@ -778,7 +778,10 @@ internal static class AppTheme
               </ControlTemplate>
             </Setter.Value></Setter>
           </Style>
+          <ui:HintPlacement x:Key="CanvasHintPlacement"/>
           <Style TargetType="ToolTip" BasedOn="{StaticResource CanvasControlBase}">
+            <Setter Property="Placement" Value="Custom"/>
+            <Setter Property="CustomPopupPlacementCallback" Value="{Binding PlacementTarget, RelativeSource={RelativeSource Self}, Converter={StaticResource CanvasHintPlacement}, Mode=OneWay}"/>
             <Setter Property="Background" Value="{DynamicResource CanvasInput}"/>
             <Setter Property="BorderBrush" Value="{DynamicResource CanvasBorder}"/>
             <Setter Property="BorderThickness" Value="1"/>
