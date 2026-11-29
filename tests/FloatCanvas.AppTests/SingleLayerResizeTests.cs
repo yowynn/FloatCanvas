@@ -99,6 +99,8 @@ internal static class SingleLayerResizeTests
         var world = session.SelectedWorldElements().Single();
         var mapping = editor.CurrentCanvasMapping;
         var frameToScreen = capture ? mapping.PlaneToScreen.Compose(Projective2D.FromAffine(world.Transform)) : mapping.ElementToScreen(world);
+        if (selectGroup)
+            frameToScreen = mapping.PlaneToScreen.Compose(Projective2D.FromAffine(document.Groups.Single().Transform));
         if (capture)
         {
             var unplaced = world.Clone(); unplaced.Transform = Affine2D.Identity;
@@ -125,6 +127,10 @@ internal static class SingleLayerResizeTests
         Send(OverlayPointerKind.Down, begin);
         Send(OverlayPointerKind.Move, begin + (end - begin) * .4);
         Send(OverlayPointerKind.Move, end);
+        if (selectGroup && !centered && !(locked ^ shift))
+            check(name + " follows pointer and anchors opposite corner",
+                editor.SelectionScreenCorners[handle].DistanceTo(end) < 1e-5 &&
+                editor.SelectionScreenCorners[opposite].DistanceTo(initial[opposite]) < 1e-5);
         check(name + " previews both dimensions on the displayed frame axes", Matches(editor.SelectionScreenCorners));
         Send(OverlayPointerKind.Up, end);
         check(name + " commits the preview once and retains the lock preference", Matches(editor.SelectionScreenCorners) &&

@@ -84,11 +84,13 @@ internal static class CanvasPreviewDamage
                 if (oldLeaves is not null && newLeaves is not null && oldLeaves.TryGetValue(item.Id, out var oldOccurrence) &&
                     newLeaves.TryGetValue(item.Id, out var newOccurrence) && oldOccurrence.leaf.Source.DefinitionId is not null &&
                     oldOccurrence.leaf.Source == newOccurrence.leaf.Source && oldOccurrence.index == newOccurrence.index &&
-                    oldOccurrence.leaf.ParentWorld == newOccurrence.leaf.ParentWorld && prior.Visible == item.Visible && prior.Locked == item.Locked) continue;
+                    oldOccurrence.leaf.ParentWorld == newOccurrence.leaf.ParentWorld && prior.Visible == item.Visible && prior.Locked == item.Locked &&
+                    prior.Style.Opacity == item.Style.Opacity && Equals(prior.BillboardSurface, item.BillboardSurface)) continue;
                 if (oldSources is not null && newSources is not null && oldLeaves is not null && newLeaves is not null &&
                     oldSources.TryGetValue(item.Id, out var oldSource) && newSources.TryGetValue(item.Id, out var newSource) && ReferenceEquals(oldSource, newSource) &&
                     oldLeaves.TryGetValue(item.Id, out var oldLeaf) && newLeaves.TryGetValue(item.Id, out var newLeaf) &&
-                    oldLeaf.index == newLeaf.index && oldLeaf.leaf.ParentWorld == newLeaf.leaf.ParentWorld && prior.Visible == item.Visible && prior.Locked == item.Locked) continue;
+                    oldLeaf.index == newLeaf.index && oldLeaf.leaf.ParentWorld == newLeaf.leaf.ParentWorld && prior.Visible == item.Visible && prior.Locked == item.Locked &&
+                    prior.Style.Opacity == item.Style.Opacity && Equals(prior.BillboardSurface, item.BillboardSurface)) continue;
                 // A commit can publish fresh DTOs even when the last interactive frame
                 // already contains the complete stroke. Check content and paint order before reuse.
                 if (before.LocalEraserActive && !after.LocalEraserActive && before.Transaction == after.Transaction &&

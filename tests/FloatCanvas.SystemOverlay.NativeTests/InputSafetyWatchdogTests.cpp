@@ -16,6 +16,12 @@ static SHORT WINAPI ReplayAsync(int key) {
 
 static constexpr UINT BusyMessage=WM_APP+0x600;
 static unsigned long long busyMessages{},emergencyRequests{};
+static std::atomic<unsigned> independentReleases{};
+static std::atomic<DWORD> releaseThread{};
+static HRESULT STDMETHODCALLTYPE RecordRelease(void*,UINT32 pid,UINT32 mode) {
+    if(pid!=42||mode!=ReleaseMode)return E_INVALIDARG;
+    ++independentReleases;releaseThread=GetCurrentThreadId();return S_OK;
+}
 static HRESULT STDMETHODCALLTYPE FailRelease(void*,UINT32,UINT32) {return E_FAIL;}
 static LRESULT CALLBACK TestProcedure(HWND window,UINT message,WPARAM wparam,LPARAM lparam) {
     if(message==BusyMessage) {++busyMessages;PostMessageW(window,BusyMessage,0,0);return 0;}
@@ -40,7 +46,14 @@ int wmain(int argc,wchar_t** argv) {
         }
         if(!guard.Start(owner.window))return 2;
         if(argc>2&&FAILED(FcSystemSafetyJournal(&owner,argv[2])))return 5;
-        guard.Arm();
+        void* emergencyMethods[12]{};
+        auto emergencyTable=emergencyMethods;
+        if(emergency) {
+            emergencyMethods[6]=reinterpret_cast<void*>(RecordRelease);
+            owner.delegation=reinterpret_cast<IUnknown*>(&emergencyTable);
+            owner.pid=42;owner.generation=7;owner.requested=true;
+            guard.Arm(owner.generation,owner.delegation,owner.pid,ReleaseExternal);
+        } else guard.Arm();
         if(wcscmp(argv[1],L"--indefinitely-stalled")==0){Sleep(INFINITE);return 12;}
         if(busy)PostMessageW(owner.window,BusyMessage,0,0);
         void* releaseMethods[12]{};releaseMethods[6]=reinterpret_cast<void*>(FailRelease);
@@ -56,8 +69,13 @@ int wmain(int argc,wchar_t** argv) {
             Sleep(10); // A blocked owner must remain alive past the former five-second deadline.
         }
         if(emergency) {
+            if(independentReleases!=1||releaseThread==GetCurrentThreadId()||emergencyRequests!=0)return 13;
             MSG message{};while(PeekMessageW(&message,nullptr,0,0,PM_REMOVE))DispatchMessageW(&message);
-            if(emergencyRequests!=1)return 10;
+            if(emergencyRequests!=1||owner.requested||independentReleases!=1)return 10;
+            owner.requested=true;
+            SendMessageW(owner.window,InputSafetyWatchdog::EmergencyMessage,7,0);
+            if(!owner.requested||independentReleases!=1)return 14;
+            owner.requested=false;
         }
         guard.Disarm();guard.Stop();
         if(owner.window)DestroyWindow(owner.window);

@@ -1,5 +1,8 @@
 using System.Windows;
 using System.Windows.Input;
+using System.Windows.Automation;
+using System.Windows.Automation.Peers;
+using L = FloatCanvas.Localization.AppText;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using FloatCanvas.Core;
@@ -33,6 +36,9 @@ internal sealed class CanvasCaptureSurface : FrameworkElement
     {
         this.screen = screen; Camera = camera; this.editable = editable; this.artwork = artwork;
         if (!editable) Selection = VisibleArea;
+        AutomationProperties.SetName(this, L.Get("ViewCapture.Selection"));
+        AutomationProperties.SetHelpText(this, L.Get("ViewCapture.Keys"));
+        KeyboardNavigation.SetIsTabStop(this, true);
         Focusable = true; ClipToBounds = true;
         Cursor = editable ? Cursors.Cross : Cursors.Arrow;
         Loaded += (_, _) => RefreshPreview();
@@ -84,6 +90,36 @@ internal sealed class CanvasCaptureSurface : FrameworkElement
         foreach (var h in Handles(bounds).OrderBy(h => (p - h.Point).LengthSquared))
             if ((p - h.Point).LengthSquared <= 64) return (h.X, h.Y);
         return bounds.Contains(p) ? (0, 0) : null;
+    }
+
+    protected override AutomationPeer OnCreateAutomationPeer() => new FrameworkElementAutomationPeer(this);
+
+    protected override void OnKeyDown(KeyEventArgs e)
+    {
+        base.OnKeyDown(e);
+        if (EditSelection(e.Key, Keyboard.Modifiers)) e.Handled = true;
+    }
+
+    internal bool EditSelection(Key key, ModifierKeys modifiers)
+    {
+        if (!editable || !IsEnabled || drag.HasValue || (modifiers & ~(ModifierKeys.Control | ModifierKeys.Shift)) != 0) return false;
+        if (key == Key.Home || (Selection.IsEmpty && key == Key.Enter))
+        {
+            var visible = VisibleArea;
+            Selection = key == Key.Home ? visible :
+                new(visible.X + visible.Width / 4, visible.Y + visible.Height / 4, visible.Width / 2, visible.Height / 2);
+        }
+        else
+        {
+            if (Selection.IsEmpty || key is not (Key.Left or Key.Right or Key.Up or Key.Down)) return false;
+            double step = ((modifiers & ModifierKeys.Control) != 0 ? 10 : 1) / Camera.Zoom;
+            double dx = key == Key.Left ? -step : key == Key.Right ? step : 0;
+            double dy = key == Key.Up ? -step : key == Key.Down ? step : 0;
+            Selection = (modifiers & ModifierKeys.Shift) != 0
+                ? Selection with { Width = Math.Max(1 / Camera.Zoom, Selection.Width + dx), Height = Math.Max(1 / Camera.Zoom, Selection.Height + dy) }
+                : Selection with { X = Selection.X + dx, Y = Selection.Y + dy };
+        }
+        Changed?.Invoke(); InvalidateVisual(); return true;
     }
 
     protected override void OnMouseDown(MouseButtonEventArgs e)

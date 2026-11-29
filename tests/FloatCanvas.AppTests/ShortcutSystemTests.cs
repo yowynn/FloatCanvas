@@ -123,10 +123,14 @@ internal static class ShortcutSystemTests
     private static void NumericKeys(Action<string,bool> check)
     {
         var field=new NumericValueField(0,100) {Value=20};int commits=0;
-        using var modifiers = new ThreadModifierScope(ModifierKeys.None);
         field.SliderValueCommitted+=()=>commits++;
-        void Key(Key key,bool down=true)=>field.Slider.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice,new DetachedSource(),Environment.TickCount,key)
-            {RoutedEvent=down?Keyboard.PreviewKeyDownEvent:Keyboard.PreviewKeyUpEvent});
+        void Key(Key key, bool down = true)
+        {
+            var args = new KeyEventArgs(Keyboard.PrimaryDevice, new DetachedSource(), Environment.TickCount, key)
+                { RoutedEvent = down ? Keyboard.PreviewKeyDownEvent : Keyboard.PreviewKeyUpEvent };
+            using var modifiers = new ThreadModifierScope(ModifierKeys.None);
+            field.Slider.RaiseEvent(args);
+        }
         for(int i=0;i<5;i++) Key(System.Windows.Input.Key.Right);
         check($"held numeric arrows share one pending gesture (value={field.Value}, interacting={field.IsInteracting}, commits={commits})",
             field.Value==25 && field.IsInteracting && commits==0);

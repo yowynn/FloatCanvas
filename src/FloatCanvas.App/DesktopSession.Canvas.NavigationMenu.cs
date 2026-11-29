@@ -42,10 +42,14 @@ internal sealed partial class DesktopSession
         menu.Opened+=(_,_)=>{fitSelection.InputGestureText=EditorCommandCatalog.Hint("View.Selection");fitSelection.IsEnabled=Active.Selection.Count>0;};
         menu.Items.Add(fitSelection);
         menu.Items.Add(new Separator());
+        var currentRootOnly = new MenuItem { Header = L.Get("ViewCapture.CurrentRootOnly"), IsCheckable = true };
+        menu.Opened += (_, _) => currentRootOnly.Visibility = Active.EditScopeId is null && _prefabEditContext is null
+            ? Visibility.Visible : Visibility.Collapsed;
+        menu.Items.Add(currentRootOnly);
         foreach (bool region in new[] { false, true })
         {
             var capture = new MenuItem { Header = L.Get(region ? "ViewCapture.Region" : "ViewCapture.Current") };
-            capture.Click += (_, _) => _ = RunCommand(() => CaptureCanvasViewAsync(region));
+            capture.Click += (_, _) => _ = RunCommand(() => CaptureCanvasViewAsync(region, currentRootOnly.IsChecked));
             menu.Opened += (_, _) => capture.IsEnabled = _host.IsEditing && _host.IsVisible && !DocumentOperationBusy;
             menu.Items.Add(capture);
         }

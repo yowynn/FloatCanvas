@@ -192,7 +192,11 @@ internal sealed partial class DesktopSession
             ActionButton(FloatCanvas.Localization.AppText.Get("Shortcuts.ResetAll"),()=>{draft.Clear();Refresh();});
             ActionButton(FloatCanvas.Localization.AppText.Get("Shortcuts.Export"),()=>{
                 var dialog = new Microsoft.Win32.SaveFileDialog { Filter=FloatCanvas.Localization.AppText.Get("Shortcuts.FileFilter"),FileName="FloatCanvas-shortcuts.json" };
-                if (SessionWindowCoordinator.ShowNativeModal(window,()=>dialog.ShowDialog(window))==true) File.WriteAllText(dialog.FileName,JsonSerializer.Serialize(draft,new JsonSerializerOptions {WriteIndented=true}));
+                if (SessionWindowCoordinator.ShowNativeModal(window,()=>dialog.ShowDialog(window))==true)
+                {
+                    var bytes = JsonSerializer.SerializeToUtf8Bytes(draft, new JsonSerializerOptions { WriteIndented = true });
+                    _ = RunCommand(() => WriteExportAsync(dialog.FileName, bytes, _documentLifetime.Token));
+                }
             });
             ActionButton(FloatCanvas.Localization.AppText.Get("Shortcuts.Import"),()=>{
                 var dialog = new Microsoft.Win32.OpenFileDialog { Filter=FloatCanvas.Localization.AppText.Get("Shortcuts.FileFilter") };

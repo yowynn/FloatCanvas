@@ -10,6 +10,7 @@ public sealed class CanvasViewStateStore
     private sealed record Binding(string Document, string Namespace, DateTimeOffset AccessedAt);
     private sealed record State(int Version, List<Entry> Entries, List<Binding>? Bindings = null);
     private readonly string path;
+    private readonly bool preserveNewerFile;
     private readonly Func<DateTimeOffset> now;
     private readonly Dictionary<string, Entry> entries = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Binding> bindings = new(StringComparer.Ordinal);
@@ -27,7 +28,16 @@ public sealed class CanvasViewStateStore
         try
         {
             if (!File.Exists(path)) return;
-            var state = JsonSerializer.Deserialize<State>(File.ReadAllText(path));
+            using var json = JsonDocument.Parse(File.ReadAllText(path));
+            if (json.RootElement.ValueKind == JsonValueKind.Object &&
+                json.RootElement.TryGetProperty("Version", out var version) && version.ValueKind == JsonValueKind.Number &&
+                version.TryGetInt32(out int number) && number > 1)
+            {
+                preserveNewerFile = true;
+                ReadError = new InvalidDataException(FloatCanvas.Localization.AppText.Format("ViewState.NewerVersion", number));
+                return;
+            }
+            var state = json.RootElement.Deserialize<State>();
             if (state is not { Version: 1, Entries: not null }) return;
             foreach (var entry in state.Entries.Where(Valid).OrderByDescending(entry => entry.AccessedAt).Take(MaximumEntries))
                 entries.TryAdd(entry.Key, entry);
@@ -111,6 +121,8 @@ public sealed class CanvasViewStateStore
 
     public async Task SaveAsync(CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (preserveNewerFile) return;
         await writes.WaitAsync(cancellationToken).ConfigureAwait(false);
         string temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try

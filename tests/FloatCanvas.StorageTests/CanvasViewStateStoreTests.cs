@@ -40,6 +40,14 @@ internal static class CanvasViewStateStoreTests
             check(damaged.ReadError is not null && !damaged.TryRestore("source/root/overview", viewport, out _), "damaged cache is nonfatal and reported independently");
             damaged.Remember("new", view, viewport); await damaged.SaveAsync();
             check(new CanvasViewStateStore(directory, () => time).TryRestore("new", viewport, out _), "cache recovers through a subsequent atomic save");
+            const string future = """{"Version":2,"Entries":{"NewStructure":true},"FutureField":"keep"}""";
+            var path = Path.Combine(directory, "canvas-view-state.json");
+            await File.WriteAllTextAsync(path, future);
+            var newer = new CanvasViewStateStore(directory, () => time);
+            newer.Remember("temporary", view, viewport);
+            await newer.SaveAsync();
+            check(newer.ReadError is not null && await File.ReadAllTextAsync(path) == future,
+                "newer view schema remains untouched after navigation and save");
             check(!Directory.EnumerateFiles(directory, "*.tmp").Any(), "atomic cache save leaves no temporary files");
         }
         finally

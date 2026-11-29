@@ -48,7 +48,7 @@ internal sealed partial class DesktopSession
         // preferences. Initialize the camera only when editing actually begins.
         if (!_host.IsEditing && _canvasViews is null)
         { _canvasViewEpoch = display.Epoch; _canvasViewGroupEpoch = display.Epoch; return; }
-        _canvasViews ??= new(ApplicationPaths.ProfileDirectory);
+        var views = LocalCanvasViews();
         string key = CanvasViewingKey();
         var primary = _host.PrimaryMonitor.Bounds;
         var viewport = new RectD(primary.Left - display.Origin.X, primary.Top - display.Origin.Y, primary.Width, primary.Height);
@@ -57,7 +57,7 @@ internal sealed partial class DesktopSession
             StopCanvasEdgePan();
             RememberCanvasViewing();
             _canvasViewKey = key; _canvasViewViewport = viewport; _canvasViewPanLast = null;
-            if (!_canvasViews.TryRestore(key, viewport, out _canvasView))
+            if (!views.TryRestore(key, viewport, out _canvasView))
                 _canvasView = _groupCanvasMode == GroupCanvasMode.Temporary && (Active.EditScopeId.HasValue || HasPrefabEditContext)
                     ? AutomaticCanvasView(display.Document, viewport, CanvasViewTransform.Identity)
                     : CanvasViewTransform.Identity;
@@ -77,6 +77,16 @@ internal sealed partial class DesktopSession
         if (!ReferenceEquals(_canvasViewGroupEpoch, display.Epoch))
         { StopCanvasEdgePan(); _canvasViewGroupEpoch = display.Epoch; _canvasViewEpoch = new(); _canvasViewPanLast = null; }
         RefreshCanvasNavigationButton();
+    }
+
+    private CanvasViewStateStore LocalCanvasViews()
+    {
+        if (_canvasViews is null)
+        {
+            _canvasViews = new(ApplicationPaths.ProfileDirectory);
+            if (_canvasViews.ReadError is { } error) _diagnostics.Write("Canvas.ViewLoadFailed", exception: error);
+        }
+        return _canvasViews;
     }
 
     private string CanvasViewingKey()

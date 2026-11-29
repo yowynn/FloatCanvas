@@ -12,6 +12,7 @@ if (args.Contains("--container-billboard-only")) { Console.WriteLine($"PASS {che
 await UnknownContentStorageTests.RunAsync(Check);
 if (args.Contains("--unknown-content-only")) { Console.WriteLine($"PASS {checks} unknown content checks"); return; }
 await CanvasViewStateStoreTests.RunAsync(Check);
+await CheckFileLeaseAsync();
 if (args.Contains("--canvas-view-state-only")) { Console.WriteLine($"PASS {checks} canvas view state checks"); return; }
 await CanvasAuthoringReferenceTests.RunAsync(Check);
 if (args.Contains("--canvas-reference-only")) { Console.WriteLine($"PASS {checks} canvas reference checks"); return; }
@@ -274,3 +275,26 @@ await BillboardStorageTests.RunAsync(Check);
 await DepthOcclusionStorageTests.RunAsync(Check);
 Console.WriteLine($"PASS {checks} storage checks");
 Console.WriteLine($"Artifacts: {root}");
+
+async Task CheckFileLeaseAsync()
+{
+    var directory = Directory.CreateTempSubdirectory("FloatCanvas-file-lease-");
+    try
+    {
+        var store = new RecoveryStore(directory.FullName);
+        using (File.Open(Path.Combine(directory.FullName, ".recovery.lock"), FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None))
+        {
+            using var cancellation = new CancellationTokenSource(TimeSpan.FromMilliseconds(100));
+            bool cancelled = false;
+            try { await store.LoadAsync(cancellation.Token); }
+            catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { cancelled = true; }
+            Check(cancelled, "an outstanding file lease can be cancelled");
+            bool timedOut = false;
+            try { await store.LoadAsync().WaitAsync(TimeSpan.FromSeconds(12)); }
+            catch (FileLeaseTimeoutException) { timedOut = true; }
+            Check(timedOut, "a held lease reports a bounded, actionable conflict");
+        }
+        Check(await store.LoadAsync() is null, "releasing the file lease permits a fresh operation");
+    }
+    finally { directory.Delete(recursive: true); }
+}

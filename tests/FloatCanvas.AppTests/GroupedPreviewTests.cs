@@ -12,9 +12,37 @@ internal static class GroupedPreviewTests
     internal static void Run(Action<string, bool> check)
     {
         FrozenEvaluation(check);
+        InstanceOpacity(check);
         PreviewWorldView(check);
         RotationFrames(check, CanvasViewTransform.Identity);
         RotationFrames(check, new(1.25, new(-24, 12)));
+    }
+
+    private static void InstanceOpacity(Action<string, bool> check)
+    {
+        var leaf = new CanvasElement { Kind = ElementKind.Rectangle, Width = 32, Height = 32,
+            Style = new() { Fill = 0xff778899, StrokeWidth = 0 } };
+        var definition = new PrefabDefinition { Graph = new() { Elements = [leaf] } };
+        var instance = new PrefabInstance { DefinitionId = definition.Id };
+        var source = new SceneDocument { Viewport = new(0, 0, 64, 64), Definitions = [definition],
+            Instances = [instance], RootOrder = [instance.Id] };
+        source.Canvas.BackgroundColor = 0;
+        source.Canvas.Grid.Visible = false;
+        PixelBounds[] outputs = [new(0, 0, 64, 64)];
+        var context = new CanvasPreviewContext(source, outputs, default, false, false, false);
+        using var worker = new CanvasPreviewRenderer();
+        int revision = 0;
+        foreach (var opacity in new[] { 1d, .25, 1d })
+        {
+            instance.Opacity = opacity;
+            var frozen = source.Clone();
+            using var snapshot = new CanvasPreviewSnapshot { Context = context, SceneIdentity = source,
+                Document = frozen, FrozenEvaluation = new(frozen), Outputs = outputs, Resources = [],
+                Revision = ++revision, ContentRevision = revision, GraphChanged = true };
+            using var frame = worker.Render(snapshot);
+            using var actual = PreviewTestPixels.Read(frame.Pixels);
+            check($"instance opacity {opacity} reaches retained preview pixels", actual.GetPixel(10, 10).Alpha == (byte)Math.Round(255 * opacity));
+        }
     }
 
     private static void RotationFrames(Action<string, bool> check, CanvasViewTransform view)

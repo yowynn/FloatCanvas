@@ -113,7 +113,13 @@ HRESULT Initialize(Host& host) {
     if(FAILED(hr)) return hr;
     using Object=HRESULT(STDMETHODCALLTYPE*)(void*,void*,IUnknown**);
     hr=reinterpret_cast<Object>((*reinterpret_cast<void***>(factory))[6])(factory,host.site,&host.delegation);
-    factory->Release(); return hr;
+    factory->Release();
+    if (FAILED(hr) || !host.delegation) return FAILED(hr)?hr:E_UNEXPECTED;
+    // Only an agile delegation object may be used by the independent release monitor.
+    IAgileObject* agile{};
+    hr=host.delegation->QueryInterface(IID_PPV_ARGS(&agile));
+    if (agile) agile->Release();
+    return hr;
 }
 void Unsubscribe(Host& host) {
     if(host.handler) host.handler->window=nullptr;
@@ -124,18 +130,21 @@ void Unsubscribe(Host& host) {
     }
     if(host.handler) { host.handler->Release(); host.handler=nullptr; }
 }
+HRESULT ReleaseExternal(IUnknown* delegation,DWORD pid) {
+    using Set=HRESULT(STDMETHODCALLTYPE*)(void*,UINT32,UINT32);
+    return reinterpret_cast<Set>((*reinterpret_cast<void***>(delegation))[6])(delegation,pid,ReleaseMode);
+}
 HRESULT Release(Host& host) {
     if(GetCurrentThreadId()!=host.thread) return RPC_E_WRONG_THREAD;
     if(host.enabling) {host.cancelBegin=true;return S_OK;}
     if(!host.requested&&!host.subscribed&&!host.waiting) {host.safety.Disarm();return S_OK;}
-    if(host.requested&&!host.local) {
-        using Set=HRESULT(STDMETHODCALLTYPE*)(void*,UINT32,UINT32);
-        HRESULT hr=reinterpret_cast<Set>((*reinterpret_cast<void***>(host.delegation))[6])(host.delegation,host.pid,ReleaseMode);
-        if(FAILED(hr)) return host.last=hr;
+    if(host.requested&&!host.local&&!host.safety.IndependentlyReleased()) {
+        HRESULT hr=ReleaseExternal(host.delegation,host.pid);
+        if(FAILED(hr)&&!host.safety.IndependentlyReleased()) return host.last=hr;
     }
+    host.safety.Disarm();
     KillTimer(host.window,EntryKeysTimer);host.waiting=false;host.entryDeadline=0;
     host.requested=false; host.acknowledged=false; host.local=false;
-    host.safety.Disarm();
     Unsubscribe(host); ++host.generation;
     if(host.focusSaved) {
         if(!host.savedActive||GetWindowThreadProcessId(host.savedActive,nullptr)==host.thread) SetActiveWindow(host.savedActive);
@@ -149,13 +158,13 @@ HRESULT Request(Host& host) {
     if(host.safety.IsEnabled() && !host.safety.Start(host.window)) {
         HRESULT error=HRESULT_FROM_WIN32(GetLastError());host.enabling=false;Release(host);return host.last=error;
     }
-    host.safety.Arm();
     if(!host.enabling) {host.enabling=true;host.cancelBegin=false;}
     using Set=HRESULT(STDMETHODCALLTYPE*)(void*,UINT32,UINT32);
     auto table=*reinterpret_cast<void***>(host.delegation);
     HRESULT hr=host.cancelBegin?HRESULT_FROM_WIN32(ERROR_CANCELLED):
         reinterpret_cast<Set>(table[6])(host.delegation,host.pid,AcquireMode);
     host.requested=SUCCEEDED(hr);
+    if(host.requested) host.safety.Arm(host.generation,host.delegation,host.pid,ReleaseExternal);
     host.enabling=false;
     auto deferred=host.deferredAck;host.deferredAck=nullptr;
     if(FAILED(hr)||host.cancelBegin) {
@@ -283,8 +292,9 @@ LRESULT CALLBACK Procedure(HWND hwnd,UINT message,WPARAM wparam,LPARAM lparam) {
     }
     if(!host) return DefWindowProcW(hwnd,message,wparam,lparam);
     if(message==InputSafetyWatchdog::EmergencyMessage) {
-        Release(*host);
-        if(host->receiver)PostMessageW(host->receiver,ChangedMessage,host->generation,FALSE);
+        if (wparam!=host->generation) return 0;
+        if (SUCCEEDED(Release(*host)) && host->receiver)
+            PostMessageW(host->receiver,ChangedMessage,host->generation,FALSE);
         return 0;
     }
     if(message==WM_TIMER&&wparam==EntryKeysTimer) {

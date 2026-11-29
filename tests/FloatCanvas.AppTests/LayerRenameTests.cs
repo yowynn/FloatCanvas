@@ -80,7 +80,9 @@ internal static class LayerRenameTests
                 selected.IsSelected = true;
             window.UpdateLayout();
             var presenter = LayerTreeRowPresenter.Find(Item(id))!;
-            presenter.ActivateNameClick(LayerRowPolishTests.PaintedPoint(Label(id)));
+            var point = LayerRowPolishTests.PaintedPoint(Label(id));
+            using var modifiers = new ThreadModifierScope(Input.ModifierKeys.None);
+            presenter.ActivateNameClick(point);
         }
         ClickName(b.Id);
         check(locale + " first click on an unselected name does not enter rename", !window.IsRenaming);

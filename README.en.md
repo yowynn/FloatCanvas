@@ -14,6 +14,13 @@ The current source version is **0.4.3**. See [Releases](https://github.com/yowyn
 
 In 0.4.3 you can erase part of a layer and brush it back, choose from 16 built-in canvas materials or import a background image, and turn an edited layer’s settings into a tool preset.
 
+## Your first annotation
+
+1. Get the installer from [Releases](https://github.com/yowynn/FloatCanvas/releases), or extract the entire ZIP and run FloatCanvas.exe.
+2. Choose **Start drawing** on the welcome screen, press B for the pen, and drag to draw.
+3. Press **Ctrl + backtick** to work in the application underneath. Press it again to resume drawing.
+4. Press **Ctrl+S** in drawing mode to save an editable project.
+
 ## Features
 
 - Three root canvases: Foreground, Main and Background, with Main selected initially. Foreground and Background stay in screen space; only Main uses perspective. Composition always follows Background, Main, then Foreground, with mouse presentation above foreground content, following overall canvas visibility and opacity.
@@ -85,7 +92,7 @@ Under **Main menu → Settings… → Language / 界面语言**, choose Automati
 
 The minimum system baseline is **Windows 10 1607 (build 14393) x64**, including LTSB 2016, LTSC 2019 and LTSC 2021; Windows 11 x64 is also targeted. Install a compatible .NET 10 Windows Desktop Runtime and keep Windows and the runtime updated. Microsoft's official support also depends on the Windows version, edition and lifecycle. Testing has mainly used Windows 11; earlier Windows 10/LTSB/LTSC versions still need testing on real systems. New configurations default to all screens, with a primary-screen-only option. Complete cross-screen, mixed-DPI and dual-4K behavior remain under development. Fullscreen compatibility depends on the application and display mode; not every exclusive-fullscreen scenario is guaranteed.
 
-Choose the fullscreen overlay mode under **Settings → System**, then restart. Automatic falls back to ordinary desktop windows on current detection, initialization or recoverable runtime failures, retaining the canvas and undo history. Forced Enhanced has no automatic fallback; Ordinary does not load enhanced interfaces. If enhancement prevents startup, exit first and use `FloatCanvas.exe --desktop-mode` to open Settings. When the interface is genuinely stuck, releasing input still depends on its recovery; in-place recovery is not guaranteed. See [Start and switch modes](Docs/User-Guide.en.md#start-and-switch-modes).
+Choose the fullscreen overlay mode under **Settings → System**, then restart. Automatic falls back to ordinary desktop windows on current detection, initialization or recoverable runtime failures, retaining the canvas and undo history. Forced Enhanced has no automatic fallback; Ordinary does not load enhanced interfaces. If enhancement prevents startup, exit first and use `FloatCanvas.exe --desktop-mode` to open Settings. If the interface stalls while enhanced overlay holds external input, press `Ctrl+Alt+Shift+F12` to release it from an independent thread. See [Start and switch modes](Docs/User-Guide.en.md#start-and-switch-modes).
 
 **Live blur and pixelation require Windows 10 2004 (build 19041) or later.** Earlier systems use static snapshots for new desktop filter regions; frozen-screenshot and image effects remain available. Existing live regions loaded from projects use solid coverage with a warning on earlier systems, retaining the original objects for editing on a supported system.
 

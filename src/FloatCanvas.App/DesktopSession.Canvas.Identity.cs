@@ -44,13 +44,13 @@ internal sealed partial class DesktopSession
 
     private void BindCanvasIdentity(EditorSession session, string target, bool copyViews, bool overwriteViews = true)
     {
-        _canvasViews ??= new(ApplicationPaths.ProfileDirectory);
+        var views = LocalCanvasViews();
         var identity = CanvasIdentityFor(session); string old = identity.Namespace;
         if (copyViews && old != target)
         {
             CopyCanvasViews(identity, old, target, overwriteViews, IsCurrentCanvasIdentityOwner(session));
         }
-        identity.Namespace = target; _canvasViews.BindWorkspace(identity.Document, target);
+        identity.Namespace = target; views.BindWorkspace(identity.Document, target);
         _ = SaveCanvasViewingAsync();
     }
 
@@ -74,7 +74,7 @@ internal sealed partial class DesktopSession
     }
     private void CopySourceCanvasViews(PrefabEditContext context, string oldPath, string newPath)
     {
-        _canvasViews ??= new(ApplicationPaths.ProfileDirectory);
+        _ = LocalCanvasViews();
         CopyCanvasViews(CanvasIdentityFor(context.Session), SourceCanvasNamespace(context, oldPath), SourceCanvasNamespace(context, newPath), true, IsCurrentCanvasIdentityOwner(context.Session));
         _ = SaveCanvasViewingAsync();
     }

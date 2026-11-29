@@ -592,7 +592,14 @@ internal sealed partial class DesktopSession
         var resources = ResourceLibrary(prepared.Resources);
         var diskVersion = !saveAs && string.Equals(path, state.Path, StringComparison.OrdinalIgnoreCase) ? state.DiskVersion : await ProjectFileVersion.ReadAsync(path, _documentLifetime.Token);
         ProjectFileVersion writtenVersion;
+        UpdateStatus(L.Format("Storage.SavingProject", Path.GetFileName(path), FileLeaseTimeoutException.WaitLimit.TotalSeconds));
         try { writtenVersion = await _projectStore.SaveVersionedAsync(path, snapshot, resources, _documentLifetime.Token, diskVersion); }
+        catch (FileLeaseTimeoutException ex)
+        {
+            var choice = AppDialog.Show(_toolbar, ex.Message, L.Get("App.Name"), MessageBoxButton.YesNo,
+                MessageBoxImage.Warning, "Project.SaveCopy", "Project.KeepCurrent");
+            return choice == MessageBoxResult.Yes && await SaveSessionAsync(session, true);
+        }
         catch (ProjectFileConflictException ex)
         {
             var answer = AppDialog.Show(_toolbar, ex.Message + "\n" + L.Get("Project.SaveConflictChoice"), L.Get("App.Name"), MessageBoxButton.YesNo, MessageBoxImage.Warning, "Project.SaveCopy", "Project.KeepCurrent");

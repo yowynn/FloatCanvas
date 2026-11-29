@@ -20,16 +20,16 @@ internal sealed class CanvasViewCaptureWindow : Window
     private readonly Button copy = new() { Content = L.Get("ViewCapture.Copy") };
     private readonly Button save = new() { Content = L.Get("ViewCapture.Save") };
     private readonly CanvasCaptureArtwork artwork;
-    private readonly Func<string, byte[], CancellationToken, Task> write;
+    private readonly Button scale = new() { Content = L.Get("ViewCapture.ViewScale") };
     private readonly CancellationToken lifetime;
     private bool closed, busy, manualWidth, syncing;
     private Task output = Task.CompletedTask;
     internal Task PendingWork => Task.WhenAll(surface.PendingPreview, output);
 
-    internal CanvasViewCaptureWindow(MonitorInfo monitor, CanvasViewTransform camera, bool region,
-        CanvasCaptureArtwork artwork, Func<string, byte[], CancellationToken, Task> write, CancellationToken lifetime)
+    internal CanvasViewCaptureWindow(MonitorInfo monitor, CanvasViewTransform camera, bool region, string scope,
+        CanvasCaptureArtwork artwork, CancellationTokenSource cancellation)
     {
-        this.artwork = artwork; this.write = write; this.lifetime = lifetime;
+        this.artwork = artwork; lifetime = cancellation.Token;
         var bounds = monitor.Bounds;
         Title = L.Get(region ? "ViewCapture.Region" : "ViewCapture.Current");
         WindowStyle = WindowStyle.None; ResizeMode = ResizeMode.NoResize; ShowInTaskbar = false;
@@ -51,9 +51,12 @@ internal sealed class CanvasViewCaptureWindow : Window
         root.Children.Add(bar); Content = root;
         var label = new Label { Content = L.Get("ViewCapture.Width"), Target = widthBox };
         AutomationProperties.SetName(widthBox, L.Get("ViewCapture.Width"));
-        var scale = new Button { Content = L.Get("ViewCapture.ViewScale") };
+        var scopeLabel = new TextBlock { Text = L.Get(scope), VerticalAlignment = VerticalAlignment.Center };
+        var moveBar = new Button { Content = L.Get("ViewCapture.MoveBar") };
+        void FlipBar() => bar.VerticalAlignment = bar.VerticalAlignment == VerticalAlignment.Bottom ? VerticalAlignment.Top : VerticalAlignment.Bottom;
+        moveBar.Click += (_, _) => FlipBar();
         var done = new Button { Content = L.Get("ViewCapture.Close") };
-        foreach (FrameworkElement control in new FrameworkElement[] { label, widthBox, heightLabel, scale, copy, save, done })
+        foreach (FrameworkElement control in new FrameworkElement[] { scopeLabel, label, widthBox, heightLabel, scale, copy, save, moveBar, done })
         {
             control.Margin = new Thickness(3, 2, 3, 2);
             if (control is Button button) button.Padding = new Thickness(10, 3, 10, 3);
@@ -73,20 +76,26 @@ internal sealed class CanvasViewCaptureWindow : Window
         copy.Click += (_, _) => { if (!busy) output = OutputAsync(false); };
         save.Click += (_, _) => { if (!busy) output = OutputAsync(true); };
         done.Click += (_, _) => Close();
-        PreviewKeyDown += (_, e) => { if (e.Key == Key.Escape) { e.Handled = true; Close(); } };
+        PreviewKeyDown += (_, e) =>
+        {
+            if (e.Key == Key.Escape) { e.Handled = true; Close(); }
+            else if (e.Key == Key.F6) { e.Handled = true; FlipBar(); }
+        };
         Loaded += (_, _) =>
         {
             SetWindowPos(new WindowInteropHelper(this).Handle, 0, bounds.Left, bounds.Top,
                 bounds.Width, bounds.Height, 0x0014);
             surface.Focus();
         };
-        Closed += (_, _) => { closed = true; surface.Stop(); };
+        Closed += (_, _) => { closed = true; cancellation.Cancel(); surface.Stop(); };
         ResetMessage(); RefreshSize();
     }
 
     private void RefreshSize()
     {
         var area = surface.Selection;
+        AutomationProperties.SetItemStatus(surface, area.IsEmpty ? L.Get("ViewCapture.Hint") :
+            L.Format("ViewCapture.Geometry", area.X, area.Y, area.Width, area.Height));
         if (!manualWidth)
         {
             syncing = true;
@@ -96,8 +105,13 @@ internal sealed class CanvasViewCaptureWindow : Window
         bool valid = TrySize(out _, out int height);
         heightLabel.Text = valid ? $"× {height} px" : "× — px";
         widthBox.IsEnabled = !busy && !area.IsEmpty;
+        scale.IsEnabled = !busy && !area.IsEmpty;
         copy.IsEnabled = save.IsEnabled = valid && !busy;
-        if (!area.IsEmpty && !valid) SetMessage(L.Get("ViewCapture.SizeError"));
+        if (!area.IsEmpty && !valid)
+        {
+            var maxWidth = Math.Floor(Math.Sqrt(CanvasCaptureArtwork.PixelBudget * (area.Width / area.Height)));
+            SetMessage(L.Format("ViewCapture.SizeError", Math.Min(int.MaxValue, maxWidth)));
+        }
     }
 
     private bool TrySize(out int width, out int height)
@@ -133,15 +147,15 @@ internal sealed class CanvasViewCaptureWindow : Window
                 path = dialog.FileName;
             }
             SetMessage(L.Get("ViewCapture.Rendering"));
-            var png = await Task.Run(() => artwork.Encode(area, width, height), lifetime);
-            if (closed || lifetime.IsCancellationRequested) return;
             if (path is not null)
             {
-                await write(path, png, lifetime);
+                await Task.Run(() => artwork.Save(path, area, width, height, lifetime), lifetime);
                 if (!closed) Close();
             }
             else
             {
+                var png = await Task.Run(() => artwork.Encode(area, width, height, lifetime), lifetime);
+                if (closed || lifetime.IsCancellationRequested) return;
                 Clipboard.SetDataObject(DesktopSession.PngClipboardData(png), copy: true);
                 SetMessage(L.Get("Clipboard.CopiedImage"));
             }

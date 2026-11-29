@@ -16,6 +16,7 @@ internal static class CanvasViewCaptureTests
     internal static void Run(Action<string, bool> check, string output, bool desktop)
     {
         FineDetail(check);
+        check("large buffers rejected before native allocation", !CanvasCaptureArtwork.Fits(22000, 22000));
         string root = Path.Combine(Path.GetFullPath(output), Guid.NewGuid().ToString("N"));
         ApplicationPaths.Configure(["--profile", Path.Combine(root, "profile")]);
         new UserSettings { ShowFloatingLogo = false, PreferGpuAcceleration = false, Theme = desktop ? "dark" : "light" }.Save();
@@ -48,14 +49,16 @@ internal static class CanvasViewCaptureTests
         }
         typeof(DesktopSession).GetMethod("SetEditing", hidden)!.Invoke(session, [true, false]);
         var menu = (ContextMenu)typeof(DesktopSession).GetField("_canvasNavigationMenu", hidden)!.GetValue(session)!;
-        foreach (bool region in new[] { false, true })
+        var rootOnly = menu.Items.OfType<MenuItem>().Single(i => Equals(i.Header, L.Get("ViewCapture.CurrentRootOnly")));
+        foreach (var (region, singleRoot) in new[] { (false, false), (true, false), (false, true) })
         {
+            rootOnly.IsChecked = singleRoot;
             PumpUntil(() => host.IsKeyboardIsolationActive && toolbar.IsEnabled);
             var view = region ? CanvasViewTransform.Identity :
                 CanvasViewTransform.Identity.ZoomAt(1.6, At(.5, .5)).Pan(new(11, -7));
             typeof(DesktopSession).GetMethod("ChangeCanvasViewing", hidden)!.Invoke(session, [view, false]);
             Exception? failure = null;
-            string path = Path.Combine(root, region ? "region.png" : "current.png");
+            string path = Path.Combine(root, singleRoot ? "active-root.png" : region ? "region.png" : "current.png");
             RectD outputArea = default; int expectedWidth = 0;
             var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(60) };
             timer.Tick += (_, _) =>
@@ -81,6 +84,15 @@ internal static class CanvasViewCaptureTests
                     if (region)
                     {
                         check("region waits for selection", !Button("ViewCapture.Save").IsEnabled);
+                        check("keyboard creates an actionable region", surface.EditSelection(Key.Enter, ModifierKeys.None) && Button("ViewCapture.Save").IsEnabled);
+                        var keyboardBox = surface.Selection;
+                        surface.EditSelection(Key.Right, ModifierKeys.Control);
+                        surface.EditSelection(Key.Down, ModifierKeys.Shift);
+                        check("keyboard moves and resizes in monitor pixels", Math.Abs(surface.Selection.X - keyboardBox.X - 10 / surface.Camera.Zoom) < .0001 &&
+                            Math.Abs(surface.Selection.Height - keyboardBox.Height - 1 / surface.Camera.Zoom) < .0001);
+                        Button("ViewCapture.MoveBar").RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+                        check("toolbar moves clear of bottom edge", ((Border)grid.Children[1]).VerticalAlignment == VerticalAlignment.Top);
+                        Button("ViewCapture.MoveBar").RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
                         Drag(P(.18,.2), P(.73,.65));
                         Drag(P(.46,.43), P(.48,.44));
                         Drag(P(.75,.66), P(.81,.72));
@@ -125,14 +137,74 @@ internal static class CanvasViewCaptureTests
                 bitmap.Height == (int)Math.Round(expectedWidth * outputArea.Height / outputArea.Width));
             SKColor Pixel(PointD p) => bitmap!.GetPixel((int)((p.X-outputArea.X)/outputArea.Width*bitmap.Width),
                 (int)((p.Y-outputArea.Y)/outputArea.Height*bitmap.Height));
-            check("transparent PNG preserves foreground and background artwork outside the zoomed view",
-                Pixel(first) == SKColors.Red && Pixel(second) == SKColors.Blue && Pixel(outputArea.Center).Alpha == 0);
+            if (singleRoot)
+                check("explicitly exporting the empty active root omits the other two roots",
+                    bitmap!.GetPixelSpan().IndexOfAnyExcept((byte)0) < 0);
+            else
+                check("transparent PNG preserves foreground and background artwork outside the zoomed view",
+                    Pixel(first) == SKColors.Red && Pixel(second) == SKColors.Blue && Pixel(outputArea.Center).Alpha == 0);
             var data = DesktopSession.PngClipboardData(File.ReadAllBytes(path));
             using var clipboard = SKBitmap.Decode((Stream)data.GetData("PNG")!);
             check("clipboard PNG retains identical pixels and has a bitmap fallback",
                 clipboard.Bytes.AsSpan().SequenceEqual(bitmap!.Bytes) && data.GetDataPresent(DataFormats.Bitmap));
         }
+        rootOnly.IsChecked = false;
+        // Hold only the test renderer while closing a dialog that already started an export.
+        // The retained scene must outlive the window without tying up the live document.
+        using var releaseRenderer = new ManualResetEventSlim();
+        using var lockedRenderer = new ManualResetEventSlim();
+        Task? remaining = null;
+        Exception? closeFailure = null;
+        var closer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(40) };
+        closer.Tick += (_, _) =>
+        {
+            var window = app.Windows.OfType<CanvasViewCaptureWindow>().FirstOrDefault(w => w.IsLoaded && w.IsVisible);
+            if (window is null) return;
+            closer.Stop();
+            try
+            {
+                var artwork = typeof(CanvasViewCaptureWindow).GetField("artwork", hidden)!.GetValue(window)!;
+                var renderer = typeof(CanvasCaptureArtwork).GetField("renderer", hidden)!.GetValue(artwork)!;
+                _ = Task.Run(() => { lock (renderer) { lockedRenderer.Set(); releaseRenderer.Wait(TimeSpan.FromSeconds(8)); } });
+                if (!lockedRenderer.Wait(TimeSpan.FromSeconds(3))) throw new TimeoutException("Could not hold the test renderer.");
+                var grid = (Grid)window.Content;
+                ((CanvasCaptureSurface)grid.Children[0]).ZoomAt(new Point(16, 16), 120);
+                var panel = (StackPanel)((Border)grid.Children[1]).Child;
+                var buttons = ((WrapPanel)panel.Children[0]).Children.OfType<Button>();
+                buttons.Single(b => Equals(b.Content, L.Get("ViewCapture.Copy"))).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                check("view scale is disabled while the output dimensions are frozen",
+                    !buttons.Single(b => Equals(b.Content, L.Get("ViewCapture.ViewScale"))).IsEnabled);
+                remaining = window.PendingWork;
+            }
+            catch (Exception error) { closeFailure = error; }
+            finally { window.Close(); }
+        };
+        closer.Start();
+        try
+        {
+            menu.Items.OfType<MenuItem>().Single(i => Equals(i.Header, L.Get("ViewCapture.Current")))
+                .RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            if (closeFailure is not null) throw closeFailure;
+            check("closing a busy export immediately returns document ownership",
+                remaining is { IsCompleted: false } && !(bool)typeof(DesktopSession).GetProperty("DocumentOperationBusy", hidden)!.GetValue(session)!);
+        }
+        finally { releaseRenderer.Set(); }
+        PumpUntil(() => remaining?.IsCompleted == true);
         Console.WriteLine("Capture outputs: " + root);
+    }
+
+    private sealed class CancelOnWrite(CancellationTokenSource cancellation) : MemoryStream
+    {
+        public override void Write(byte[] buffer, int offset, int count)
+        {
+            base.Write(buffer, offset, count);
+            cancellation.Cancel();
+        }
+        public override void Write(ReadOnlySpan<byte> buffer)
+        {
+            base.Write(buffer);
+            cancellation.Cancel();
+        }
     }
 
     private static void FineDetail(Action<string, bool> check)
@@ -152,6 +224,22 @@ internal static class CanvasViewCaptureTests
             var artwork = new CanvasCaptureArtwork(scene, new(), CanvasViewTransform.Identity, renderer);
             return SKBitmap.Decode(artwork.Encode(area, 224, 224));
         }
+        var destination = Path.GetTempFileName();
+        try
+        {
+            File.WriteAllText(destination, "existing");
+            var artwork = new CanvasCaptureArtwork(scene, new(), CanvasViewTransform.Identity, renderer);
+            using var cancellation = new CancellationTokenSource();
+            using var interrupted = new CancelOnWrite(cancellation);
+            bool observed = false;
+            try { artwork.EncodeTo(interrupted, area, 512, 512, cancellation.Token); }
+            catch (OperationCanceledException) { observed = true; }
+            check("PNG write observes cancellation after its first chunk", observed && interrupted.Length > 0);
+            try { artwork.Save(destination, area, 256, 256, new CancellationToken(true)); }
+            catch (OperationCanceledException) { }
+            check("cancelled export preserves the existing destination", File.ReadAllText(destination) == "existing");
+        }
+        finally { File.Delete(destination); }
         using var flat = Render(false);
         using var ordered = Render(true);
         for (int x = 0; x < flat.Width; x++)

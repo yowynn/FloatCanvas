@@ -108,7 +108,7 @@ internal sealed partial class DesktopSession : IDisposable
             string safetyJournal = Path.Combine(ApplicationPaths.ProfileDirectory, "overlay-input-safety.log");
             if (protection is null) _host.EnableSystemInput(safetyJournal);
             else protection.TryEnable(() => _host.EnableSystemInput(
-                protection.AllowsAutomaticFallback ? safetyJournal : null, protection.AllowsAutomaticFallback));
+                protection.AllowsAutomaticFallback ? safetyJournal : null));
         }
         if(_host.UsesSystemInput) {_overlayWindows=new(_host.SystemWindowOwner,()=>_host.IsEditing,16);AppTheme.Apply(_settings.Theme);}
         LogStartupStage("SessionOverlayInitialized", new { SystemInput = _host.UsesSystemInput });

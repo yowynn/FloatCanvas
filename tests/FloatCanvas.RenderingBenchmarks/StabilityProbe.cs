@@ -139,7 +139,7 @@ internal static class StabilityProbe
             {
                 Kind = ElementKind.Image, AssetId = ids[i], Width = ImageSize, Height = ImageSize,
                 Transform = Affine2D.Translation(20 + i * 210, 30 + i * 40),
-                Effects = [new ImageEffect { Kind = (ImageEffectKind)(index % 3), Bounds = new(0.2, 0.2, 0.45, 0.45), Amount = 10 }]
+                Effects = [new ImageEffect { Kind = index % 2 == 0 ? ImageEffectKind.Blur : ImageEffectKind.Pixelate, Bounds = new(0.2, 0.2, 0.45, 0.45), Amount = 10 }]
             });
             doc.Elements.Add(new CanvasElement { Kind = ElementKind.Freehand,
                 Points = Enumerable.Range(0, 1200).Select(p => new PointD(15 + p * 0.55, 390 + Math.Sin(p * 0.035) * 42)).ToList(),

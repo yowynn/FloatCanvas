@@ -16,32 +16,32 @@ public static class SceneValidation
         if (!SceneFormatMigration.Supports(document.Version)) throw new InvalidDataException(L.Format("Scene.UnsupportedVersion", document.Version));
         Require(Enum.IsDefined(document.Kind), L.Get("Scene.InvalidDocumentKind"));
         Require(document.Elements is not null && document.DisplayLayout is not null && document.Groups is not null && document.Instances is not null && document.Definitions is not null && document.Provenance is not null, L.Get("Scene.MissingCollections"));
-        Require(document.RootCanvasAssignments is not null && (document.Version >= 16 || document.RootCanvasAssignments.Count == 0), "Root canvases require scene format 16.");
-        Require(document.RootPreviewCanvases is not null && (document.Version >= 17 || document.RootPreviewCanvases.Count == 0), "Subproject canvases require scene format 17.");
+        Require(document.RootCanvasAssignments is not null && (document.Version >= 16 || document.RootCanvasAssignments.Count == 0), L.Get("Scene.Check.RootVersion"));
+        Require(document.RootPreviewCanvases is not null && (document.Version >= 17 || document.RootPreviewCanvases.Count == 0), L.Get("Scene.Check.SubprojectVersion"));
         foreach (var pair in document.RootPreviewCanvases)
         {
-            Require(pair.Key is RootCanvasKind.Foreground or RootCanvasKind.Background && pair.Value is not null, "Invalid root preview canvas.");
+            Require(pair.Key is RootCanvasKind.Foreground or RootCanvasKind.Background && pair.Value is not null, L.Get("Scene.Check.RootPreview"));
             ValidatePreview(pair.Value);
         }
         ValidatePreviewVersion(document, document.Version);
         if (document.Version < 11) Require(document.Instances.Count == 0 && document.Definitions.Count == 0, L.Format("Scene.UnsupportedVersion", document.Version));
         if (document.Version < 13) Require(!document.Elements.Concat(document.Definitions.SelectMany(definition => definition.Graph.Elements)).Append(document.Background)
-            .OfType<CanvasElement>().Any(element => element.Kind == ElementKind.Presentation || element.Presentation is not null), "Presentation content requires scene format 13.");
+            .OfType<CanvasElement>().Any(element => element.Kind == ElementKind.Presentation || element.Presentation is not null), L.Get("Scene.Check.PresentationVersion"));
         if (document.Version < 14) Require(!document.Elements.Concat(document.Definitions.SelectMany(definition => definition.Graph.Elements)).Append(document.Background)
-            .OfType<CanvasElement>().Any(element => element.WindowSource is not null), "Window sources require scene format 14.");
+            .OfType<CanvasElement>().Any(element => element.WindowSource is not null), L.Get("Scene.Check.WindowVersion"));
         if (document.Version < 15) Require(!document.Elements.Concat(document.Definitions.SelectMany(definition => definition.Graph.Elements)).Append(document.Background)
             .OfType<CanvasElement>().Any(element => element.Presentation is { } settings &&
-                (settings.DisplayStyle != PresentationDisplayStyle.Log || settings.KeyboardLayout is not null)), "Keyboard display styles and layouts require scene format 15.");
+                (settings.DisplayStyle != PresentationDisplayStyle.Log || settings.KeyboardLayout is not null)), L.Get("Scene.Check.KeyboardVersion"));
         SceneLimits.ValidateCapacity(document);
         Require(document.Groups!.Count <= SceneLimits.MaximumElements, L.Get("Scene.ElementCountExceeded"));
         Require(Unit(document.LayerOpacity), L.Get("Scene.InvalidLayerOpacity"));
         Require(Rect(document.Viewport) && document.Viewport.Width > 0 && document.Viewport.Height > 0, L.Get("Scene.InvalidViewport"));
         if (document.AuthoringReference is { } reference)
         {
-            Require(document.Version >= 18, "Authored canvas references require scene format 18.");
+            Require(document.Version >= 18, L.Get("Scene.Check.AuthoringVersion"));
             Require(Rect(reference.Frame) && !reference.Frame.IsEmpty && Rect(reference.ReferenceScreenBounds) && !reference.ReferenceScreenBounds.IsEmpty,
-                "Invalid authored canvas reference.");
-            Require(reference.ContentReferenceBounds is not { } content || Rect(content) && !content.IsEmpty, "Invalid authored content reference.");
+                L.Get("Scene.Check.CanvasReference"));
+            Require(reference.ContentReferenceBounds is not { } content || Rect(content) && !content.IsEmpty, L.Get("Scene.Check.ContentReference"));
         }
         ValidateCanvas(document, allowMirroredCanvas);
         var ids = new HashSet<Guid>();
@@ -79,7 +79,7 @@ public static class SceneValidation
         if (document.Background is not null)
         {
             Require(document.Background.Kind == ElementKind.Image, L.Get("Scene.BackgroundMustBeImage"));
-            Require(document.Background.WindowSource is null, "A canvas background cannot be a live window source.");
+            Require(document.Background.WindowSource is null, L.Get("Scene.Check.BackgroundWindow"));
             ValidateElement(document.Background, ids);
             Require(document.Background.GroupId is null, L.Get("Scene.BackgroundMustBeImage"));
         }
@@ -100,33 +100,33 @@ public static class SceneValidation
         foreach (var state in PrefabDraftState.Enumerate(workspace.PendingPrefabEdit))
         {
             Require(workspace.LiveDocument.Version >= 11 && state.OwnerResourceId != Guid.Empty && state.DefinitionId != Guid.Empty && state.ExpectedRevision != Guid.Empty,
-                "Invalid prefab edit recovery identity.");
+                L.Get("Scene.Check.RecoveryIdentity"));
             Require(state.DraftDocument is not null && state.ReturnSelection is not null && state.DraftSelection is not null &&
                 state.ReturnSelection.Count <= SceneLimits.MaximumElements && state.DraftSelection.Count <= SceneLimits.MaximumElements &&
                 state.ReturnSelection.All(id => id != Guid.Empty) && state.DraftSelection.All(id => id != Guid.Empty) &&
                 state.ReturnSelection.Distinct().Count() == state.ReturnSelection.Count && state.DraftSelection.Distinct().Count() == state.DraftSelection.Count &&
-                state.ReturnScopeId != Guid.Empty && state.DraftScopeId != Guid.Empty, "Invalid prefab edit recovery selection.");
-            Require(state.SourcePath is null || state.SourcePath.Length is > 0 and <= 32767 && !state.SourcePath.Any(char.IsControl), "Invalid prefab edit source path.");
-            Require(state.SourceFileSha256 is null || state.SourceFileSha256.Length == 64 && state.SourceFileSha256.All(Uri.IsHexDigit), "Invalid prefab edit file identity.");
-            Require(state.PreviewOrigin is null || state.DraftDocument.Version >= 17 && Point(state.PreviewOrigin.Value), "Invalid prefab preview recovery origin.");
-            Require(!state.IsSourceProject || state.SourcePath is not null && state.SourceFileSha256 is not null, "Missing source project recovery context.");
+                state.ReturnScopeId != Guid.Empty && state.DraftScopeId != Guid.Empty, L.Get("Scene.Check.RecoverySelection"));
+            Require(state.SourcePath is null || state.SourcePath.Length is > 0 and <= 32767 && !state.SourcePath.Any(char.IsControl), L.Get("Scene.Check.SourcePath"));
+            Require(state.SourceFileSha256 is null || state.SourceFileSha256.Length == 64 && state.SourceFileSha256.All(Uri.IsHexDigit), L.Get("Scene.Check.FileIdentity"));
+            Require(state.PreviewOrigin is null || state.DraftDocument.Version >= 17 && Point(state.PreviewOrigin.Value), L.Get("Scene.Check.PreviewOrigin"));
+            Require(!state.IsSourceProject || state.SourcePath is not null && state.SourceFileSha256 is not null, L.Get("Scene.Check.RecoveryContext"));
             ValidateDocument(state.DraftDocument, allowMirroredCanvas: state.DraftDocument.Version >= 17);
         }
     }
     public static void Validate(PrefabPackage package)
     {
-        Require(package is not null && SceneFormatMigration.SupportsPrefab(package.Version) && package.Provenance is not null, "Unsupported prefab package version.");
+        Require(package is not null && SceneFormatMigration.SupportsPrefab(package.Version) && package.Provenance is not null, L.Get("Scene.Check.PrefabVersion"));
         if (package.Version < 15) Require(!package.Definitions.SelectMany(definition => definition.Graph.Elements)
             .Any(element => element.Presentation is { } settings && (settings.DisplayStyle != PresentationDisplayStyle.Log || settings.KeyboardLayout is not null)),
-            "Keyboard display styles and layouts require scene format 15.");
+            L.Get("Scene.Check.KeyboardVersion"));
         if (package.Version < 13) Require(!package.Definitions.SelectMany(definition => definition.Graph.Elements)
-            .Any(element => element.Kind == ElementKind.Presentation || element.Presentation is not null), "Presentation content requires scene format 13.");
+            .Any(element => element.Kind == ElementKind.Presentation || element.Presentation is not null), L.Get("Scene.Check.PresentationVersion"));
         if (package.Version < 14) Require(!package.Definitions.SelectMany(definition => definition.Graph.Elements)
-            .Any(element => element.WindowSource is not null), "Window sources require scene format 14.");
+            .Any(element => element.WindowSource is not null), L.Get("Scene.Check.WindowVersion"));
         _ = PrefabClosure.Validate(package);
         foreach (var definition in package.Definitions)
         {
-            Require(package.Version >= 17 || definition.PreviewCanvas is null, "Subproject canvases require scene format 17.");
+            Require(package.Version >= 17 || definition.PreviewCanvas is null, L.Get("Scene.Check.SubprojectVersion"));
             ValidatePreviewVersion(definition.Graph, package.Version);
             if (definition.PreviewCanvas is { } preview) ValidatePreview(preview);
             ValidateGraph(definition.Graph, new());
@@ -156,20 +156,20 @@ public static class SceneValidation
     private static void ValidatePreviewVersion(SceneNodeGraph graph, int version)
     {
         Require(version >= 20 || graph.Groups.All(group => group.Opacity == 1) && graph.Instances.All(instance => instance.Opacity == 1),
-            "Container opacity requires scene format 20.");
+            L.Get("Scene.Check.OpacityVersion"));
         Require(version >= 19 || graph.Groups.All(group => group.Billboard is null) && graph.Instances.All(instance => instance.Billboard is null),
-            "Container billboards require scene format 19.");
-        Require(version >= 17 || graph.Groups.All(group => group.PreviewCanvas is null), "Subproject canvases require scene format 17.");
+            L.Get("Scene.Check.BillboardVersion"));
+        Require(version >= 17 || graph.Groups.All(group => group.PreviewCanvas is null), L.Get("Scene.Check.SubprojectVersion"));
         if (graph is SceneDocument document)
             foreach (var definition in document.Definitions)
             {
-                Require(version >= 17 || definition.PreviewCanvas is null, "Subproject canvases require scene format 17.");
+                Require(version >= 17 || definition.PreviewCanvas is null, L.Get("Scene.Check.SubprojectVersion"));
                 ValidatePreviewVersion(definition.Graph, version);
             }
     }
     private static void ValidatePreview(SubprojectCanvasSettings preview)
     {
-        Require(Point(preview.Origin) && Rect(preview.Viewport) && preview.Viewport.Width > 0 && preview.Viewport.Height > 0 && Unit(preview.LayerOpacity), "Invalid subproject canvas.");
+        Require(Point(preview.Origin) && Rect(preview.Viewport) && preview.Viewport.Width > 0 && preview.Viewport.Height > 0 && Unit(preview.LayerOpacity), L.Get("Scene.Check.Subproject"));
         ValidateCanvas(new SceneDocument { Canvas = preview.Canvas }, allowMirrored: true);
         if (preview.Background is { } background)
         {
@@ -198,7 +198,7 @@ public static class SceneValidation
         Require(AppearanceRegistry.IsValidColorRoles(s.AdditionalColors) && Enum.IsDefined(element.NumberTextSizeMode) &&
             NumberSequence.IsValidMarker(element), L.Get("Scene.InvalidElementStyle"));
         Require(PresentationLimits.IsValidElement(element), L.Get("Scene.InvalidElementStyle"));
-        Require(WindowSourceLimits.IsValidElement(element), "Invalid live window source.");
+        Require(WindowSourceLimits.IsValidElement(element), L.Get("Scene.Check.WindowSource"));
         Require(Nonnegative(s.StrokeWidth) && Unit(s.Opacity) && Positive(s.FontSize) && s.FontFamily is not null && s.FontFamily.Length <= 1024 &&
             EmojiFontIds.IsKnown(s.EmojiFontId) && Enum.IsDefined(s.TextAlignment), L.Get("Scene.InvalidElementStyle"));
         Require(s.EmojiOutlineWidth is >= 0 and <= 1024, L.Get("Scene.InvalidElementStyle"));
@@ -234,7 +234,7 @@ public static class SceneValidation
     }
     private static void ValidateCanvas(SceneDocument document, bool allowMirrored = false)
     {
-        Require(document.Canvas?.Texture?.IsValid != false, "Invalid canvas background texture.");
+        Require(document.Canvas?.Texture?.IsValid != false, L.Get("Scene.Check.Texture"));
         var canvas = document.Canvas;
         Require(canvas is not null && canvas.Projection is not null && canvas.Grid is not null, L.Get("Scene.InvalidCanvas"));
         var projection = canvas.Projection;

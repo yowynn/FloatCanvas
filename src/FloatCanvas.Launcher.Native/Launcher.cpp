@@ -7,7 +7,7 @@
 namespace fs = std::filesystem;
 
 static bool Exists(const fs::path& path) { return GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES; }
-static void Fail(const wchar_t* message) { MessageBoxW(nullptr, message, L"FloatCanvas", MB_OK | MB_ICONERROR); }
+static void Fail(const wchar_t* english, const wchar_t* chinese) { MessageBoxW(nullptr, PRIMARYLANGID(GetUserDefaultUILanguage()) == LANG_CHINESE ? chinese : english, L"FloatCanvas", MB_OK | MB_ICONERROR); }
 
 class ScopedEnvironmentValue
 {
@@ -129,7 +129,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR arguments, int)
     if (Exists(marker))
     {
         HANDLE file = CreateFileW(marker.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
-        if (file == INVALID_HANDLE_VALUE) { Fail(L"An update is being recovered. Please wait and start FloatCanvas again."); return 2; }
+        if (file == INVALID_HANDLE_VALUE) { Fail(L"An update is being recovered. Please wait and start FloatCanvas again.", L"正在恢复上次更新，请稍后重新启动浮绘。"); return 2; }
         LARGE_INTEGER size{}; DWORD read = 0;
         bool valid = GetFileSizeEx(file, &size) && size.QuadPart > 0 && size.QuadPart <= 32768;
         std::string bytes(valid ? static_cast<size_t>(size.QuadPart) : 0, '\0');
@@ -142,20 +142,20 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR arguments, int)
         valid = length > 0 && planPath.is_absolute() && planPath.filename() == L"plan.json" &&
             plan.find_first_of(L"\"\r\n") == std::wstring::npos && plan.find(L'\0') == std::wstring::npos &&
             planPath.parent_path().parent_path().filename() == L"jobs";
-        if (!valid) { Fail(L"The update recovery record is invalid. Keep the update backup and reinstall a complete official package."); return 2; }
+        if (!valid) { Fail(L"The update recovery record is invalid. Keep the update backup and reinstall a complete official package.", L"更新恢复记录无效。请保留更新备份，并重新安装完整的官方发行包。"); return 2; }
         // The installed executable cannot replace itself while mapped. A private copy
         // waits for recovery; the installed launcher exits before the worker mutates files.
         if (!recoveryCopy)
         {
             auto copy = planPath.parent_path() / L"worker" / (L"recovery-launcher-" + std::to_wstring(GetCurrentProcessId()) + L".exe");
             if (!CopyFileW(module.data(), copy.c_str(), TRUE) || !Start(copy, recoveryPrefix + directory.wstring() + L"\" " + launchArguments, 0))
-            { Fail(L"The recovery launcher could not start. Keep the update backup and try again."); return 2; }
+            { Fail(L"The recovery launcher could not start. Keep the update backup and try again.", L"无法启动恢复程序。请保留更新备份后重试。"); return 2; }
             return 0;
         }
         auto worker = planPath.parent_path() / L"worker" / L"FloatCanvas.Host.exe";
         if (!Exists(worker)) worker = planPath.parent_path() / L"worker" / L"FloatCanvas.exe";
         if (!Start(worker, L"--apply-update \"" + plan + L"\"", 120000, nullptr, true) || Exists(marker))
-        { Fail(L"The interrupted update could not yet be recovered. Keep the backup in the update job directory. No incomplete application was started."); return 2; }
+        { Fail(L"The interrupted update could not yet be recovered. Keep the backup in the update job directory. No incomplete application was started.", L"中断的更新尚未恢复。请保留更新任务目录中的备份，再次运行启动器。"); return 2; }
     }
     DWORD exitCode = 2;
     auto host = directory / L"FloatCanvas.Host.exe";
@@ -163,12 +163,12 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR arguments, int)
     if (recoveryCopy && !Exists(host)) host = directory / L"FloatCanvas.exe";
     UpdateLaunchScope update;
     if (!update.Prepare())
-    { Fail(L"FloatCanvas could not start safely for this update. Keep the update backup and try again."); return 2; }
+    { Fail(L"FloatCanvas could not start safely for this update. Keep the update backup and try again.", L"浮绘未能安全启动。请保留更新备份后重试。"); return 2; }
     bool created = false;
     if (!Start(host, launchArguments, INFINITE, &exitCode, false, &created))
     {
         if (update.Active() && created) update.AbortAfterSpawn(2);
-        Fail(L"FloatCanvas.Host.exe could not start. Extract the complete portable package before launching FloatCanvas."); return 2;
+        Fail(L"FloatCanvas.Host.exe could not start. Extract the complete portable package before launching FloatCanvas.", L"无法启动 FloatCanvas.Host.exe。请完整解压便携包后再启动浮绘。"); return 2;
     }
     return static_cast<int>(exitCode);
 }

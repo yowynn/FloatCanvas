@@ -15,7 +15,7 @@ $resource = Join-Path $output 'launcher.rc'
 $command = Join-Path $output 'build-launcher.cmd'
 $commands = @('@echo off', "call `"$vcvars`" >nul", 'if errorlevel 1 exit /b %errorlevel%',
     "rc /nologo /fo `"$output\launcher.res`" `"$resource`"", 'if errorlevel 1 exit /b %errorlevel%',
-    "cl /nologo /std:c++20 /EHsc /MT /O2 /W4 /DUNICODE /D_UNICODE `"$source`" /Fo`"$output\launcher.obj`" /Fe`"$output\FloatCanvas.exe`" /link `"$output\launcher.res`" user32.lib /SUBSYSTEM:WINDOWS /MANIFEST:EMBED /MANIFESTINPUT:`"$manifest`"", 'exit /b %errorlevel%')
+    "cl /nologo /utf-8 /std:c++20 /EHsc /MT /O2 /W4 /DUNICODE /D_UNICODE `"$source`" /Fo`"$output\launcher.obj`" /Fe`"$output\FloatCanvas.exe`" /link `"$output\launcher.res`" user32.lib /SUBSYSTEM:WINDOWS /MANIFEST:EMBED /MANIFESTINPUT:`"$manifest`"", 'exit /b %errorlevel%')
 [IO.File]::WriteAllLines($command, $commands, [Text.Encoding]::Default)
 & $env:ComSpec /d /c $command
 if ($LASTEXITCODE -ne 0) { throw "Recovery launcher build failed ($LASTEXITCODE)." }
