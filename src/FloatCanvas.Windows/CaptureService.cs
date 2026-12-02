@@ -22,15 +22,42 @@ public sealed record CapturedOutputInfo(string DeviceName, PixelBounds Bounds, l
         LastPresentTimestamp > 0 && LastPresentTimestamp < FrameBoundaryTimestamp;
 }
 
-public sealed record CapturedDesktop(PixelBounds Bounds, byte[] PngBytes)
+public sealed class CapturedDesktop : IDisposable
 {
+    private readonly byte[]? _encoded;
+    public sealed record Tile(PixelBounds Bounds, SKImage Image);
+    public CapturedDesktop(PixelBounds bounds, byte[] pngBytes) { Bounds = bounds; _encoded = pngBytes; }
+    public CapturedDesktop(PixelBounds bounds, IReadOnlyList<Tile> tiles) { Bounds = bounds; Tiles = tiles; }
+    public PixelBounds Bounds { get; }
+    public IReadOnlyList<Tile> Tiles { get; } = [];
+    public bool HasEncodedPixels => _encoded is not null;
     public IReadOnlyList<CapturedOutputInfo> Outputs { get; init; } = [];
     public DateTimeOffset CapturedAtUtc { get; init; }
+
+    public byte[] PngBytes
+    {
+        get
+        {
+            if (_encoded is not null) return _encoded;
+            using var surface = SKSurface.Create(new SKImageInfo(Bounds.Width, Bounds.Height, SKColorType.Bgra8888, SKAlphaType.Opaque))
+                ?? throw new InvalidOperationException(L.Get("Capture.BufferCreationFailed"));
+            surface.Canvas.Clear(SKColors.Black);
+            foreach (var tile in Tiles)
+                surface.Canvas.DrawImage(tile.Image, tile.Bounds.Left - Bounds.Left, tile.Bounds.Top - Bounds.Top,
+                    new SKSamplingOptions(SKFilterMode.Nearest));
+            using var image = surface.Snapshot();
+            using var encoded = image.Encode(SKEncodedImageFormat.Png, 100)
+                ?? throw new InvalidOperationException(L.Get("Capture.EncodingFailed"));
+            return encoded.ToArray();
+        }
+    }
+
+    public void Dispose() { foreach (var tile in Tiles) tile.Image.Dispose(); }
 }
 
 /// <summary>
 /// Captures SDR desktop pixels using a new DXGI duplication session for each request. The caller
-/// establishes its capture window policy on the UI thread; all GPU acquisition and PNG encoding run off-thread.
+/// establishes its capture window policy on the UI thread; GPU acquisition and pixel readback run off-thread.
 /// No old screenshot cache is used. Output timestamps are retained because monitors are not synchronized.
 /// </summary>
 public sealed class CaptureService : IDisposable
@@ -58,7 +85,7 @@ public sealed class CaptureService : IDisposable
     /// A boundary does not itself prove exclusion pixels: the caller must establish the window policy.
     /// </summary>
     public Task<CapturedDesktop> CaptureAsync(IReadOnlyList<MonitorInfo> monitors, CaptureFrameBoundary boundary,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default, PixelBounds? region = null)
     {
         ArgumentNullException.ThrowIfNull(monitors);
         var snapshot = monitors.ToArray();
@@ -74,7 +101,7 @@ public sealed class CaptureService : IDisposable
             var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _lifetime.Token);
             _active = Task.Run(() =>
             {
-                using (linked) return Capture(snapshot, boundary, linked.Token);
+                using (linked) return Capture(snapshot, boundary, linked.Token, region);
             });
             return _active;
         }
@@ -94,19 +121,27 @@ public sealed class CaptureService : IDisposable
         }
     }
 
-    private static CapturedDesktop Capture(MonitorInfo[] monitors, CaptureFrameBoundary boundary, CancellationToken cancellationToken)
+    private static CapturedDesktop Capture(MonitorInfo[] monitors, CaptureFrameBoundary boundary, CancellationToken cancellationToken, PixelBounds? region)
     {
+        using var dpi = new ThreadDpiAwarenessScope(WindowsCapabilities.Current);
         cancellationToken.ThrowIfCancellationRequested();
-        var left = monitors.Min(m => m.Bounds.Left);
-        var top = monitors.Min(m => m.Bounds.Top);
-        var width = checked(monitors.Max(m => m.Bounds.Right) - left);
-        var height = checked(monitors.Max(m => m.Bounds.Bottom) - top);
-        if ((long)width * height > 268_435_456) throw new NotSupportedException(L.Get("Capture.DesktopTooLarge"));
-        var bounds = new PixelBounds(left, top, width, height);
-        using var result = SKSurface.Create(new SKImageInfo(width, height, SKColorType.Bgra8888, SKAlphaType.Opaque))
-            ?? throw new InvalidOperationException(L.Get("Capture.BufferCreationFailed"));
-        result.Canvas.Clear(SKColors.Black);
-        var pending = monitors.ToDictionary(m => m.DeviceName, StringComparer.OrdinalIgnoreCase);
+        var crops = monitors.Select(monitor => (Monitor: monitor, Crop: region is { } area ? Intersect(monitor.Bounds, area) : monitor.Bounds))
+            .Where(item => item.Crop.Width > 0 && item.Crop.Height > 0).ToArray();
+        if (crops.Length == 0) return new CapturedDesktop(region.GetValueOrDefault(), Array.Empty<CapturedDesktop.Tile>());
+        long bytes = crops.Sum(item => (long)item.Crop.Width * item.Crop.Height * 4);
+        long budget = GC.GetGCMemoryInfo().TotalAvailableMemoryBytes / 2;
+        if (budget > 0 && bytes > budget) throw new NotSupportedException(L.Get("Capture.DesktopTooLarge"));
+        int left = crops.Min(item => item.Crop.Left), top = crops.Min(item => item.Crop.Top);
+        var bounds = new PixelBounds(left, top, checked(crops.Max(item => item.Crop.Right) - left), checked(crops.Max(item => item.Crop.Bottom) - top));
+        var pending = crops.ToDictionary(item => item.Monitor.DeviceName, StringComparer.OrdinalIgnoreCase);
+        var tiles = new List<CapturedDesktop.Tile>();
+        try { return CaptureTiles(bounds, pending, tiles, boundary, cancellationToken); }
+        catch { foreach (var tile in tiles) tile.Image.Dispose(); throw; }
+    }
+
+    private static CapturedDesktop CaptureTiles(PixelBounds bounds, Dictionary<string, (MonitorInfo Monitor, PixelBounds Crop)> pending,
+        List<CapturedDesktop.Tile> tiles, CaptureFrameBoundary boundary, CancellationToken cancellationToken)
+    {
         var captured = new List<CapturedOutputInfo>();
         using var factory = CreateDXGIFactory1<IDXGIFactory1>();
         for (uint adapterIndex = 0; ; adapterIndex++)
@@ -129,11 +164,13 @@ public sealed class CaptureService : IDisposable
                         using (output)
                         {
                             var description = output.Description;
-                            if (!description.AttachedToDesktop || !pending.TryGetValue(description.DeviceName, out var monitor)) continue;
+                            if (!description.AttachedToDesktop || !pending.TryGetValue(description.DeviceName, out var target)) continue;
+                            var (monitor, crop) = target;
                             var rect = description.DesktopCoordinates;
                             var actualBounds = new PixelBounds(rect.Left, rect.Top, rect.Right - rect.Left, rect.Bottom - rect.Top);
                             if (actualBounds != monitor.Bounds)
-                                throw new InvalidOperationException(L.Get("Capture.DisplayLayoutChanged"));
+                                throw new InvalidOperationException($"{L.Get("Capture.DisplayLayoutChanged")} ({monitor.DeviceName}, " +
+                                    $"{monitor.Bounds} / {actualBounds})");
                             if (device is null)
                             {
                                 var created = D3D11CreateDevice(adapter, DriverType.Unknown, DeviceCreationFlags.BgraSupport,
@@ -148,11 +185,13 @@ public sealed class CaptureService : IDisposable
                             // https://learn.microsoft.com/windows/win32/api/dxgi1_2/ns-dxgi1_2-dxgi_outdupl_frame_info
                             long duplicationStarted = Stopwatch.GetTimestamp();
                             using var duplication = output1.DuplicateOutput(device);
-                            var frame = CaptureOutput(duplication, device, context!, monitor, description.Rotation, boundary,
+                            var frame = CaptureOutput(duplication, device, context!, monitor, crop, description.Rotation, boundary,
                                 duplicationStarted, cancellationToken);
                             using (frame.Bitmap)
-                            using (var image = SKImage.FromBitmap(frame.Bitmap))
-                                result.Canvas.DrawImage(image, monitor.Bounds.Left - left, monitor.Bounds.Top - top, new SKSamplingOptions(SKFilterMode.Nearest));
+                            {
+                                frame.Bitmap.SetImmutable();
+                                tiles.Add(new(crop, SKImage.FromBitmap(frame.Bitmap)));
+                            }
                             captured.Add(new(monitor.DeviceName, monitor.Bounds, frame.Timestamp, RotationDegrees(description.Rotation), frame.ProtectedContentMaskedOut)
                             {
                                 FrameRequirement = boundary.Requirement, FrameBoundaryTimestamp = boundary.Timestamp,
@@ -167,14 +206,30 @@ public sealed class CaptureService : IDisposable
         }
         if (pending.Count != 0) throw new InvalidOperationException(L.Format("Capture.UnmatchedDxgiOutputs", string.Join(", ", pending.Keys)));
         cancellationToken.ThrowIfCancellationRequested();
-        using var snapshot = result.Snapshot();
-        using var encoded = snapshot.Encode(SKEncodedImageFormat.Png, 100)
-            ?? throw new InvalidOperationException(L.Get("Capture.EncodingFailed"));
-        return new(bounds, encoded.ToArray()) { Outputs = captured.AsReadOnly(), CapturedAtUtc = DateTimeOffset.UtcNow };
+        return new(bounds, tiles.AsReadOnly()) { Outputs = captured.AsReadOnly(), CapturedAtUtc = DateTimeOffset.UtcNow };
+    }
+
+    internal static PixelBounds Intersect(PixelBounds first, PixelBounds second)
+    {
+        int left = Math.Max(first.Left, second.Left), top = Math.Max(first.Top, second.Top);
+        int right = Math.Min(first.Right, second.Right), bottom = Math.Min(first.Bottom, second.Bottom);
+        return right <= left || bottom <= top ? default : new(left, top, right - left, bottom - top);
+    }
+
+    internal static PixelBounds SourceCrop(PixelBounds display, PixelBounds crop, ModeRotation rotation)
+    {
+        int x = crop.Left - display.Left, y = crop.Top - display.Top;
+        return RotationDegrees(rotation) switch
+        {
+            90 => new(y, display.Width - x - crop.Width, crop.Height, crop.Width),
+            180 => new(display.Width - x - crop.Width, display.Height - y - crop.Height, crop.Width, crop.Height),
+            270 => new(display.Height - y - crop.Height, x, crop.Height, crop.Width),
+            _ => new(x, y, crop.Width, crop.Height)
+        };
     }
 
     private static (SKBitmap Bitmap, long Timestamp, bool ProtectedContentMaskedOut, long AcquiredTimestamp) CaptureOutput(
-        IDXGIOutputDuplication duplication, ID3D11Device device, ID3D11DeviceContext context, MonitorInfo monitor,
+        IDXGIOutputDuplication duplication, ID3D11Device device, ID3D11DeviceContext context, MonitorInfo monitor, PixelBounds crop,
         ModeRotation rotation, CaptureFrameBoundary boundary, long duplicationStarted, CancellationToken cancellationToken)
     {
         var timeout = Stopwatch.StartNew();
@@ -200,18 +255,26 @@ public sealed class CaptureService : IDisposable
                     var description = texture.Description;
                     if (description.Format != Format.B8G8R8A8_UNorm)
                         throw new NotSupportedException(L.Format("Capture.UnsupportedPixelFormat", description.Format));
+                    var source = SourceCrop(monitor.Bounds, crop, rotation);
+                    var full = SourceCrop(monitor.Bounds, monitor.Bounds, rotation);
+                    if (full.Width != description.Width || full.Height != description.Height)
+                        throw new InvalidOperationException($"{L.Get("Capture.RotationOrResolutionChanged")} ({monitor.DeviceName}, " +
+                            $"{full.Width}×{full.Height} / {description.Width}×{description.Height}, {rotation})");
                     var stagingDescription = description;
+                    stagingDescription.Width = checked((uint)source.Width);
+                    stagingDescription.Height = checked((uint)source.Height);
                     stagingDescription.Usage = ResourceUsage.Staging;
                     stagingDescription.BindFlags = BindFlags.None;
                     stagingDescription.CPUAccessFlags = CpuAccessFlags.Read;
                     stagingDescription.MiscFlags = ResourceOptionFlags.None;
                     using var staging = device.CreateTexture2D(stagingDescription);
-                    context.CopyResource(staging, texture);
+                    context.CopySubresourceRegion(staging, 0, 0, 0, 0, texture, 0,
+                        new Vortice.Mathematics.Box(source.Left, source.Top, 0, source.Right, source.Bottom, 1));
                     var mapped = context.Map(staging, 0, MapMode.Read, MapFlags.None);
                     try
                     {
-                        return (CopyRotated(mapped.DataPointer, checked((int)mapped.RowPitch), checked((int)description.Width),
-                            checked((int)description.Height), monitor.Bounds, rotation, cancellationToken), info.LastPresentTime,
+                        return (CopyRotated(mapped.DataPointer, checked((int)mapped.RowPitch), source.Width,
+                            source.Height, crop, rotation, cancellationToken), info.LastPresentTime,
                             info.ProtectedContentMaskedOut, acquiredTimestamp);
                     }
                     finally { context.Unmap(staging, 0); }

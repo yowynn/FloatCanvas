@@ -86,6 +86,12 @@ internal static class CaptureFrameBoundaryTests
                         var pixel = image.GetPixel(x, y); int id = spec.Values[y * spec.Width + x];
                         Check(pixel.Blue == id && pixel.Red == id * 16 && pixel.Green == 0 && pixel.Alpha == 255,
                             "padded raw desktop rows survive every rotation without darkening or interpolation");
+                        var display = new PixelBounds(-600, -400, spec.Width, spec.Height);
+                        var crop = new PixelBounds(display.Left + x, display.Top + y, 1, 1);
+                        var source = CaptureService.SourceCrop(display, crop, rotation);
+                        using var cropped = CaptureService.CopyRotated(memory + source.Top * pitch + source.Left * 4, pitch,
+                            source.Width, source.Height, crop, rotation, CancellationToken.None);
+                        Check(cropped.GetPixel(0, 0) == pixel, "regional staging selects the same physical pixel at every rotation");
                     }
             }
             BitConverter.GetBytes(0x0000FABC).CopyTo(bytes, 0);

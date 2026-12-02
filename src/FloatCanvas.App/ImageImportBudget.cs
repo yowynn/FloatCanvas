@@ -35,14 +35,14 @@ internal static class ImageImportBudget
     {
         // A saved document may accumulate many individually valid imports. Its total pixel
         // count is not a single allocation; decoding is bounded by the renderer's cache.
-        foreach (var resource in resources) _ = ImageDecodeBudget.ReadPixelCount(resource.Data.Span);
+        foreach (var resource in resources) _ = ImageDecodeBudget.ReadPixelCount(resource);
     }
     internal static void ValidateImportBatch(IEnumerable<FloatCanvas.Core.AssetResource> resources)
     {
         long pixels = 0;
         foreach (var resource in resources)
         {
-            pixels = checked(pixels + ImageDecodeBudget.ReadPixelCount(resource.Data.Span));
+            pixels = checked(pixels + ImageDecodeBudget.ReadPixelCount(resource));
             if (pixels > ImageDecodeBudget.MaximumBatchPixels) throw new InvalidDataException(L.Get("Images.ImportCapacityExceeded"));
         }
     }

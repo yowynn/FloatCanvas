@@ -21,13 +21,13 @@ public static class AssetImport
         return new(data.ToArray(), image.Width, image.Height);
     }
 
-    internal static SKImage Decode(ReadOnlySpan<byte> bytes) => Decode(bytes, out _, out _);
+    internal static SKImage Decode(ReadOnlySpan<byte> bytes, bool snapshot = false) => Decode(bytes, out _, out _, snapshot);
 
-    private static SKImage Decode(ReadOnlySpan<byte> bytes, out bool preserveEncoded, out string mediaType)
+    private static SKImage Decode(ReadOnlySpan<byte> bytes, out bool preserveEncoded, out string mediaType, bool snapshot = false)
     {
         using var data = SKData.CreateCopy(bytes);
         using var codec = SKCodec.Create(data) ?? throw new InvalidDataException(L.Get("Images.UnsupportedOrCorrupt"));
-        ImageDecodeBudget.ValidateDimensions(codec.Info.Width, codec.Info.Height);
+        ImageDecodeBudget.ValidateCodec(codec, snapshot);
         bool animated = codec.EncodedFormat is SKEncodedImageFormat.Gif or SKEncodedImageFormat.Webp && codec.FrameCount > 1;
         if (animated || codec.EncodedFormat == SKEncodedImageFormat.Gif) AnimatedImage.Validate(codec.Info, codec.FrameCount);
         if (animated && codec.FrameInfo.Any(frame => !frame.FullyRecieved))

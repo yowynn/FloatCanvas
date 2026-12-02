@@ -149,6 +149,7 @@ internal sealed partial class DesktopSession
         }
         _documentBusy = true;
         bool inserted=false;
+        CapturedDesktop? desktop = null;
         var animationTime = _renderer.AnimationTime;
         LogSnapshot(request, "Begin", selection: selection);
         try
@@ -164,8 +165,8 @@ internal sealed partial class DesktopSession
             await Dispatcher.Yield(DispatcherPriority.Input);
             if (!CanInsert()) return;
             var displays = _host.Monitors.Select(m => new RectD(m.Bounds.Left - screenOrigin.X, m.Bounds.Top - screenOrigin.Y, m.Bounds.Width, m.Bounds.Height)).ToArray();
-            CapturedDesktop? desktop = null;
-            if (selection.Source != CaptureSource.CanvasOnly || SceneRenderer.HasLiveEffects(snapshot))
+            bool needsEffectContext = selection.Source != CaptureSource.Background && SceneRenderer.HasLiveEffects(snapshot);
+            if (selection.Source != CaptureSource.CanvasOnly || needsEffectContext)
             {
                 _cleanCaptureDepth++; StopLiveEffectsCapture();
                 try
@@ -178,8 +179,10 @@ internal sealed partial class DesktopSession
                     _diagnostics.Write("Snapshot.FrameBoundary", new { scope.Strategy, scope.FrameBoundary }, requestId: request.Id);
                     try
                     {
-                        desktop = await _documentCaptureService.CaptureAsync(_host.Monitors, scope.FrameBoundary, _documentLifetime.Token);
-                        _diagnostics.Write("Snapshot.FrameAcquired", new { desktop.CapturedAtUtc, desktop.Outputs }, requestId: request.Id);
+                        var region = needsEffectContext ? (PixelBounds?)null : CapturedDesktopPixels.DesktopSelectionBounds(selection, screenOrigin);
+                        desktop = await _documentCaptureService.CaptureAsync(_host.Monitors, scope.FrameBoundary, _documentLifetime.Token, region);
+                        _diagnostics.Write("Snapshot.FrameAcquired", new { desktop.CapturedAtUtc, desktop.Outputs, CapturedBounds = desktop.Bounds,
+                            CapturedTiles = desktop.Tiles.Select(tile => tile.Bounds).ToArray() }, requestId: request.Id);
                     }
                     finally { scope.Dispose(); LogSnapshot(request, "RestoreOutcome", status: scope.Status); }
                     if (scope.Continuation is not { } receipt)
@@ -208,6 +211,7 @@ internal sealed partial class DesktopSession
         catch (Exception ex) { ReportSnapshotFailure(request, "Exception", CaptureRestoreStatus.Failed, ex); }
         finally
         {
+            desktop?.Dispose();
             LogSnapshot(request, "End");
             if (ReferenceEquals(_snapshotCaptureRequest, request)) _snapshotCaptureRequest = null;
             _documentBusy = false; PruneDocumentResources(); RequestRender();

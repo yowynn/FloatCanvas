@@ -10,37 +10,30 @@ internal static class SnapshotImageCommand
     internal static CaptureRasterResult Render(SceneDocument committedScene, IEnumerable<AssetResource> resources,
         CaptureSelection selection, CapturedDesktop? desktop, IReadOnlyList<RectD> displays, TimeSpan animationTime = default,
         PointD screenOrigin = default, PresentationCaptureSnapshot? presentation = null, WindowRasterCapture? windows = null,
-        CanvasViewTransform? viewing = null, bool preserveLayerOpacity = false)
+        CanvasViewTransform? viewing = null, bool preserveLayerOpacity = false, bool includeBorderInPng = false)
     {
         if (!double.IsFinite(selection.BorderWidth) || selection.BorderWidth < 0)
             throw new ArgumentException(L.Get("Capture.EmptyRegion"), nameof(selection));
         selection = selection with { Points = selection.Points.ToArray() };
-        var scene = committedScene.Clone();
+        bool backgroundOnly = selection.Source == CaptureSource.Background;
+        var scene = backgroundOnly ? new SceneDocument { Viewport = committedScene.Viewport } : committedScene.Clone();
         // The new Image receives canvas opacity in the ordinary render pass, exactly once.
         if(!preserveLayerOpacity)scene.LayerOpacity = 1;
         var assets = new AssetLibrary();
-        foreach (var resource in resources) assets.Add(resource.Data.ToArray(), resource.MediaType);
+        if (!backgroundOnly) foreach (var resource in resources) assets.Add(resource);
         bool background = selection.Source != CaptureSource.CanvasOnly;
         if (background && desktop is null) throw new InvalidOperationException("Desktop pixels are required for this capture source.");
-        using var backdrop = desktop is null ? null : DesktopBackdrop.FromEncoded(
-            new(desktop.Bounds.Left - screenOrigin.X, desktop.Bounds.Top - screenOrigin.Y, desktop.Bounds.Width, desktop.Bounds.Height), desktop.PngBytes);
+        using var backdrop = desktop?.CreateBackdrop(screenOrigin);
         // A snapshot samples the fresh desktop, never the previously frozen capture.
         scene.Background = null;
-        if (selection.Source == CaptureSource.Background)
-        {
-            scene.Elements.Clear(); scene.Groups.Clear(); scene.Instances.Clear(); scene.Definitions.Clear();
-            scene.RootOrder = null; scene.Background = null;
-            scene.RootCanvasAssignments.Clear();
-            scene.Canvas.BackgroundColor = 0; scene.Canvas.Grid.Visible = false;
-            scene.Canvas.Texture = null;
-        }
+        if (backgroundOnly) { scene.Canvas.BackgroundColor = 0; scene.Canvas.Grid.Visible = false; }
         using var renderer = new SceneRenderer { AnimationTime = animationTime, ScreenBackdrop = backdrop };
         presentation?.ApplyTo(renderer);
         windows?.ApplyTo(renderer);
         // DrawBackground is disabled for CanvasOnly, but this complete backdrop remains
         // available to the dynamic mosaic's own sampling pass.
-        // Keep the body unframed so later layer edits can change the border without
-        // resampling pixels or painting over a previous baked border.
+        if (includeBorderInPng)
+            return renderer.ExportSelectionPng(scene, assets, selection, background, displays, viewing, borderOutsideDisplays: true);
         var raster = renderer.ExportSelectionPng(scene, assets, selection with { BorderWidth = 0 }, background, displays, viewing);
         // A perspective screenshot has transparent corners in its screen-aligned PNG.
         // Retain its actual contour separately so the plane edit frame excludes those corners,
@@ -50,10 +43,39 @@ internal static class SnapshotImageCommand
         {
             ImageBorderWidth = selection.BillboardLogicalBorderWidth ?? selection.BorderWidth, ImageBorderColor = selection.BorderColor,
             ImageFrame = !selection.BillboardScreenFirst && selection.BillboardDepthLine is null &&
-                (selection.PlaneToScreen ?? CanvasMapping.Create(scene).PlaneToScreen) != Projective2D.Identity
+                (selection.PlaneToScreen ?? CanvasMapping.Create(committedScene).PlaneToScreen) != Projective2D.Identity
                 ? contour.Select(point => new PointD(Math.Clamp((point.X - raster.Bounds.X) / raster.Bounds.Width, 0, 1),
                     Math.Clamp((point.Y - raster.Bounds.Y) / raster.Bounds.Height, 0, 1))).ToArray() : null
         };
+    }
+
+    internal static CapturedDesktop ComposeDesktop(SceneDocument scene, IEnumerable<AssetResource> resources,
+        CapturedDesktop desktop, PointD origin, TimeSpan animationTime, PresentationCaptureSnapshot? presentation,
+        WindowRasterCapture? windows, CanvasViewTransform viewing)
+    {
+        var assets = new AssetLibrary();
+        foreach (var resource in resources) assets.Add(resource);
+        scene.Background = null;
+        using var backdrop = desktop.CreateBackdrop(origin);
+        using var renderer = new SceneRenderer { AnimationTime = animationTime, ScreenBackdrop = backdrop };
+        presentation?.ApplyTo(renderer);
+        windows?.ApplyTo(renderer);
+        var tiles = new List<CapturedDesktop.Tile>();
+        try
+        {
+            foreach (var display in desktop.DisplayBounds())
+            {
+                var bounds = display.RelativeBounds(origin);
+                var image = renderer.RenderDesktopTile(scene, assets, bounds, viewing);
+                tiles.Add(new(display, image));
+            }
+            return new(desktop.Bounds, tiles);
+        }
+        catch
+        {
+            foreach (var tile in tiles) tile.Image.Dispose();
+            throw;
+        }
     }
 
     internal static CanvasElement Insert(EditorSession session, CaptureRasterResult raster, Projective2D? capturedPlaneToScreen = null,
@@ -75,7 +97,7 @@ internal static class SnapshotImageCommand
         CanvasMapping mapping, BillboardDepthLine? depth)
     {
         var image = PrepareBillboardElement(raster, mapping, depth);
-        image.AssetId = assets.Add(raster.PngBytes);
+        image.AssetId = AddSnapshotAsset(assets, raster);
         return image;
     }
 
@@ -120,7 +142,7 @@ internal static class SnapshotImageCommand
                 throw new InvalidOperationException(L.Get("Perspective.SnapshotOutsidePlane"));
             placement = candidate;
         }
-        string id = assets.Add(raster.PngBytes);
+        string id = AddSnapshotAsset(assets, raster);
         var image = new CanvasElement { Kind = ElementKind.Image, AssetId = id,
             Width = raster.Bounds.Width, Height = raster.Bounds.Height,
             Transform = placement is null ? screenPlacement : Affine2D.Identity,
@@ -134,4 +156,8 @@ internal static class SnapshotImageCommand
         image.ImageBorderWidth = raster.ImageBorderWidth / scale;
         if (raster.ImageBorderColor is { } color) image.Style.Stroke = color;
     }
+
+    private static string AddSnapshotAsset(AssetLibrary assets, CaptureRasterResult raster) =>
+        assets.Add(raster.PngBytes, raster.Bounds.Width * raster.Bounds.Height > ImageDecodeBudget.MaximumPixels
+            ? ImageDecodeBudget.SnapshotPngMediaType : "image/png");
 }

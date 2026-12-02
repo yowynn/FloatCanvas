@@ -1065,13 +1065,16 @@ internal sealed partial class DesktopSession : IDisposable
     }
     private Task RunCommand(Func<Task> action) => RunOnUiThreadAsync(() => RunCommandCoreAsync(action));
 
-    private async Task RunCommandCoreAsync(Func<Task> action, bool samplingColor = false)
+    private async Task RunCommandCoreAsync(Func<Task> action, bool samplingColor = false, bool prepareEditor = true)
     {
         if(DocumentOperationBusy) { UpdateStatus(L.Get("Desktop.Busy")); return; }
-        if (!samplingColor) CancelCanvasInteractionForAction();
-        _inspector?.CompletePendingEdit();
-        EndCanvasCalibration();
-        _editor.Cancel();
+        if (prepareEditor)
+        {
+            if (!samplingColor) CancelCanvasInteractionForAction();
+            _inspector?.CompletePendingEdit();
+            EndCanvasCalibration();
+            _editor.Cancel();
+        }
         try { await action(); }
         catch(OperationCanceledException) { UpdateStatus(L.Get("Desktop.Cancelled")); }
         catch(Exception ex)
@@ -1236,6 +1239,31 @@ internal sealed partial class DesktopSession : IDisposable
         AppSettingsWindow.AddSetting(general, L.Get("Feedback3.Toolbar.ShowShortcutHints"), shortcutHints);
         var passThroughLauncher = new CheckBox { IsChecked = _settings.ShowPassThroughLauncher, MinHeight = 28 };
         AppSettingsWindow.AddSetting(general, L.Get("Settings.PassThroughLauncher"), passThroughLauncher, L.Get("Settings.PassThroughLauncherHint"));
+        var captureGroup = AppSettingsWindow.AddGroup(general, L.Get("Snapshot.SettingsGroup"));
+        var captureOutput = new OverlayComboBox { MinHeight = 34 };
+        foreach (var output in Enum.GetValues<GlobalCaptureOutput>())
+            captureOutput.Items.Add(new ComboBoxItem { Content = L.Get("Snapshot.Output." + output), Tag = output });
+        captureOutput.SelectedIndex = (int)_settings.CaptureHotkeyOutput;
+        string captureOutputLabel = L.Get("Snapshot.Output");
+        System.Windows.Automation.AutomationProperties.SetName(captureOutput, captureOutputLabel);
+        captureGroup.Children.Add(PropertyPanelLayout.Row(new PropertyLabel(captureOutputLabel), captureOutput));
+        string captureDirectory = _settings.CaptureHotkeyDirectory;
+        var directoryGroup = new StackPanel { Margin = new Thickness(0, 12, 0, 0) };
+        directoryGroup.Children.Add(new PropertyLabel(L.Get("Snapshot.Directory")));
+        captureGroup.Children.Add(directoryGroup);
+        var directoryPath = new TextBlock { Text = captureDirectory, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 6) };
+        directoryGroup.Children.Add(directoryPath);
+        directoryGroup.Children.Add(SettingsAction(L.Get("Snapshot.ChooseDirectory"), () =>
+        {
+            var picker = new Microsoft.Win32.OpenFolderDialog { Title = L.Get("Snapshot.ChooseDirectory") };
+            if (Directory.Exists(captureDirectory)) picker.InitialDirectory = captureDirectory;
+            if (SessionWindowCoordinator.ShowNativeModal(window, () => picker.ShowDialog(window)) != true) return;
+            directoryPath.Text = captureDirectory = picker.FolderName;
+        }));
+        void RefreshCaptureDirectory() => directoryGroup.Visibility =
+            captureOutput.SelectedIndex == (int)GlobalCaptureOutput.ClipboardAndFile ? Visibility.Visible : Visibility.Collapsed;
+        captureOutput.SelectionChanged += (_, _) => RefreshCaptureDirectory();
+        RefreshCaptureDirectory();
         WindowsShellIntegration? shell = null;
         bool oldStartup = false;
         if (_shellIntegrationAllowed)
@@ -1308,6 +1336,8 @@ internal sealed partial class DesktopSession : IDisposable
             var oldToggle = _settings.Toggle;
             var oldHide = _settings.Hide;
             var oldGlobalBindings=_settings.GlobalCommandBindings;
+            var oldCaptureOutput = _settings.CaptureHotkeyOutput;
+            var oldCaptureDirectory = _settings.CaptureHotkeyDirectory;
             var oldTheme = _settings.Theme;
             var oldPrimaryScreenOnly = _settings.PrimaryScreenOnly;
             var oldMonitorDevice = _settings.MonitorDeviceName;
@@ -1324,6 +1354,8 @@ internal sealed partial class DesktopSession : IDisposable
                         throw new ArgumentException(FormatHotkey(binding)+": "+conflict.Name);
                 _host.RegisterCommandHotkeys(pendingGlobals);
                 _settings.GlobalCommandBindings=globalDraft;
+                _settings.CaptureHotkeyOutput = (GlobalCaptureOutput)((ComboBoxItem)captureOutput.SelectedItem).Tag;
+                _settings.CaptureHotkeyDirectory = captureDirectory;
                 _settings.HistoryVersionLimit = maximumHistory;
                 _settings.PreserveCanvasSettingsOnNewCanvas = preserveCanvas.IsChecked == true;
                 _settings.ShowPassThroughLauncher = passThroughLauncher.IsChecked == true;
@@ -1358,6 +1390,8 @@ internal sealed partial class DesktopSession : IDisposable
                     _settings.Toggle = oldToggle;
                     _settings.Hide = oldHide;
                     _settings.GlobalCommandBindings=oldGlobalBindings;
+                    _settings.CaptureHotkeyOutput = oldCaptureOutput;
+                    _settings.CaptureHotkeyDirectory = oldCaptureDirectory;
                     _settings.Theme = oldTheme;
                     _settings.PrimaryScreenOnly = oldPrimaryScreenOnly;
                     _settings.MonitorDeviceName = oldMonitorDevice;
@@ -1414,6 +1448,7 @@ internal sealed partial class DesktopSession : IDisposable
         ForgetBorrowedTool();
         if (_disposed) return;
         EmojiFontSources.Changed -= OnEmojiFontSourcesChanged;
+        _captureFeedback?.Close();
         if (ReferenceEquals(WindowRevealGate.Diagnostic, _revealDiagnostic)) WindowRevealGate.Diagnostic = null;
         FinishKeyboardNudge();
         _presentationPrivacy?.Dispose();

@@ -36,6 +36,8 @@ internal static class Program
             if (args.Contains("--property-visuals-only")) { PropertyVisualTests.Run(Assert); return 0; }
             if (args.Contains("--shortcut-system-only")) { ShortcutSystemTests.Run(Assert); return 0; }
             if (args.Contains("--frozen-global-capture-only")) { FrozenGlobalCaptureTests.Run(Assert,args.SkipWhile(a=>a!="--frozen-global-capture-only").Skip(1).First()); return 0; }
+            if (args is ["--multiscreen-capture-only", var multiscreenOutput]) { MultiscreenCaptureTests.Run(Assert, multiscreenOutput); return 0; }
+            if (args is ["--multiscreen-capture-native-only"]) { MultiscreenCaptureTests.Native(Assert); return 0; }
             if (args.Contains("--numeric-controls-only")) { NumericControlTests.Run(Assert, args.SkipWhile(a => a != "--numeric-controls-only").Skip(1).FirstOrDefault()); return 0; }
             if (args.Contains("--numeric-rails-only")) { NumericRailRangeTests.Run(Assert); return 0; }
             if (args.Contains("--numeric-pointer-regression-only")) { NumericPointerRegressionTests.Run(Assert); return 0; }

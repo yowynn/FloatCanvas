@@ -29,7 +29,13 @@ internal static class LauncherMenuTests
                 .OfType<System.Windows.Shapes.Path>().Single().Data.ToString()).ToArray();
             check(language + " every distinct main-menu command and category has its own artwork", artwork.Distinct().Count() == artwork.Length);
             var help=entries.Single(item=>Equals(item.Header,L.Get("Audit.Help")));
-            check(language+" "+theme+" Help includes welcome, guides, folders and report issue",help.Items.OfType<Controls.MenuItem>().Select(item=>item.Header).SequenceEqual(new[]{L.Get("Welcome.Open"),L.Get("Audit.UserGuide"),L.Get("Settings.Shortcuts"),L.Get("Menu.OpenInstallDirectory"),L.Get("Menu.OpenUserDataDirectory"),L.Get("Audit.ReportIssue")}));
+            check(language+" "+theme+" Help keeps screenshot access with the install and user-data folders",
+                help.Items.Cast<object>().Select(item => (item as Controls.MenuItem)?.Header).SequenceEqual(new[]
+                {
+                    L.Get("Welcome.Open"), L.Get("Audit.UserGuide"), L.Get("Settings.Shortcuts"), null,
+                    L.Get("Menu.OpenInstallDirectory"), L.Get("Menu.OpenUserDataDirectory"), L.Get("Menu.OpenScreenshotDirectory"),
+                    null, L.Get("Audit.ReportIssue")
+                }));
             string label = language + " " + theme;
             var expansion = (Controls.MenuItem)menu.Items[0];
             check(label + " the first main-menu item offers collapse with a separate Tab hint", Equals(expansion.Header, L.Get("Toolbar.Collapse")) &&

@@ -629,13 +629,13 @@ internal sealed partial class DesktopSession
         var snapshot = session.Document.Clone(); var resources = ResourceSnapshot(snapshot).ToList();
         var animationTime = _renderer.AnimationTime;
         var screenOrigin = _editor.ScreenOrigin;
+        CapturedDesktop? screenCapture = null;
         _documentBusy = true;
         try
         {
             // The native picker releases editing input and restores it asynchronously.
             // Freeze the desktop with the scene while the original input lease is still valid.
             string? captureWarning = snapshot.Kind == DocumentKind.FrozenCapture ? _documentFrozenCaptureWarning : null;
-            CapturedDesktop? screenCapture = null;
             if ((!transparent || SceneRenderer.HasLiveEffects(snapshot)) && snapshot.Kind == DocumentKind.LiveOverlay)
             {
                 var capture = await CaptureCleanDesktopAsync();
@@ -661,7 +661,7 @@ internal sealed partial class DesktopSession
             UpdateStatus(WithCaptureWarning(L.Get("Export.SavedPrefix") + Path.GetFileName(dialog.FileName), transparent ? null : captureWarning));
         }
         catch (Exception ex) when (ex is not OperationCanceledException) { ShowError(L.Get("Export.Failed") + ex.Message); }
-        finally { _documentBusy = false; PruneDocumentResources(); RequestRender(); }
+        finally { screenCapture?.Dispose(); _documentBusy = false; PruneDocumentResources(); RequestRender(); }
     }
     private static async Task WriteExportAsync(string path, byte[] bytes, CancellationToken token)
     {
@@ -691,6 +691,7 @@ internal sealed partial class DesktopSession
         var screenOrigin = _editor.ScreenOrigin;
         using var selectedWindowFrames = objects ? CaptureWindowPackage(session, selected, resources) : null;
         using var contextWindowFrames = effectContext is null ? null : CaptureWindowPackage(session, effectContext, rasterResources);
+        CapturedDesktop? screenCapture = null;
         Exception? failure = null;
         _documentBusy = true;
         try
@@ -710,7 +711,6 @@ internal sealed partial class DesktopSession
                 }
             }
             string? captureWarning = !objects && snapshot.Kind == DocumentKind.FrozenCapture ? _documentFrozenCaptureWarning : null;
-            CapturedDesktop? screenCapture = null;
             if ((!objects || SceneRenderer.HasLiveEffects(snapshot)) &&
                 (effectContext?.Kind ?? snapshot.Kind) == DocumentKind.LiveOverlay)
             {
@@ -740,7 +740,7 @@ internal sealed partial class DesktopSession
             UpdateStatus(WithCaptureWarning(objects ? L.Get("Clipboard.CopiedObjects") : L.Get("Clipboard.CopiedImage"), captureWarning));
         }
         catch (Exception ex) when (ex is not OperationCanceledException) { failure = ex; }
-        finally { _documentBusy = false; PruneDocumentResources(); ScheduleRecovery(); }
+        finally { screenCapture?.Dispose(); _documentBusy = false; PruneDocumentResources(); ScheduleRecovery(); }
         if (failure is not null)
         {
             _diagnostics.Write("Clipboard.CopyFailed", new { Cut = cut, failure.HResult }, exception: failure);
@@ -956,6 +956,7 @@ internal sealed partial class DesktopSession
             if (!ContentCurrent() || scope.Continuation is not { } receipt ||
                 !_host.TryConsumeCaptureContinuation(receipt, editingVersion, out _))
             {
+                captured.Dispose();
                 _diagnostics.Write("Capture.ResultRejected", new { scope.Status, scope.Strategy, ContentCurrent = ContentCurrent() });
                 throw new OperationCanceledException(L.Get("Desktop.Cancelled"));
             }
@@ -996,8 +997,7 @@ internal sealed partial class DesktopSession
     // fit area while placing new content at the inverse of the visible screen center.
     internal static PointD ResolveImageInsertionCenter(CanvasMapping mapping, RectD visibleScreenArea, RectD planePlacement) =>
         mapping.TryToPlane(visibleScreenArea.Center, out var center) ? center : planePlacement.Center;
-    private static DesktopBackdrop? CreateScreenBackdrop(CapturedDesktop? capture, PointD origin = default) => capture is null ? null :
-        DesktopBackdrop.FromEncoded(new(capture.Bounds.Left - origin.X, capture.Bounds.Top - origin.Y, capture.Bounds.Width, capture.Bounds.Height), capture.PngBytes);
+    private static DesktopBackdrop? CreateScreenBackdrop(CapturedDesktop? capture, PointD origin = default) => capture?.CreateBackdrop(origin);
     private PointD CenteredOrigin(RectD viewport)
     {
         return CaptureViewportPlacement.CenterOrigin(viewport, CurrentMonitor().Bounds);

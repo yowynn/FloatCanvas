@@ -667,13 +667,15 @@ public sealed partial class SceneRenderer : IDisposable
     private ImageEntry GetImageEntry(string id, AssetLibrary assets)
     {
         if (_images.TryGetValue(id, out var entry)) return entry;
-        var bytes = assets.Get(id).Data.Span;
+        var resource = assets.Get(id);
+        var bytes = resource.Data.Span;
+        bool snapshot = resource.MediaType == ImageDecodeBudget.SnapshotPngMediaType;
         // Evict before decoding, not after the entire scene has accumulated decoded images.
-        long pixels = ImageDecodeBudget.ReadPixelCount(bytes);
+        long pixels = ImageDecodeBudget.ReadPixelCount(resource);
         long workingBytes = pixels * 4 * (AnimatedImage.MayAnimate(bytes) ? 3 : 2);
         TrimImageCaches(Math.Max(0, CacheByteLimit - workingBytes));
-        var playback = AnimatedImage.TryCreate(bytes);
-        entry = playback is null ? new(AssetImport.Decode(bytes), _clock) : new(playback, _clock);
+        var playback = snapshot ? null : AnimatedImage.TryCreate(bytes);
+        entry = playback is null ? new(AssetImport.Decode(bytes, snapshot), _clock) : new(playback, _clock);
         _images.Add(id, entry); ImageDecodeCount++; return entry;
     }
 

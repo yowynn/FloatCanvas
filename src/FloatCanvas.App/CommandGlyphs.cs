@@ -31,6 +31,7 @@ internal static class CommandGlyphs
     internal const string ReportIssue = "M1,1 H15 V12 H8 L4,15 V12 H1 Z M8,3 V7 M8,9 V10";
     internal const string InstallDirectory = "M1,5 V3 H6 L8,5 H15 V14 H1 Z M5,8 L8,6 L11,8 V11 L8,13 L5,11 Z M5,8 L8,10 L11,8 M8,10 V13";
     internal const string UserDataDirectory = "M1,5 V3 H6 L8,5 H15 V14 H1 Z M8,7 A1.5,1.5 0 1 1 7.99,7 M5,13 V12 Q5,10 8,10 Q11,10 11,12 V13";
+    internal const string ScreenshotDirectory = "M1,5 V3 H6 L8,5 H15 V14 H1 Z M4,8 H12 V12 H4 Z M4,12 L7,9 L9,11 L10.5,9.5 L12,11";
     internal const string NewCanvas = "M3,1 L10,1 L14,5 L14,15 L3,15 Z M10,1 L10,5 L14,5 M6,10 L11,10 M8.5,7.5 L8.5,12.5";
     internal const string ClearCanvas = "M13.5,1.5 L8.8,6.2 M7.2,5.8 Q9,5.3 10.2,7.1 Q11.4,9.6 9.4,13.1 Q5.5,15.7 1.5,10 Q5.4,10 7.2,5.8 Z M4.1,12.7 L6.6,10.6 M6.8,14 L8.2,11.5";
     internal const string Open = "M1,4 H6 L8,6 H15 L13,14 H1 Z M1,4 V2 H6 L8,4 H13 V6";

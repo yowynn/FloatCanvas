@@ -58,7 +58,11 @@ internal sealed partial class DesktopSession
             if(hasLiveEffects && snapshot.Kind==DocumentKind.LiveOverlay)
             {
                 var captured=await CaptureCleanDesktopAsync();
-                if (!CanFinishEffect(request)) throw new OperationCanceledException("Stamp render context is no longer current.");
+                if (!CanFinishEffect(request))
+                {
+                    captured.Dispose();
+                    throw new OperationCanceledException("Stamp render context is no longer current.");
+                }
                 screenCapture = captured;
             }
             return new(snapshot,ResourceLibrary(resources), animationTime, screenCapture, request.ScreenOrigin, preparedWindows);
@@ -112,7 +116,7 @@ internal sealed partial class DesktopSession
         {
             var snapshot = target.CreateCommittedSnapshot(); snapshot.LayerOpacity = 1;
             var resources = ResourceSnapshot(snapshot).ToList();
-            var capture = await captureDesktop();
+            using var capture = await captureDesktop();
             if (!CanFinishEffectInsertion(request)) return;
             var selection = new CaptureSelection(CaptureShape.PolygonLasso, CaptureSource.BackgroundAndCanvas,
                 projectedRegion, EditorController.Corners(region).Select(regionToScreen.TransformPoint).ToArray(), 0, 0);

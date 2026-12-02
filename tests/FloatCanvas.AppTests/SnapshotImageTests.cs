@@ -16,6 +16,7 @@ internal static class SnapshotImageTests
     private static async Task RunAsync(Action<string, bool> check)
     {
         SourcePixels(check);
+        ScreenEdgeBorders(check);
         PrefabBackgroundOnly(check);
         LayerOpacityAndLiveEffects(check);
         RequestGuards(check);
@@ -23,6 +24,47 @@ internal static class SnapshotImageTests
         BillboardSnapshots(check);
         ViewedPixelsAndInsertion(check);
         await InsertAndPersistenceAsync(check);
+    }
+
+    private static void ScreenEdgeBorders(Action<string, bool> check)
+    {
+        var screen = new RectD(0, 0, 64, 48);
+        var scene = new SceneDocument { Viewport = screen };
+        using var desktop = Desktop(new(0, 0, 64, 48), (_, _) => SKColors.White);
+        var selection = Selection(CaptureSource.Background, screen) with { BorderWidth = 3, BorderColor = 0xffff0000 };
+        CaptureRasterResult Render(CaptureSelection region, params RectD[] displays) =>
+            SnapshotImageCommand.Render(scene, [], region, desktop, displays, includeBorderInPng: true);
+
+        var full = Render(selection, screen);
+        using (var image = Decode(full))
+            check("screen-edge capture keeps its full border outside all four edges", full.Bounds == new RectD(-3, -3, 70, 54) &&
+                image.GetPixel(1, 27) == SKColors.Red && image.GetPixel(35, 1) == SKColors.Red &&
+                image.GetPixel(68, 27) == SKColors.Red && image.GetPixel(35, 52) == SKColors.Red &&
+                image.GetPixel(3, 27) == SKColors.White);
+
+        var inset = Render(selection with { Bounds = new(1, 1, 62, 46) }, screen);
+        using (var image = Decode(inset))
+            check("a capture just inside the screen still keeps the part of its border beyond the edge", image.GetPixel(1, 26) == SKColors.Red &&
+                image.GetPixel(2, 26) == SKColors.Red && image.GetPixel(3, 26) == SKColors.White);
+
+        var lasso = selection with
+        {
+            Shape = CaptureShape.FreehandLasso,
+            Bounds = new(-8, 9, 44, 30),
+            Points = [new(-8, 15), new(28, 9), new(36, 24), new(25, 39), new(-8, 34)]
+        };
+        var clipped = Render(lasso, screen);
+        using (var image = Decode(clipped))
+            check("a lasso crossing the screen edge gets a border on its clipped contour", clipped.Bounds.Left == -3 &&
+                image.GetPixel(1, 18) == SKColors.Red && image.GetPixel(3, 18) == SKColors.White && image.GetPixel(0, 0).Alpha == 0);
+
+        using (var image = Decode(Render(selection, new(0, 0, 32, 48), new(32, 0, 32, 48))))
+            check("adjacent monitors have one continuous outer border and no internal seam", image.GetPixel(35, 1) == SKColors.Red &&
+                image.GetPixel(34, 27) == SKColors.White && image.GetPixel(35, 27) == SKColors.White);
+
+        using (var image = Decode(Render(selection, new(0, 0, 24, 48), new(40, 0, 24, 48))))
+            check("separate monitor regions are outlined while the middle of the gap stays transparent", image.GetPixel(27, 27) == SKColors.Red &&
+                image.GetPixel(35, 27).Alpha == 0 && image.GetPixel(42, 27) == SKColors.Red && image.GetPixel(35, 1).Alpha == 0);
     }
 
     private static void ViewedPixelsAndInsertion(Action<string, bool> check)

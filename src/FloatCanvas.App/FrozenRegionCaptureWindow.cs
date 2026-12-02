@@ -44,17 +44,35 @@ internal sealed class FrozenRegionCaptureWindow : Window
         private readonly CapturedDesktop desktop;
         private readonly EditorController editor;
         private readonly PointD origin;
-        private readonly BitmapImage image=new();
+        private readonly (PixelBounds Bounds, BitmapSource Image)[] images;
         internal CaptureSurface(CapturedDesktop desktop,EditorController editor,PointD origin)
         {
             this.desktop=desktop;this.editor=editor;this.origin=origin;Focusable=true;
-            using var stream=new MemoryStream(desktop.PngBytes);
-            image.BeginInit();image.CacheOption=BitmapCacheOption.OnLoad;image.StreamSource=stream;image.EndInit();image.Freeze();
+            images = desktop.HasEncodedPixels
+                ? [(desktop.Bounds, LoadEncoded(desktop.PngBytes))]
+                : desktop.Tiles.Select(tile => (tile.Bounds, LoadPixels(tile))).ToArray();
             editor.Changed+=InvalidateVisual;
             MouseLeftButtonDown+=(_,e)=>{CaptureMouse();Send(e.ClickCount==2?OverlayPointerKind.DoubleClick:OverlayPointerKind.Down,e);e.Handled=true;};
             MouseMove+=(_,e)=>Send(OverlayPointerKind.Move,e);
             MouseLeftButtonUp+=(_,e)=>{Send(OverlayPointerKind.Up,e);ReleaseMouseCapture();e.Handled=true;};
         }
+        private static BitmapSource LoadEncoded(byte[] png)
+        {
+            using var stream = new MemoryStream(png);
+            var image = new BitmapImage();
+            image.BeginInit(); image.CacheOption = BitmapCacheOption.OnLoad; image.StreamSource = stream; image.EndInit(); image.Freeze();
+            return image;
+        }
+
+        private static BitmapSource LoadPixels(CapturedDesktop.Tile tile)
+        {
+            using var pixels = tile.Image.PeekPixels() ?? throw new InvalidOperationException("Frozen screen pixels are unavailable.");
+            var image = BitmapSource.Create(pixels.Width, pixels.Height, 96, 96, PixelFormats.Pbgra32, null,
+                pixels.GetPixels(), checked(pixels.RowBytes * pixels.Height), pixels.RowBytes);
+            image.Freeze();
+            return image;
+        }
+
         private void Send(OverlayPointerKind kind,MouseEventArgs e)
         {
             if(ActualWidth<=0||ActualHeight<=0)return;
@@ -69,7 +87,7 @@ internal sealed class FrozenRegionCaptureWindow : Window
         protected override void OnRender(DrawingContext dc)
         {
             var bounds=new Rect(0,0,ActualWidth,ActualHeight);
-            dc.DrawImage(image,bounds);dc.DrawRectangle(new SolidColorBrush(Color.FromArgb(100,0,0,0)),null,bounds);
+            DrawFrozen(dc);dc.DrawRectangle(new SolidColorBrush(Color.FromArgb(100,0,0,0)),null,bounds);
             Point Map(PointD p)=>new((p.X+origin.X-desktop.Bounds.Left)*ActualWidth/desktop.Bounds.Width,(p.Y+origin.Y-desktop.Bounds.Top)*ActualHeight/desktop.Bounds.Height);
             if(editor.VisibleBillboardDepthLine is {} depth && depth.TryClip(new(desktop.Bounds.Left-origin.X,desktop.Bounds.Top-origin.Y,desktop.Bounds.Width,desktop.Bounds.Height),out var first,out var last))
                 dc.DrawLine(new Pen(Brushes.Orange,1.5),Map(first),Map(last));
@@ -86,8 +104,16 @@ internal sealed class FrozenRegionCaptureWindow : Window
                 var rect=new Rect(Map(new(selection.Bounds.Left,selection.Bounds.Top)),Map(new(selection.Bounds.Right,selection.Bounds.Bottom)));
                 shape=selection.Shape==CaptureShape.Ellipse?new EllipseGeometry(rect):new RectangleGeometry(rect);
             }
-            dc.PushClip(shape);dc.DrawImage(image,bounds);dc.Pop();
+            dc.PushClip(shape);DrawFrozen(dc);dc.Pop();
             dc.DrawGeometry(null,new Pen(Brushes.Black,3),shape);dc.DrawGeometry(null,new Pen(Brushes.White,1),shape);
+        }
+
+        private void DrawFrozen(DrawingContext drawing)
+        {
+            double scaleX = ActualWidth / desktop.Bounds.Width, scaleY = ActualHeight / desktop.Bounds.Height;
+            foreach (var (tile, image) in images)
+                drawing.DrawImage(image, new((tile.Left - desktop.Bounds.Left) * scaleX,
+                    (tile.Top - desktop.Bounds.Top) * scaleY, tile.Width * scaleX, tile.Height * scaleY));
         }
     }
 }

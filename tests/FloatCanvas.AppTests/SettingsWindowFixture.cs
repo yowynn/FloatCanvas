@@ -90,7 +90,7 @@ internal static class SettingsWindowFixture
             check("application toggle cannot exit editing while settings are modal", blockedToggle && host.IsEditing);
             app.Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(() =>
             {
-                typeof(OverlayHost).GetMethod("EndEditingAfterFocusLoss", PrivateInstance)!.Invoke(host, null);
+                typeof(OverlayHost).GetMethod("EndEditingAfterFocusLoss", PrivateInstance)!.Invoke(host, [nameof(SettingsWindowFixture)]);
                 closedAfterFocusLoss = !app.Windows.OfType<AppSettingsWindow>().Any();
             }));
             Invoke("ShowHotkeySettings"); Pump();
@@ -225,6 +225,17 @@ internal static class SettingsWindowFixture
                         language.SelectedIndex = originalLanguage;
                         check("reverting restart-required settings restores the save action", Equals(layout.SaveButton.Content, L.Get("Settings.Save")));
                         var navigation = controls.OfType<ListBox>().Single();
+                        var captureOutput = controls.OfType<ComboBox>().Single(box => AutomationProperties.GetName(box) == L.Get("Snapshot.Output"));
+                        var browseCaptureFolder = controls.OfType<Button>().Single(button => Equals(button.Content, L.Get("Snapshot.ChooseDirectory")));
+                        navigation.SelectedIndex = 2; Pump();
+                        check("shortcuts page contains neither screenshot setting", !captureOutput.IsVisible && !browseCaptureFolder.IsVisible);
+                        navigation.SelectedIndex = 0; Pump();
+                        check("general screenshot settings default to editing with the folder hidden", captureOutput.IsVisible &&
+                            captureOutput.SelectedIndex == 0 && !browseCaptureFolder.IsVisible);
+                        captureOutput.SelectedIndex = 2; Pump();
+                        check("copy and save reveals the screenshot folder picker", browseCaptureFolder.IsVisible);
+                        captureOutput.SelectedIndex = 1; Pump();
+                        check("clipboard only hides the folder picker", !browseCaptureFolder.IsVisible);
                         check("settings group all existing options into four categories", navigation.Items.Count == 4 && controls.OfType<ScrollViewer>().Count() == 4);
                         check("category labels fit one line without a horizontal scrollbar", ScrollViewer.GetHorizontalScrollBarVisibility(navigation) == ScrollBarVisibility.Disabled &&
                             navigation.Items.Cast<ListBoxItem>().Select(item=>(TextBlock)item.Content).All(label=>label.ActualWidth<=navigation.ActualWidth&&label.ActualHeight<=25));
@@ -246,7 +257,8 @@ internal static class SettingsWindowFixture
                         controls.OfType<TextBox>().Single(box => AutomationProperties.GetName(box) == L.Get("History.Limit")).Text = "9";
                         controls.OfType<CheckBox>().Single(box => AutomationProperties.GetName(box) == L.Get("Settings.PassThroughLauncher")).IsChecked = true;
                         controls.OfType<Button>().Single(button => Equals(button.Content, L.Get("Recovery.Cancel"))).RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Pump();
-                        check("Cancel discards draft settings and keeps the mascot disabled", !window.IsVisible && UserSettings.Load().HistoryVersionLimit == 60 && !UserSettings.Load().ShowPassThroughLauncher);
+                        check("Cancel discards draft settings and keeps the mascot disabled", !window.IsVisible && UserSettings.Load().HistoryVersionLimit == 60 && !UserSettings.Load().ShowPassThroughLauncher &&
+                            UserSettings.Load().CaptureHotkeyOutput == GlobalCaptureOutput.Canvas);
                     }
                     if (path == "toolbar-menu" && window is AppSettingsWindow settingsWindow)
                     {
@@ -257,13 +269,32 @@ internal static class SettingsWindowFixture
                         check("settings retain an explicit floating logo off preference", mascot.IsChecked == false);
                         check("preview update preference appears only in the update window", !controls.OfType<CheckBox>().Any(box => AutomationProperties.GetName(box) == L.Get("Updates.IncludePreviews")));
                         var save = settingsWindow.SaveButton;
+                        controls.OfType<ComboBox>().Single(box => AutomationProperties.GetName(box) == L.Get("Snapshot.Output")).SelectedIndex = 2;
                         limit.Text = "1001"; save.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                         Pump();
                         check("invalid history capacity reveals its category and leaves settings open", window.IsVisible && limit.IsVisible && UserSettings.Load().HistoryVersionLimit == 60);
                         limit.Text = "0"; mascot.IsChecked = true; save.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                         check("saving the actual history setting persists zero without resetting to sixty", UserSettings.Load().HistoryVersionLimit == 0);
+                        check("Save persists the selected capture hotkey action", UserSettings.Load().CaptureHotkeyOutput == GlobalCaptureOutput.ClipboardAndFile);
                         check("saving the mascot option takes effect in pass-through immediately", UserSettings.Load().ShowPassThroughLauncher && app.Windows.OfType<PassThroughLauncherWindow>().Single().IsVisible && !host.IsEditing);
                         check("saving settings preserves the preview update choice", !UserSettings.Load().IncludePrereleaseUpdates);
+                        var current = (UserSettings)typeof(DesktopSession).GetField("_settings", PrivateInstance)!.GetValue(session)!;
+                        check("a fresh profile uses the default screenshot folder", current.CaptureHotkeyDirectory == UserSettings.DefaultCaptureDirectory);
+                        current.CaptureHotkeyDirectory = Path.Combine(profile, "capture", "screenshots");
+                        current.Save();
+                        check("the help folder command creates the configured folder when missing",
+                            !Directory.Exists(current.CaptureHotkeyDirectory) &&
+                            session.EnsureScreenshotDirectory().FullName == current.CaptureHotkeyDirectory &&
+                            Directory.Exists(current.CaptureHotkeyDirectory));
+                        Invoke("ShowHotkeySettings"); Pump();
+                        var reopened = app.Windows.OfType<AppSettingsWindow>().Single(item => item.IsVisible);
+                        Descendants(reopened).OfType<ComboBox>().Single(box => AutomationProperties.GetName(box) == L.Get("Snapshot.Output")).SelectedIndex = 1;
+                        reopened.SaveButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Pump();
+                        var saved = UserSettings.Load();
+                        check("leaving file output retains the configured folder and keeps it available from Help",
+                            saved.CaptureHotkeyOutput == GlobalCaptureOutput.Clipboard &&
+                            saved.CaptureHotkeyDirectory == current.CaptureHotkeyDirectory &&
+                            session.EnsureScreenshotDirectory().FullName == saved.CaptureHotkeyDirectory);
                     }
                     if (window.IsVisible) window.Close();
                 }

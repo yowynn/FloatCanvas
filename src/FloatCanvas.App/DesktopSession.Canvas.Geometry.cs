@@ -57,7 +57,7 @@ internal sealed partial class DesktopSession
             var bounds = new RectD(quad.Min(p => p.X), quad.Min(p => p.Y), quad.Max(p => p.X) - quad.Min(p => p.X), quad.Max(p => p.Y) - quad.Min(p => p.Y));
             if (bounds.Width * bounds.Height > 64_000_000) { UpdateStatus(L.Get("Export.BufferTooLarge")); return; }
             var selection = new CaptureSelection(CaptureShape.PolygonLasso, CaptureSource.BackgroundAndCanvas, bounds, quad, 0, 0);
-            var desktop = await CaptureCleanDesktopAsync();
+            using var desktop = await CaptureCleanDesktopAsync();
             request.AcceptRestoredVersion(_host.EditingSessionVersion);
             if (!Current()) return;
             var displays = _host.Monitors.Select(m => new RectD(m.Bounds.Left - origin.X, m.Bounds.Top - origin.Y, m.Bounds.Width, m.Bounds.Height)).ToArray();

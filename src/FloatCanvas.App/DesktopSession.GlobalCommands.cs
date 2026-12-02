@@ -6,7 +6,7 @@ namespace FloatCanvas.App;
 
 internal sealed partial class DesktopSession
 {
-    private sealed record GlobalCaptureState(EditorSession Session, PointD Origin, ToolParameters Parameters, bool Visible, bool Editing);
+    private sealed record GlobalCaptureState(EditorSession Session, PointD Origin, ToolParameters Parameters, bool Visible, bool Editing, GlobalCaptureOutput Output);
     private GlobalCaptureState? _globalCapture;
     private static readonly (string Id, string Name)[] OptionalGlobalCommands = GlobalShortcutCatalog.Optional;
 
@@ -26,7 +26,8 @@ internal sealed partial class DesktopSession
             case "Global.Pointer":
                 TogglePresentationPointer(); break;
             case "Global.Capture":
-                if(_globalCapture is null)_=RunCommand(CaptureGlobalRegionAsync);
+                if (_globalCapture is null) _ = RunOnUiThreadAsync(() => RunCommandCoreAsync(CaptureGlobalRegionAsync,
+                    prepareEditor: _settings.CaptureHotkeyOutput == GlobalCaptureOutput.Canvas));
                 break;
         }
     }
@@ -36,6 +37,7 @@ internal sealed partial class DesktopSession
         if(_globalCapture is not {} state) return;
         _globalCapture=null;
         _globalCaptureWindow?.Close();
+        if (state.Output != GlobalCaptureOutput.Canvas) return;
         if(inserted) {RefreshToolbarState();RequestRender();return;}
         _editor.Cancel();
         if(!ReferenceEquals(Active,state.Session)) _editor.ReplaceSession(state.Session,state.Origin);

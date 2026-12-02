@@ -98,6 +98,7 @@
   "Menu.SystemDiagnostics": {"zh":"系统与调试","en":"System and diagnostics"},
   "Menu.OpenInstallDirectory": {"zh":"打开安装目录","en":"Open install directory"},
   "Menu.OpenUserDataDirectory": {"zh":"打开用户数据目录","en":"Open user-data directory"},
+  "Menu.OpenScreenshotDirectory": {"zh":"打开截图目录","en":"Open screenshot folder"},
   "Color.Palette": {"zh":"预设色板","en":"Palette"},
   "Color.Custom": {"zh":"自定义颜色","en":"Custom color"},
   "Color.Hex": {"zh":"HTML 色值","en":"HTML color"},

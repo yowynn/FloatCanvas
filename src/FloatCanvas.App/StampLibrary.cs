@@ -432,9 +432,7 @@ internal sealed class StampLibrary(string profileDirectory)
         return result;
     }
 
-    private static DesktopBackdrop? StampBackdrop(CapturedDesktop? capture, PointD origin, double scale) => capture is null ? null :
-        DesktopBackdrop.FromEncoded(new((capture.Bounds.Left - origin.X) * scale, (capture.Bounds.Top - origin.Y) * scale,
-            capture.Bounds.Width * scale, capture.Bounds.Height * scale), capture.PngBytes);
+    private static DesktopBackdrop? StampBackdrop(CapturedDesktop? capture, PointD origin, double scale) => capture?.CreateBackdrop(origin, scale);
 
     private static byte[] Thumbnail(byte[] png)
     {

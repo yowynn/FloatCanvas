@@ -7,10 +7,16 @@ using FloatCanvas.Core;
 
 namespace FloatCanvas.App;
 
+internal enum GlobalCaptureOutput { Canvas, Clipboard, ClipboardAndFile }
+
 internal sealed class UserSettings
 {
     public Dictionary<string, CommandChord[]> CommandBindings { get; set; } = [];
     public Dictionary<string, HotkeyBinding> GlobalCommandBindings { get; set; } = [];
+    public GlobalCaptureOutput CaptureHotkeyOutput { get; set; }
+    public string CaptureHotkeyDirectory { get; set; } = DefaultCaptureDirectory;
+    internal static string DefaultCaptureDirectory => Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.MyPictures, Environment.SpecialFolderOption.DoNotVerify), "FloatCanvas");
     public HotkeyBinding Toggle { get; set; } = HotkeyBinding.DefaultToggle;
     public HotkeyBinding Hide { get; set; } = HotkeyBinding.DefaultHide;
     // UI geometry belongs to this process only. Older settings may still contain these
@@ -55,6 +61,9 @@ internal sealed class UserSettings
         if (!File.Exists(FilePath)) return new();
         var source=new CompatibleConfiguration(FilePath);
         var settings=source.Read<UserSettings>(JsonOptions);settings.compatibility=source;
+        if (!Enum.IsDefined(settings.CaptureHotkeyOutput)) settings.CaptureHotkeyOutput = GlobalCaptureOutput.Canvas;
+        if (string.IsNullOrWhiteSpace(settings.CaptureHotkeyDirectory) || !Path.IsPathFullyQualified(settings.CaptureHotkeyDirectory))
+            settings.CaptureHotkeyDirectory = DefaultCaptureDirectory;
         settings.RemoveRetiredShortcuts();
         return settings;
     }

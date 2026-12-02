@@ -130,6 +130,7 @@ internal sealed partial class DesktopSession
         help.Items.Add(new Controls.Separator());
         Item(help,L.Get("Menu.OpenInstallDirectory"),CommandGlyphs.InstallDirectory,()=>System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(AppContext.BaseDirectory){UseShellExecute=true}));
         Item(help,L.Get("Menu.OpenUserDataDirectory"),CommandGlyphs.UserDataDirectory,()=>{System.IO.Directory.CreateDirectory(ApplicationPaths.ProfileDirectory);System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(ApplicationPaths.ProfileDirectory){UseShellExecute=true});});
+        Item(help, L.Get("Menu.OpenScreenshotDirectory"), CommandGlyphs.ScreenshotDirectory, OpenScreenshotDirectory);
         help.Items.Add(new Controls.Separator());
         Item(help, L.Get("Audit.ReportIssue"), CommandGlyphs.ReportIssue, ShowReportIssue);
         var updates = new Controls.MenuItem { Header = L.Get("Updates.Title"), Icon = CommandGlyphs.Create(CommandGlyphs.Updates) };
@@ -139,6 +140,15 @@ internal sealed partial class DesktopSession
         exit.Click += (_, _) => _ = ExitAfterSnapshotAsync("LauncherMenu"); menu.Items.Add(exit);
         return menu;
     }
+
+    private void OpenScreenshotDirectory()
+    {
+        var directory = EnsureScreenshotDirectory();
+        System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(directory.FullName) { UseShellExecute = true });
+    }
+
+    internal System.IO.DirectoryInfo EnsureScreenshotDirectory() =>
+        System.IO.Directory.CreateDirectory(_settings.CaptureHotkeyDirectory);
 
     private void RefreshToolbarExpansionMenuItem()
     {

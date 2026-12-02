@@ -494,6 +494,7 @@ internal sealed class StampLibraryWindow : Wpf.Window
         if (!canMutate() || !ReferenceEquals(session, getSession()) || session.IsTransactionActive) return;
         if (existing is not null && !Confirm(L.Format("Stamp.OverwriteQuestion", existing.Name))) return;
         var context=PrepareRendering is null ? null : await PrepareRendering(session);
+        using var capturedDesktop = context?.ScreenCapture;
         if(!canMutate() || !ReferenceEquals(session,getSession()) || session.IsTransactionActive)return;
         var saved = await library.SaveSelectionAsync(session, settings.Value.Name, settings.Value.Mode, existing?.Id,renderContext:context);
         selected = saved.Id; Refresh();

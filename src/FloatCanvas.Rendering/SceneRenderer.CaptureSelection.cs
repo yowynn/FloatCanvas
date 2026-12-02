@@ -21,11 +21,24 @@ public sealed partial class SceneRenderer
     /// <summary>
     /// Renders a selection from a complete scene without changing its viewport or live-effect
     /// sampling context. The caller prepares the source scene, including its desired layer opacity.
-    /// Display bounds are physical pixels; when provided, gaps between them remain transparent.
+    /// Display bounds limit sampled content to physical pixels. Screenshot output can
+    /// extend its border outside the visible capture contour.
     /// </summary>
     public CaptureRasterResult ExportSelectionPng(SceneDocument document, AssetLibrary assets,
         CaptureSelection selection, bool includeBackground, IReadOnlyList<RectD>? physicalDisplays = null,
-        CanvasViewTransform? viewing = null)
+        CanvasViewTransform? viewing = null, bool borderOutsideDisplays = false)
+    {
+        var (pixels, bounds) = RenderSelectionPixels(document, assets, selection, includeBackground, physicalDisplays, viewing, borderOutsideDisplays);
+        using var image = pixels;
+        bool visible = HasAlpha(image);
+        using var png = image.Encode(SKEncodedImageFormat.Png, 100)
+            ?? throw new InvalidOperationException(L.Get("Images.EncodingFailed"));
+        return new(png.ToArray(), bounds, visible);
+    }
+
+    private (SKImage Image, RectD Bounds) RenderSelectionPixels(SceneDocument document, AssetLibrary assets,
+        CaptureSelection selection, bool includeBackground, IReadOnlyList<RectD>? physicalDisplays,
+        CanvasViewTransform? viewing, bool borderOutsideDisplays)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentNullException.ThrowIfNull(document);
@@ -42,14 +55,31 @@ public sealed partial class SceneRenderer
             throw new ArgumentException(L.Get("Capture.EmptyRegion"), nameof(selection));
         var pathBounds = outline.TightBounds;
         double borderWidth = selection.BorderWidth;
+        bool drawBorder = borderWidth > 0 && (selection.BorderColor >> 24) != 0;
+        bool selectionOnOneDisplay = false;
+        using var displayBuilder = physicalDisplays is null ? null : new SKPathBuilder { FillType = SKPathFillType.Winding };
+        if (physicalDisplays is not null)
+        {
+            foreach (var display in physicalDisplays)
+            {
+                if (!Finite(display) || display.IsEmpty) continue;
+                var rect = ToRect(display.Normalize());
+                displayBuilder!.AddRect(rect);
+                selectionOnOneDisplay |= drawBorder && rect.Contains(pathBounds);
+            }
+        }
+        using var displayPath = displayBuilder?.Detach();
+        using var clippedOutline = borderOutsideDisplays && drawBorder && displayPath is not null && !selectionOnOneDisplay
+            ? filled.Op(displayPath, SKPathOp.Intersect) ?? throw new InvalidOperationException(L.Get("Capture.EmptyRegion"))
+            : null;
+        if (clippedOutline is { IsEmpty: false }) pathBounds = clippedOutline.TightBounds;
         double left = Math.Floor(pathBounds.Left - borderWidth), top = Math.Floor(pathBounds.Top - borderWidth);
         double right = Math.Ceiling(pathBounds.Right + borderWidth), bottom = Math.Ceiling(pathBounds.Bottom + borderWidth);
         if (!double.IsFinite(left) || !double.IsFinite(top) || !double.IsFinite(right) || !double.IsFinite(bottom) ||
             right - left is < 1 or > int.MaxValue || bottom - top is < 1 or > int.MaxValue)
             throw new InvalidOperationException(L.Get("Export.BufferTooLarge"));
         int width = checked((int)(right - left)), height = checked((int)(bottom - top));
-        // Skia's raster allocation and managed pixel spans use signed byte lengths.
-        if ((long)width * height > int.MaxValue / 4)
+        if (!ImageDecodeBudget.FitsCaptureDimensions(width, height, buffers: 3))
             throw new InvalidOperationException(L.Get("Export.BufferTooLarge"));
         var bounds = new RectD(left, top, width, height);
         var info = new SKImageInfo(width, height, SKColorType.Bgra8888, SKAlphaType.Premul);
@@ -60,8 +90,43 @@ public sealed partial class SceneRenderer
             ?? throw new InvalidOperationException(L.Get("Export.BufferTooLarge"));
         source.Canvas.Clear(SKColors.Transparent);
         source.Canvas.Translate(-(float)left, -(float)top);
+        DrawCaptureSource(source.Canvas, document, assets, includeBackground, viewing);
+        using var composed = source.Snapshot();
+        using var output = SKSurface.Create(info)
+            ?? throw new InvalidOperationException(L.Get("Export.BufferTooLarge"));
+        var canvas = output.Canvas;
+        canvas.Clear(SKColors.Transparent);
+        canvas.Translate(-(float)left, -(float)top);
+        int displayClip = canvas.Save();
+        if (displayPath is not null) canvas.ClipPath(displayPath, antialias: false);
+        int saved = canvas.Save();
+        canvas.ClipPath(outline, antialias: true);
+        canvas.DrawImage(composed, (float)left, (float)top, Nearest);
+        canvas.RestoreToCount(saved);
+        if (borderOutsideDisplays) canvas.RestoreToCount(displayClip);
+        if (drawBorder && clippedOutline?.IsEmpty != true)
+            DrawOutsideContour(canvas, clippedOutline ?? outline, borderWidth, selection.BorderColor);
+        return (output.Snapshot(), bounds);
+    }
+
+    public SKImage RenderDesktopTile(SceneDocument document, AssetLibrary assets, RectD display, CanvasViewTransform viewing)
+    {
+        int width = checked((int)display.Width), height = checked((int)display.Height);
+        if (!ImageDecodeBudget.FitsCaptureDimensions(width, height, buffers: 1))
+            throw new InvalidOperationException(L.Get("Export.BufferTooLarge"));
+        using var surface = SKSurface.Create(new SKImageInfo(width, height, SKColorType.Bgra8888, SKAlphaType.Premul))
+            ?? throw new InvalidOperationException(L.Get("Export.BufferTooLarge"));
+        surface.Canvas.Clear(SKColors.Transparent);
+        surface.Canvas.Translate(-(float)display.Left, -(float)display.Top);
+        DrawCaptureSource(surface.Canvas, document, assets, includeBackground: true, viewing: viewing);
+        return surface.Snapshot();
+    }
+
+    private void DrawCaptureSource(SKCanvas canvas, SceneDocument document, AssetLibrary assets, bool includeBackground,
+        CanvasViewTransform? viewing)
+    {
         var camera = viewing ?? CanvasViewTransform.Identity;
-        if (camera == CanvasViewTransform.Identity) Draw(source.Canvas, document, assets, includeBackground);
+        if (camera == CanvasViewTransform.Identity) Draw(canvas, document, assets, includeBackground);
         else
         {
             var matrix = camera.Matrix;
@@ -70,53 +135,25 @@ public sealed partial class SceneRenderer
             var originalBackdrop = ScreenBackdrop; var previousSampling = _captureViewingBackdrop;
             var previousNavigation = NavigationSource;
             if (camera.PlaneOffset != default) NavigationSource = WorldDocument(document);
-            int savedView = source.Canvas.Save();
+            int savedView = canvas.Save();
             try
             {
                 // The desktop stays in physical screen pixels. Only authored
                 // canvas content receives the local viewing camera; live filters
                 // still sample their original authored desktop positions.
-                if (includeBackground) originalBackdrop?.Draw(source.Canvas);
+                if (includeBackground) originalBackdrop?.Draw(canvas);
                 ScreenBackdrop = null; _captureViewingBackdrop = originalBackdrop;
                 var transform = new SKMatrix((float)camera.Zoom, 0, (float)camera.Offset.X,
                     0, (float)camera.Zoom, (float)camera.Offset.Y, 0, 0, 1);
-                source.Canvas.Concat(in transform);
-                Draw(source.Canvas, display, assets, includeBackground);
+                canvas.Concat(in transform);
+                Draw(canvas, display, assets, includeBackground);
             }
             finally
             {
-                source.Canvas.RestoreToCount(savedView);
+                canvas.RestoreToCount(savedView);
                 ScreenBackdrop = originalBackdrop; _captureViewingBackdrop = previousSampling; NavigationSource = previousNavigation;
             }
         }
-        using var composed = source.Snapshot();
-        using var output = SKSurface.Create(info)
-            ?? throw new InvalidOperationException(L.Get("Export.BufferTooLarge"));
-        var canvas = output.Canvas;
-        canvas.Clear(SKColors.Transparent);
-        canvas.Translate(-(float)left, -(float)top);
-        if (physicalDisplays is not null)
-        {
-            using var displayBuilder = new SKPathBuilder { FillType = SKPathFillType.Winding };
-            foreach (var display in physicalDisplays)
-            {
-                if (!Finite(display) || display.IsEmpty) continue;
-                displayBuilder.AddRect(ToRect(display.Normalize()));
-            }
-            using var displayPath = displayBuilder.Detach();
-            canvas.ClipPath(displayPath, antialias: false);
-        }
-        int saved = canvas.Save();
-        canvas.ClipPath(outline, antialias: true);
-        canvas.DrawImage(composed, (float)left, (float)top, Nearest);
-        canvas.RestoreToCount(saved);
-        if (selection.BorderWidth > 0 && (selection.BorderColor >> 24) != 0)
-            DrawOutsideContour(canvas, outline, selection.BorderWidth, selection.BorderColor);
-        using var image = output.Snapshot();
-        bool visible = HasAlpha(image);
-        using var png = image.Encode(SKEncodedImageFormat.Png, 100)
-            ?? throw new InvalidOperationException(L.Get("Images.EncodingFailed"));
-        return new(png.ToArray(), bounds, visible);
     }
 
     private static SKPath CaptureOutline(CaptureSelection selection)

@@ -4,7 +4,7 @@ using SkiaSharp;
 namespace FloatCanvas.Rendering;
 
 /// <summary>Immutable raw desktop tiles. Owned by the caller, borrowed by SceneRenderer on one thread.</summary>
-public sealed class DesktopBackdrop(IEnumerable<DesktopBackdrop.Tile> tiles) : IDisposable
+public sealed class DesktopBackdrop(IEnumerable<DesktopBackdrop.Tile> tiles, bool ownsTiles = true) : IDisposable
 {
     public sealed record Tile(RectD Bounds, SKImage Image);
     public IReadOnlyList<Tile> Tiles { get; } = tiles.ToArray();
@@ -27,11 +27,19 @@ public sealed class DesktopBackdrop(IEnumerable<DesktopBackdrop.Tile> tiles) : I
         var image = AssetImport.Decode(encoded);
         return new([new(bounds, image)]);
     }
-    public void Dispose() { foreach (var tile in Tiles) tile.Image.Dispose(); }
+    public void Dispose()
+    {
+        if (ownsTiles) foreach (var tile in Tiles) tile.Image.Dispose();
+    }
     internal void Draw(SKCanvas canvas)
     {
+        canvas.GetLocalClipBounds(out var clip);
         foreach (var tile in Tiles)
+        {
+            if (tile.Bounds.Right <= clip.Left || tile.Bounds.Left >= clip.Right ||
+                tile.Bounds.Bottom <= clip.Top || tile.Bounds.Top >= clip.Bottom) continue;
             canvas.DrawImage(tile.Image, new SKRect((float)tile.Bounds.Left,(float)tile.Bounds.Top,
                 (float)tile.Bounds.Right,(float)tile.Bounds.Bottom), new SKSamplingOptions(SKFilterMode.Linear));
+        }
     }
 }
