@@ -203,16 +203,23 @@ internal static class CanvasViewingTests
         var document = editor.Session.Document;
         string before = JsonSerializer.Serialize(document); long revision = editor.Session.ContentVersion;
         editor.Tool = EditorTool.Canvas;
+        Invoke("ToggleCanvasVisibility");
         typeof(DesktopSession).GetField("_canvasNavigationSpaceHeld", hidden)!.SetValue(desktop, true);
         Pointer(OverlayPointerKind.Wheel, OverlayMouseButton.None, 200, 100, 120);
         var camera = Field<CanvasViewTransform>("_canvasView");
-        check("Ctrl wheel uses a pointer-centered camera in the production desktop handler", Math.Abs(camera.Zoom - 1.1) < 1e-9 && camera.ToCanvas(new(200, 100)).DistanceTo(new(200, 100)) < 1e-7);
+        check("hidden Ctrl wheel reveals a pointer-centered camera", host.IsVisible && Math.Abs(camera.Zoom - 1.1) < 1e-9 && camera.ToCanvas(new(200, 100)).DistanceTo(new(200, 100)) < 1e-7);
+        Invoke("ToggleCanvasVisibility");
+        Pointer(OverlayPointerKind.Down, OverlayMouseButton.Middle, 200, 100);
+        Pointer(OverlayPointerKind.Move, OverlayMouseButton.Middle, 260, 150);
+        Pointer(OverlayPointerKind.Cancel, OverlayMouseButton.Middle, 260, 150);
+        check("cancelled hidden pan restores the camera without revealing", !host.IsVisible && Field<CanvasViewTransform>("_canvasView") == camera);
+        Set("_canvasNavigationSpaceHeld", true);
         Pointer(OverlayPointerKind.Down, OverlayMouseButton.Left, 200, 100);
         Pointer(OverlayPointerKind.Move, OverlayMouseButton.Left, 250, 130);
         Pointer(OverlayPointerKind.Up, OverlayMouseButton.Left, 250, 130);
         var panned = Field<CanvasViewTransform>("_canvasView");
         typeof(DesktopSession).GetField("_canvasNavigationSpaceHeld", hidden)!.SetValue(desktop, false);
-        check("canvas left drag pans without entering temporary object movement", panned.Offset.DistanceTo(camera.Offset + new PointD(50, 30)) < 1e-7 && !editor.IsTemporaryMove);
+        check("hidden left drag reveals the panned view on release", host.IsVisible && panned.Offset.DistanceTo(camera.Offset + new PointD(50, 30)) < 1e-7 && !editor.IsTemporaryMove);
         check("production navigation leaves project bytes and undo content unchanged", before == JsonSerializer.Serialize(document) && revision == editor.Session.ContentVersion && !editor.Session.IsTransactionActive);
         using (var snapshot = (CanvasPreviewSnapshot)Invoke("CaptureCanvasPreview")!)
             check("production preview captures the exact current viewing transform", snapshot.Context.View == panned);
@@ -222,8 +229,9 @@ internal static class CanvasViewingTests
         typeof(OverlayHost).GetProperty("IsEditing")!.SetValue(host, true);
         Invoke("CurrentGroupCanvasView");
         check("returning to editing restores the same observation", Field<CanvasViewTransform>("_canvasView") == panned);
+        Invoke("ToggleCanvasVisibility");
         Invoke("ExecuteCanvasViewing", CanvasViewingCommand.Reset);
-        check("reset view returns to identity without editing content", Field<CanvasViewTransform>("_canvasView") == CanvasViewTransform.Identity && revision == editor.Session.ContentVersion);
+        check("hidden reset reveals the default view without editing content", host.IsVisible && Field<CanvasViewTransform>("_canvasView") == CanvasViewTransform.Identity && revision == editor.Session.ContentVersion);
         foreach (bool billboard in new[] { false, true })
         foreach (double zoom in new[] { 1d, 4d })
         {

@@ -37,9 +37,19 @@ internal static class Phase2HiddenCanvasTests
             ((System.Windows.Controls.TextBlock)typeof(DesktopSession).GetField("_status", Private)!.GetValue(session)!).Text ==
                 FloatCanvas.Localization.AppText.Get("Feedback4.Canvas.Visible"));
         Invoke("ToggleCanvasVisibility"); editor.Tool = EditorTool.Select;
-        Send(OverlayPointerKind.Down, 35, 35); Send(OverlayPointerKind.Up, 35, 35);
-        check("hidden existing layers cannot be selected or moved", !host.IsVisible && editor.Session.Selection.Count == 0 &&
+        var targetPoint = editor.CurrentCanvasMapping.ElementToScreen(original).TransformPoint(new(0, 10)) + editor.CanvasOrigin;
+        foreach (var kind in new[] { OverlayPointerKind.Down, OverlayPointerKind.Up })
+            Invoke("HandleCanvasPointer", new OverlayPointerEvent(kind, new(targetPoint.X, targetPoint.Y), OverlayMouseButton.Left, OverlayModifiers.None));
+        var timeout = System.Diagnostics.Stopwatch.StartNew();
+        while (!editor.PendingPicking.IsCompleted && timeout.Elapsed < TimeSpan.FromSeconds(5))
+        {
+            var frame = new System.Windows.Threading.DispatcherFrame();
+            System.Windows.Threading.Dispatcher.CurrentDispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background, () => frame.Continue = false);
+            System.Windows.Threading.Dispatcher.PushFrame(frame);
+        }
+        check("selecting a hidden existing layer reveals it without moving it", host.IsVisible && editor.Session.Selection.SetEquals([original.Id]) &&
             editor.Session.Document.Elements.Single(item => item.Id == original.Id).Transform == Affine2D.Translation(30, 30));
+        Invoke("ToggleCanvasVisibility");
         editor.Tool = EditorTool.Rectangle;
         Send(OverlayPointerKind.Down, 300, 220); Send(OverlayPointerKind.Move, 350, 260); Send(OverlayPointerKind.Cancel, 350, 260);
         check("cancelling a hidden draft keeps the eye closed and removes only the draft", !host.IsVisible && !host.IsPreviewVisible && editor.Session.Document.Elements.Count == 2);

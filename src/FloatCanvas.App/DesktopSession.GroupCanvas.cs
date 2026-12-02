@@ -134,7 +134,7 @@ internal sealed partial class DesktopSession
         _editor.ClearPresentedScene(); _editor.SuspendPresentedPicking();
         // A mode change replaces the displayed graph without changing the
         // authored session. Refresh its runtime plans before capturing pixels.
-        RefreshGroupCanvasContext(); OnEditorChanged();
+        RefreshGroupCanvasContext(); OnEditorChanged(); RevealCanvasAfterAction();
     }
 
     private void DetachGroupInstance(EditorSession owner, Guid instanceId)

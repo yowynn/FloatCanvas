@@ -25,6 +25,7 @@ internal sealed class CanvasViewCaptureWindow : Window
     private bool closed, busy, manualWidth, syncing;
     private Task output = Task.CompletedTask;
     internal Task PendingWork => Task.WhenAll(surface.PendingPreview, output);
+    internal event Action? OutputSucceeded;
 
     internal CanvasViewCaptureWindow(MonitorInfo monitor, CanvasViewTransform camera, bool region, string scope,
         CanvasCaptureArtwork artwork, CancellationTokenSource cancellation)
@@ -150,6 +151,7 @@ internal sealed class CanvasViewCaptureWindow : Window
             if (path is not null)
             {
                 await Task.Run(() => artwork.Save(path, area, width, height, lifetime), lifetime);
+                OutputSucceeded?.Invoke();
                 if (!closed) Close();
             }
             else
@@ -157,6 +159,7 @@ internal sealed class CanvasViewCaptureWindow : Window
                 var png = await Task.Run(() => artwork.Encode(area, width, height, lifetime), lifetime);
                 if (closed || lifetime.IsCancellationRequested) return;
                 Clipboard.SetDataObject(DesktopSession.PngClipboardData(png), copy: true);
+                OutputSucceeded?.Invoke();
                 SetMessage(L.Get("Clipboard.CopiedImage"));
             }
         }

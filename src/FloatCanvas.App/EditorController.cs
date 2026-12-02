@@ -17,6 +17,7 @@ internal sealed partial class EditorController
 {
     public EditorSession Session { get; private set; }
     internal bool CanvasContentHidden { get; set; }
+    internal event Action? SelectionApplied;
     private SceneRenderer? selectionRenderer;
     private SceneRenderer SelectionRenderer
     {
@@ -440,7 +441,7 @@ internal sealed partial class EditorController
                 else EditText?.Invoke(existingText, p);
                 return;
             }
-            deselectOnClick = creating && !forceCreate && Session.Selection.Count > 0;
+            deselectOnClick = creating && !CanvasContentHidden && !forceCreate && Session.Selection.Count > 0;
             var selectionPoint = p;
             bool canSelect = !screenGesture || CurrentCanvasMapping.TryToPlane(pointerScreen, out selectionPoint) ||
                 TryBillboardSelectionInput(out selectionPoint);
@@ -575,6 +576,7 @@ internal sealed partial class EditorController
                 { CommitPointerEdit(); Session.SetSelection(clicked); }
                 else CommitPointerEdit();
             }
+            if (completed == "move" && !gestureMoved) SelectionApplied?.Invoke();
             resizeTextRenderer?.Dispose(); resizeTextRenderer = null;
             resizeTextSources.Clear();
             straightStrokeStart=null;gestureModifiers=OverlayModifiers.None;modifierTime=null; freehandCorrection = null;
@@ -591,7 +593,7 @@ internal sealed partial class EditorController
 
     internal bool IsSelectionFrameHit(PointD screen, bool includeInterior = false)
     {
-        if (CanvasContentHidden) return false;
+        if (CanvasContentHidden && InteractionTool != EditorTool.Select) return false;
         if (SelectionScreenRotationHandle is { } rotation && screen.DistanceTo(rotation) < 14 ||
             BillboardSelectionGuide is { } guide && screen.DistanceTo(guide.Center) < 12 ||
             SelectionScreenArcHandle is { } arc && screen.DistanceTo(arc) < 12 ||
@@ -755,7 +757,7 @@ internal sealed partial class EditorController
             {
                 var ids = ResolveHitSelectableNode(hit.Id, individual) is { } additiveNode ? new[] { additiveNode } : [];
                 if (ids.All(Session.Selection.Contains)) { shiftDeselectOnClick = true; shiftDeselectTarget = hit.Id; }
-                else { Session.SetSelection(Session.Selection.Union(ids)); return; }
+                else { Session.SetSelection(Session.Selection.Union(ids)); SelectionApplied?.Invoke(); return; }
             }
             var unit = ResolveHitSelectableNode(hit.Id, individual) is { } selectedNode ? new[] { selectedNode } : [];
             if (individual && !shiftDeselectOnClick || !unit.All(Session.Selection.Contains)) Session.SetSelection(unit);

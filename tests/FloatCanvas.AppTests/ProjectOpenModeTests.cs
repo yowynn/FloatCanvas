@@ -72,6 +72,13 @@ internal static class ProjectOpenModeTests
                 using var response = new DialogResponse(app, "Dialog.No");
                 Await((Task)Invoke("OpenProjectPathAsync", first)!);
                 check("opening a full project asks before replacing dirty untitled prefab placement", response.Count == 1 && Marker() == "first");
+                var readOnly = new EditorSession(Editor().Session.Document.Clone(), Editor().Session.Assets, readOnly: true);
+                Editor().ReplaceSession(readOnly, Editor().ScreenOrigin);
+                Hide();
+                int placements = readOnly.Document.Instances.Count;
+                Await((Task)Invoke("OpenProjectPathAsync", prefabPath)!);
+                check("rejected prefab placement in a hidden read-only session does not reveal", !host.IsVisible &&
+                    ReferenceEquals(Editor().Session, readOnly) && readOnly.Document.Instances.Count == placements);
                 return;
             }
             // A non-input desktop cannot grant ordinary foreground ownership. Observe

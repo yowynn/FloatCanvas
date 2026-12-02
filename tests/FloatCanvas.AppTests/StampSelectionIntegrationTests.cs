@@ -97,6 +97,15 @@ internal static class StampSelectionIntegrationTests
             check("the actual asynchronous load resumes and completes after releasing its gate", !Field<bool>(session, "_stampSelectionPending"));
             check("a later tool choice rejects the old completed stamp without entering editing", editor.Tool == EditorTool.Select &&
                 Field<object?>(session, "_selectedStamp") is null && !host.IsEditing && host.Diagnostics.All(pair => !pair.InputVisible));
+            typeof(OverlayHost).GetProperty(nameof(OverlayHost.IsEditing))!.SetValue(host, true);
+            editor.Tool = EditorTool.Stamp;
+            Set("_selectedStampId", saved.b.Id);
+            var guard = (StampPlacementRequestGuard)typeof(DesktopSession).GetProperty("StampRequestGuard", PrivateInstance)!.GetValue(session)!;
+            var request = guard.Capture(Field<long>(session, "_stampSelectionRequest"), saved.b.Id, saved.b.Revision, false, new(110, 90));
+            var placement = (Task)typeof(DesktopSession).GetMethod("ReloadStampAndPlaceAsync", PrivateInstance)!.Invoke(session, [request])!;
+            deadline = DateTime.UtcNow.AddSeconds(5);
+            while (!placement.IsCompleted && DateTime.UtcNow < deadline) { Pump(); Thread.Sleep(1); }
+            check("reloading a revised stamp while hidden completes the original placement", placement.IsCompletedSuccessfully && host.IsVisible && editor.Session.Document.Elements.Count > 0);
         }
         finally
         {

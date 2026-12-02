@@ -19,7 +19,7 @@ internal sealed partial class DesktopSession
     private void ObserveCanvasEdgePan(OverlayPointerEvent input)
     {
         if (input.Kind is OverlayPointerKind.Up or OverlayPointerKind.Cancel || !_editor.IsMovingCanvasSelection ||
-            !_host.IsEditing || !_host.IsVisible || _canvasViewPanLast is not null)
+            !_host.IsEditing || _canvasViewPanLast is not null)
         { StopCanvasEdgePan(); return; }
         if (input.Kind != OverlayPointerKind.Move) return;
         var screens = _host.Monitors.Select(monitor => new RectD(monitor.Bounds.Left, monitor.Bounds.Top, monitor.Bounds.Width, monitor.Bounds.Height)).ToArray();
@@ -35,7 +35,7 @@ internal sealed partial class DesktopSession
     }
     private void TickCanvasEdgePan()
     {
-        if (_canvasEdgePointer is not { } input || _disposed || !_host.IsEditing || !_host.IsVisible ||
+        if (_canvasEdgePointer is not { } input || _disposed || !_host.IsEditing ||
             !_editor.IsMovingCanvasSelection || !ReferenceEquals(_canvasEdgeContext, _canvasViewGroupEpoch) || _canvasEdgeKey != _canvasViewKey)
         { StopCanvasEdgePan(); return; }
         long now = Stopwatch.GetTimestamp();

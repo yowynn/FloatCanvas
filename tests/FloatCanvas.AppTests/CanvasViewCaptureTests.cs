@@ -54,6 +54,7 @@ internal static class CanvasViewCaptureTests
         foreach (var (region, singleRoot) in new[] { (false, false), (true, false), (false, true) })
         {
             rootOnly.IsChecked = singleRoot;
+            if (host.IsVisible) typeof(DesktopSession).GetMethod("ToggleCanvasVisibility", hidden)!.Invoke(session, null);
             PumpUntil(() => host.IsKeyboardIsolationActive && toolbar.IsEnabled);
             var view = region ? CanvasViewTransform.Identity :
                 CanvasViewTransform.Identity.ZoomAt(1.6, At(.5, .5)).Pan(new(11, -7));
@@ -133,6 +134,7 @@ internal static class CanvasViewCaptureTests
             item.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
             PumpUntil(() => toolbar.IsEnabled);
             if (failure is not null) throw new InvalidOperationException("Selector interaction failed.", failure);
+            PumpUntil(() => host.IsVisible);
             using var bitmap = SKBitmap.Decode(path);
             check("saved file decodes at selected dimensions", bitmap is not null && bitmap.Width == expectedWidth &&
                 bitmap.Height == (int)Math.Round(expectedWidth * outputArea.Height / outputArea.Width));
@@ -191,7 +193,47 @@ internal static class CanvasViewCaptureTests
         }
         finally { releaseRenderer.Set(); }
         PumpUntil(() => remaining?.IsCompleted == true);
+        typeof(DesktopSession).GetMethod("ChangeCanvasViewing", hidden)!.Invoke(session, [CanvasViewTransform.Identity, false]);
+        editor.Session.ExecuteSettings("prepare projected capture", document =>
+        {
+            document.Canvas.Projection = CanvasCalibration.CreateInitial(new(40, 40, 320, 240));
+            document.Canvas.Projection.Enabled = true;
+            CanvasProjectionGeometry.InitializePlane(document.Canvas);
+        });
+        editor.Session.Add(new CanvasElement { Kind = ElementKind.Rectangle, Width = 160, Height = 120,
+            Transform = Affine2D.Translation(120, 100), Style = new() { Fill = 0xff55aa55 } });
+        foreach (bool apply in new[] { false, true })
+        {
+            if (host.IsVisible) typeof(DesktopSession).GetMethod("ToggleCanvasVisibility", hidden)!.Invoke(session, null);
+            var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(30) };
+            bool opened = false;
+            timer.Tick += (_, _) =>
+            {
+                var window = app.Windows.OfType<CanvasRectificationPreviewWindow>().FirstOrDefault(item => item.IsVisible);
+                if (window is null) return;
+                opened = true;
+                timer.Stop();
+                var button = Children(window).OfType<Button>().Single(item => Equals(item.Content, L.Get(apply ? "Canvas.InsertRectifiedCapture" : "Dialog.Cancel")));
+                button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            };
+            int count = editor.Session.Document.Elements.Count;
+            var operation = (Task)typeof(DesktopSession).GetMethod("ShowCanvasRectificationPreviewAsync", hidden)!.Invoke(session, null)!;
+            timer.Start();
+            try { PumpUntil(() => operation.IsCompleted); operation.GetAwaiter().GetResult(); }
+            finally { timer.Stop(); }
+            check($"hidden rectification apply={apply} completes with the expected artwork and visibility", opened && host.IsVisible == apply &&
+                editor.Session.Document.Elements.Count == count + (apply ? 1 : 0));
+        }
         Console.WriteLine("Capture outputs: " + root);
+
+        static IEnumerable<DependencyObject> Children(DependencyObject parent)
+        {
+            foreach (var child in LogicalTreeHelper.GetChildren(parent).OfType<DependencyObject>())
+            {
+                yield return child;
+                foreach (var item in Children(child)) yield return item;
+            }
+        }
     }
 
     private sealed class CancelOnWrite(CancellationTokenSource cancellation) : MemoryStream

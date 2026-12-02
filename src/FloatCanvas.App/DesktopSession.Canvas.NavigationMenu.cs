@@ -50,7 +50,7 @@ internal sealed partial class DesktopSession
         {
             var capture = new MenuItem { Header = L.Get(region ? "ViewCapture.Region" : "ViewCapture.Current") };
             capture.Click += (_, _) => _ = RunCommand(() => CaptureCanvasViewAsync(region, currentRootOnly.IsChecked));
-            menu.Opened += (_, _) => capture.IsEnabled = _host.IsEditing && _host.IsVisible && !DocumentOperationBusy;
+            menu.Opened += (_, _) => capture.IsEnabled = _host.IsEditing && !DocumentOperationBusy;
             menu.Items.Add(capture);
         }
         menu.Items.Add(new Separator());

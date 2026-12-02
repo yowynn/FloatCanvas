@@ -26,7 +26,7 @@ internal sealed partial class EditorController
     private void StartMask()
     {
         Cancel();
-        if (Session.IsTransactionActive || CanvasContentHidden || !Session.CanInsertInEditScope || Eraser.Flow <= 0) return;
+        if (Session.IsTransactionActive || !Session.CanInsertInEditScope || Eraser.Flow <= 0) return;
         gesture = "local-erase";
         maskPickScene = PickingDocument;
         maskRevision = Session.PreviewRevision; maskScope = Session.EditScopeVersion;

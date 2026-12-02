@@ -53,9 +53,9 @@ internal sealed partial class DesktopSession
             "Layer.Up" or "Layer.Down" or "Layer.Top" or "Layer.Bottom"=>LayerOperation.Reorder, _=>null
         };
         if (operation is {} op) return Active.AnalyzeLayerOperation(op).CanExecute;
-        if (command.Id == "Selection.Rename") return _host.IsVisible && Active.Selection.Count == 1;
+        if (command.Id == "Selection.Rename") return Active.Selection.Count == 1;
         if (command.Id is "Edit.Copy" or "Selection.Properties" or "View.Selection" or "Stamp.Create" || command.Id.StartsWith("Move.",StringComparison.Ordinal))
-            return _host.IsVisible && Active.Selection.Count>0;
+            return Active.Selection.Count>0;
         return true;
     }
 
@@ -160,8 +160,13 @@ internal sealed partial class DesktopSession
         {
             case "Edit.Undo": Undo(); break;
             case "Edit.Redo": Redo(); break;
-            case "Edit.SelectAll": Active.SelectAll(); break;
-            case "Edit.Deselect": Active.SetSelection([]); break;
+            case "Edit.SelectAll":
+                Active.SelectAll();
+                if (Active.Selection.Count > 0) RevealCanvasAfterAction();
+                break;
+            case "Edit.Deselect":
+                if (Active.Selection.Count > 0) { Active.SetSelection([]); RevealCanvasAfterAction(); }
+                break;
             case "Edit.Copy": CopySelection(); break;
             case "Edit.Cut": _ = CopySelectionAsync(cut: true); break;
             case "Edit.Paste": _ = RunCommand(PasteAsync); break;
@@ -189,7 +194,11 @@ internal sealed partial class DesktopSession
         if (_editor.HasPointerGesture || Active.IsTransactionActive) return;
         if (_editor.SelectionViewingBounds is not {} screenBounds) return;
         var bounds = _canvasView.Matrix.Inverse().TransformBounds(screenBounds);
-        if (!bounds.IsEmpty) ChangeCanvasViewing(CanvasViewTransform.Fit(bounds,_canvasViewViewport,allowEnlarge:true) with {PlaneOffset=_canvasView.PlaneOffset});
+        if (!bounds.IsEmpty)
+        {
+            ChangeCanvasViewing(CanvasViewTransform.Fit(bounds,_canvasViewViewport,allowEnlarge:true) with {PlaneOffset=_canvasView.PlaneOffset});
+            RevealCanvasAfterAction();
+        }
     }
 
 }

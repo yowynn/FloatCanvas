@@ -6,7 +6,7 @@ namespace FloatCanvas.App;
 
 internal sealed partial class DesktopSession
 {
-    private bool CanApplyCanvasViewing => _host.IsEditing && _host.IsVisible && !DocumentOperationBusy &&
+    private bool CanApplyCanvasViewing => _host.IsEditing && !DocumentOperationBusy &&
         !Active.IsReadOnly && Active.CanInsertInEditScope && !Active.IsTransactionActive && !_editor.HasPointerGesture &&
         _inlineText is null && !_canvasCalibration.IsDragging && !_canvasCalibration.IsPlacing && _canvasGridCalibrationSession is null &&
         (_groupCanvasMode == GroupCanvasMode.Temporary || _prefabEditContext is null) &&
@@ -36,6 +36,7 @@ internal sealed partial class DesktopSession
             var history = new CanvasViewHistoryChange(new(key, view.ToCanvas(_canvasViewViewport.Center), view.Zoom, view.PlaneOffset),
                 new(key, _canvasViewViewport.Center, 1));
             session.ApplyCanvasView(L.Get("Canvas.ApplyView"), candidate, history);
+            RevealCanvasAfterAction();
             RefreshCanvasSettingsTarget(); RequestRender(); ScheduleRecovery();
         }
         catch (Exception error) when (error is InvalidOperationException or ArgumentException or System.IO.InvalidDataException or OverflowException)

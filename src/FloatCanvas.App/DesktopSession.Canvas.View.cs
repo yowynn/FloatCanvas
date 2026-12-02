@@ -23,7 +23,7 @@ internal sealed partial class DesktopSession
     private PointD _canvasNavigationAnchor;
     private bool _canvasNavigationSpaceHeld;
     private EditorSession? _canvasViewHistorySession;
-    private CanvasViewTransform EditingCanvasView => _host.IsEditing && _host.IsVisible ? _canvasView : CanvasViewTransform.Identity;
+    private CanvasViewTransform EditingCanvasView => _host.IsEditing ? _canvasView : CanvasViewTransform.Identity;
     private void CancelCanvasNavigationGesture()
     { _canvasViewPanLast = null; StopCanvasEdgePan(); }
 
@@ -173,6 +173,7 @@ internal sealed partial class DesktopSession
             CanvasViewingCommand.Reset => CanvasViewTransform.Identity,
             _ => throw new ArgumentOutOfRangeException(nameof(command))
         });
+        RevealCanvasAfterAction();
     }
 
     private bool HandleCanvasViewingPointer(OverlayPointerEvent input)
@@ -187,9 +188,8 @@ internal sealed partial class DesktopSession
         }
         if (_editor.InteractionTool == EditorTool.PointerPresentation && !_canvasNavigationSpaceHeld)
         { _canvasViewPanLast = null; return false; }
-        if (input.Kind == OverlayPointerKind.Cancel)
-        { bool panning = _canvasViewPanLast is not null; _canvasViewPanLast = null; return panning; }
-        if (!_host.IsEditing || !_host.IsVisible || DocumentOperationBusy)
+        if (input.Kind == OverlayPointerKind.Cancel) return CancelCanvasNavigationWithEscape();
+        if (!_host.IsEditing || DocumentOperationBusy)
         { _canvasViewPanLast = null; return false; }
         var point = new PointD(input.Position.X - _editor.CanvasOrigin.X, input.Position.Y - _editor.CanvasOrigin.Y);
         if (_canvasViewPanLast is { } previous)
@@ -201,7 +201,11 @@ internal sealed partial class DesktopSession
                     ? _canvasView.ZoomAt(_canvasView.Zoom * Math.Exp((previous.Y - point.Y) * .01), _canvasNavigationAnchor)
                     : _editor.CurrentCanvasMapping.IsPerspective ? _canvasView.PanPlane(point - previous) : _canvasView.Pan(point - previous));
             }
-            else if (input.Kind == OverlayPointerKind.Up && input.Button == _canvasNavigationMouseButton) _canvasViewPanLast = null;
+            else if (input.Kind == OverlayPointerKind.Up && input.Button == _canvasNavigationMouseButton)
+            {
+                _canvasViewPanLast = null;
+                if (_canvasView != _canvasNavigationStart) RevealCanvasAfterAction();
+            }
             return true;
         }
         bool wheel = input.Kind == OverlayPointerKind.Wheel;
@@ -214,7 +218,12 @@ internal sealed partial class DesktopSession
         if (wheel)
         {
             bool zoom = input.Modifiers == OverlayModifiers.Control;
-            if (zoom) ChangeCanvasViewing(_canvasView.ZoomAt(_canvasView.Zoom * Math.Pow(1.1, input.WheelDelta / 120d), point));
+            if (zoom)
+            {
+                var before = _canvasView;
+                ChangeCanvasViewing(before.ZoomAt(before.Zoom * Math.Pow(1.1, input.WheelDelta / 120d), point));
+                if (_canvasView != before) RevealCanvasAfterAction();
+            }
 
         }
         else

@@ -479,6 +479,8 @@ internal sealed class StampLibraryWindow : Wpf.Window
         finally { dialogOwner = null; busy = false; SetBusyControls(); }
     }
 
+    internal event Action? SelectionSaved;
+
     private async Task SaveAsync(bool overwrite)
     {
         if (!canMutate()) return;
@@ -495,6 +497,7 @@ internal sealed class StampLibraryWindow : Wpf.Window
         if(!canMutate() || !ReferenceEquals(session,getSession()) || session.IsTransactionActive)return;
         var saved = await library.SaveSelectionAsync(session, settings.Value.Name, settings.Value.Mode, existing?.Id,renderContext:context);
         selected = saved.Id; Refresh();
+        if (ReferenceEquals(session, getSession())) SelectionSaved?.Invoke();
     }
     private async Task RenameAsync()
     {

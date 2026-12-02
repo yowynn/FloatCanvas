@@ -23,6 +23,7 @@ internal sealed partial class DesktopSession
         if (_host.IsVisible) CancelLivePreparation();
         if (_snapshotCaptureRequest is not null) { CancelSnapshotCapture("CanvasHidden"); _host.SetVisible(false); SetEditing(false); return; }
         if (DocumentOperationBusy && !_host.IsEditing) return;
+        _visibilityCommandVersion++;
         _editor.Cancel();
         CloseImageDrop();
         _host.SetVisible(!_host.IsVisible);
@@ -136,14 +137,17 @@ internal sealed partial class DesktopSession
         }
         finally { _documentRecoveryGate.Release(); }
     }
-    private async Task ClearCurrentCanvasAsync()
+    private Task ClearCurrentCanvasAsync() => RunWorkspaceActionAsync(ClearCurrentRootAsync);
+
+    private async Task<bool> ClearCurrentRootAsync()
     {
-        if (DocumentOperationBusy) return;
         _inspector?.CompletePendingEdit();
         _editor.Cancel();
         var target = Active;
         var graph = new SceneGraph(target.Document);
-        if (!graph.EnumerateChildren(null).Any(id => SceneCanvasRoots.Resolve(target.Document, id, graph) == target.ActiveRootCanvas)) return;
+        if (target.IsReadOnly || !target.CanInsertInEditScope) return false;
+        if (!graph.EnumerateChildren(null).Any(id => SceneCanvasRoots.Resolve(target.Document, id, graph) == target.ActiveRootCanvas))
+            return true;
         _documentBusy = true;
         try
         {
@@ -155,6 +159,7 @@ internal sealed partial class DesktopSession
             await FlushRecoveryAsync();
             UpdateStatus(L.Get("History.Cleared"));
             RequestRender();
+            return true;
         }
         finally { _documentBusy = false; ScheduleRecovery(); }
     }
@@ -166,12 +171,11 @@ internal sealed partial class DesktopSession
         return CanvasPresetLibrary.Apply(CanvasPresetLibrary.OfficialOnly().Official.First().Parameters, new(), reference, viewport);
     }
 
-    private Task ReplaceCanvasAsync() => RunOnUiThreadAsync(ReplaceCanvasCoreAsync);
+    private Task ReplaceCanvasAsync() => RunOnUiThreadAsync(() => RunWorkspaceActionAsync(ReplaceCanvasCoreAsync));
 
-    private async Task ReplaceCanvasCoreAsync()
+    private async Task<bool> ReplaceCanvasCoreAsync()
     {
-        if (DocumentOperationBusy) return;
-        if (!await CompletePrefabEditingBeforeDocumentChangeAsync()) return;
+        if (!await CompletePrefabEditingBeforeDocumentChangeAsync()) return false;
         EndCanvasCalibration(hidePanel: true);
         _inspector?.CompletePendingEdit();
         _documentBusy = true;
@@ -180,11 +184,11 @@ internal sealed partial class DesktopSession
         {
             _editor.Cancel();
             await _documentRecoveryTask;
-            if (!await ConfirmLeaveWorkspaceAsync(requireFileBinding: true)) return;
+            if (!await ConfirmLeaveWorkspaceAsync(requireFileBinding: true)) return false;
             // Complete a self-contained archive before replacing any live document.
             await RecoveryHistory.PreserveBeforeFirstWriteAsync(_documentLifetime.Token);
-            await FlushRecoveryAsync();
             await ArchiveWorkspaceAsync();
+            await FlushRecoveryAsync();
             FinishInlineText();
             var previous = _live.Document;
             var tool = _editor.Tool;
@@ -210,6 +214,7 @@ internal sealed partial class DesktopSession
             await FlushRecoveryAsync();
             UpdateStatus(L.Get("Feedback4.Canvas.NewStarted"));
             RequestRender();
+            return true;
         }
         finally { _documentBusy = false; ScheduleRecovery(); }
     }

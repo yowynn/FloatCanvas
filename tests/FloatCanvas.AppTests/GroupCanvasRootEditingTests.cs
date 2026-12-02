@@ -41,6 +41,9 @@ internal static partial class GroupCanvasRootEditingTests
         if (!temporaryRefreshOnly && !persistentRootsOnly) Case("hidden canvas first visible frame", () => HiddenCanvasFirstFrame(check, app, root));
         if (!temporaryRefreshOnly && !persistentRootsOnly) Case("CU independent pixels", () => CuIndependentPixels(check, app, root));
         if (!temporaryRefreshOnly) Case("persistent root selector and canvas targets", () => PersistentRoots(check, app, root));
+        if (!temporaryRefreshOnly) Case("hidden zoomed stroke", () => HiddenZoomedStroke(check, app, root));
+        if (!temporaryRefreshOnly) Case("hidden independent group stroke", () => HiddenZoomedStroke(check, app, root, inGroup: true));
+        if (!temporaryRefreshOnly) Case("hidden editing commands", () => HiddenEditingCommands(check, app, root));
         if (!persistentRootsOnly) Case("ordinary temporary canvas refresh", () => TemporaryRefresh(check, app, root));
         if (!temporaryRefreshOnly && !persistentRootsOnly)
         {
@@ -134,6 +137,132 @@ internal static partial class GroupCanvasRootEditingTests
         Pump();
     }
 
+    private static void HiddenEditingCommands(Action<string, bool> check, Application app, string root)
+    {
+        using var fixture = new Fixture(app, Path.Combine(root, "hidden-editing"));
+        var toolbar = Field<Window>(fixture.Desktop, "_toolbar");
+        toolbar.ShowActivated = false;
+        toolbar.Show();
+        var editor = fixture.Editor;
+        var owner = editor.Session;
+        var shape = Box("target", 120, 110, 120, 70);
+        fixture.Reset(new SceneDocument { Viewport = new(0, 0, 800, 600), Elements = [shape] });
+        fixture.Call("ExecuteCanvasViewing", CanvasViewingCommand.Reset);
+        void Hide()
+        {
+            if (fixture.Host.IsVisible) fixture.Call("ToggleCanvasVisibility");
+            Pump();
+        }
+        void Command(string id) => fixture.Call("ExecuteEditorCommand", EditorCommandCatalog.All.Single(command => command.Id == id));
+        void Drag(PointD start, PointD end, bool cancel = false)
+        {
+            fixture.Pointer(OverlayPointerKind.Down, start);
+            fixture.Pointer(OverlayPointerKind.Move, end);
+            fixture.Pointer(cancel ? OverlayPointerKind.Cancel : OverlayPointerKind.Up, end);
+        }
+        Hide(); Command("Edit.SelectAll");
+        check("hidden select all reveals its selection", fixture.Host.IsVisible && owner.Selection.SetEquals([shape.Id]));
+        Hide(); Command("Selection.Properties");
+        var inspector = Field<InspectorWindow>(fixture.Desktop, "_inspector");
+        check("hidden properties command opens the inspector and reveals its target", fixture.Host.IsVisible && inspector.IsVisible);
+        var eye = Field<System.Windows.Controls.Button>(inspector, "visibilityAction");
+        Hide();
+        eye.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+        check("Inspector changes the layer visibility while the canvas is hidden", eye.IsEnabled && fixture.Host.IsVisible && !owner.Document.Elements.Single().Visible);
+        Hide();
+        eye.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+        check("Inspector restores a hidden layer and reveals the canvas", fixture.Host.IsVisible && owner.Document.Elements.Single().Visible);
+        Hide(); Command("Move.39");
+        check("hidden selection can move by keyboard", fixture.Host.IsVisible && owner.Document.Elements.Single().Transform.OffsetX == 121);
+        Hide();
+        Drag(new(160, 140), new(180, 165), cancel: true);
+        check("cancelled hidden move retains position and visibility", !fixture.Host.IsVisible && owner.Document.Elements.Single().Transform.OffsetX == 121);
+        Drag(new(160, 140), new(180, 165));
+        check("hidden move reveals after release", fixture.Host.IsVisible && owner.Document.Elements.Single().Transform.OffsetX == 141);
+        fixture.Call("OpenLayers"); Pump(); Hide();
+        var layers = Field<LayersWindow>(fixture.Desktop, "_layers");
+        layers.SetLayerFlag(shape.Id, visibility: false, value: true);
+        check("hidden Layers command can lock a node and reveal", owner.Document.Elements.Single().Locked && fixture.Host.IsVisible);
+        Hide(); layers.SetLayerFlag(shape.Id, visibility: false, value: false);
+        editor.Tool = EditorTool.Eraser;
+        Hide(); Drag(new(170, 155), new(180, 160), cancel: true);
+        check("cancelled hidden erasure leaves the target and stays hidden", !fixture.Host.IsVisible && owner.Document.Elements.Count == 1);
+        Drag(new(170, 155), new(180, 160));
+        check("hidden eraser removes the target and reveals", fixture.Host.IsVisible && owner.Document.Elements.Count == 0);
+        using var bitmap = new SKBitmap(100, 100);
+        bitmap.Erase(SKColors.Blue);
+        using var source = SKImage.FromBitmap(bitmap);
+        using var encoded = source.Encode(SKEncodedImageFormat.Png, 100);
+        string asset = owner.Assets.Add(encoded.ToArray());
+        var image = new CanvasElement { Kind = ElementKind.Image, AssetId = asset, Width = 100, Height = 100, Transform = Affine2D.Translation(100, 100) };
+        owner.Add(image); owner.SetSelection([image.Id]); editor.Tool = EditorTool.Crop;
+        Hide(); Drag(new(120, 120), new(170, 175));
+        check("hidden crop retains the selected image and commits its region", fixture.Host.IsVisible && owner.Document.Elements.Single().ImageCrop is { Width: < 1 });
+        var text = new CanvasElement { Kind = ElementKind.Text, Text = "Hidden text", Width = 190, Height = 70, Transform = Affine2D.Translation(240, 240),
+            Style = new() { Stroke = 0xffff0000, FontSize = 30 } };
+        owner.Add(text); owner.SetSelection([]); editor.Tool = EditorTool.Text;
+        using var textFrame = fixture.PresentNative("text-before-hide");
+        var ink = (from row in Enumerable.Range(240, 70) from column in Enumerable.Range(240, 190)
+                   where textFrame.Pixels.GetPixel(column, row) is { Red: > 200, Green: < 50, Alpha: > 220 }
+                   select new PointD(column, row)).First();
+        Hide();
+        fixture.Pointer(OverlayPointerKind.Down, ink);
+        var edit = Field<InlineTextEdit>(fixture.Desktop, "_inlineText");
+        check("hidden text hit opens the existing layer", edit.Target.Id == text.Id && !fixture.Host.IsVisible);
+        edit.Input.Text = "Updated text";
+        fixture.Call("FinishInlineText", true, true);
+        check("committing hidden text reveals the edited layer", fixture.Host.IsVisible && owner.Document.Elements.Single(item => item.Id == text.Id).Text == "Updated text");
+        var group = owner.GroupSelection("Hidden navigation")!.Value;
+        Hide(); layers.EnterGroup(group);
+        check("hidden Layers navigation enters a group and reveals", fixture.Host.IsVisible && owner.EditScopeId == group);
+        var modes = Field<CanvasModeSwitch>(layers, "groupCanvasChoice");
+        Hide();
+        var beforeMode = modes.Mode;
+        modes.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+        check("hidden preview mode switch reveals its new view", fixture.Host.IsVisible && modes.Mode != beforeMode);
+        Hide(); Command("Interaction.Cancel");
+        check("leaving a hidden group reveals the parent scope", fixture.Host.IsVisible && owner.EditScopeId is null);
+        var frozen = new EditorSession(new SceneDocument { Kind = DocumentKind.FrozenCapture, Viewport = owner.Document.Viewport }, owner.Assets);
+        Set(fixture.Desktop, "_capture", frozen); editor.ReplaceSession(frozen, editor.ScreenOrigin);
+        Hide(); fixture.Call("ActivateTool", EditorTool.CaptureRegion);
+        check("explicit return from hidden frozen canvas reveals the live document", fixture.Host.IsVisible && ReferenceEquals(editor.Session, owner));
+    }
+
+    private static void HiddenZoomedStroke(Action<string, bool> check, Application app, string root, bool inGroup = false)
+    {
+        using var fixture = new Fixture(app, Path.Combine(root, inGroup ? "hidden-group-stroke" : "hidden-camera-stroke"));
+        fixture.Reset(new SceneDocument { Viewport = new(0, 0, 800, 600) });
+        if (inGroup)
+        {
+            var owner = fixture.Editor.Session;
+            owner.Add(Box("existing content", 400, 300, 80, 60));
+            var id = owner.GroupSelection("Offset group")!.Value;
+            owner.Execute("position group", document => document.Groups.Single().Transform = Affine2D.Translation(300, 100));
+            owner.SetEditScope(id);
+            fixture.Call("SetGroupCanvasMode", GroupCanvasMode.Temporary);
+        }
+        var camera = new CanvasViewTransform(2, new(80, 50));
+        fixture.Call("ChangeCanvasViewing", camera, false);
+        fixture.Editor.Tool = EditorTool.Freehand;
+        fixture.Editor.Style.Stroke = 0xffff0000;
+        fixture.Editor.Style.StrokeWidth = 6;
+        using var before = fixture.PresentNative("before-hiding");
+        fixture.Call("ToggleCanvasVisibility"); Pump();
+        fixture.Pointer(OverlayPointerKind.Down, new(240, 210));
+        fixture.Pointer(OverlayPointerKind.Move, new(340, 210));
+        using var draft = fixture.PresentNative("zoom-pan-hidden-draft");
+        var draftInk = draft.Pixels.GetPixel(290, 210);
+        check("hidden zoomed and panned stroke previews under the pointer", !fixture.Host.IsVisible && draft.View == camera &&
+            draftInk.Red > 240 && draftInk.Green < 20 && draftInk.Alpha > 240);
+        fixture.Pointer(OverlayPointerKind.Up, new(340, 210));
+        using var result = fixture.PresentNative("zoom-pan-committed");
+        var stroke = fixture.Editor.Session.Document.Elements.Single(element => element.Kind == ElementKind.Freehand);
+        var ends = stroke.Points.Select(stroke.Transform.TransformPoint).ToArray();
+        if (!inGroup) check("zoom and pan preserve both logical stroke endpoints", camera.ToView(ends[0]).DistanceTo(new(240, 210)) < .01 &&
+            camera.ToView(ends[^1]).DistanceTo(new(340, 210)) < .01);
+        check($"zoom and pan preserve native ink across reveal inGroup={inGroup}", fixture.Host.IsVisible && result.Pixels.GetPixel(290, 210) == draftInk);
+    }
+
     private static void PersistentRoots(Action<string, bool> check, Application app, string root)
     {
         // Other cases may already have chosen and saved a mode in their shared profile.
@@ -155,9 +284,20 @@ internal static partial class GroupCanvasRootEditingTests
         check("next session restores the chosen Project preview in both the selector and the root context", modes.Mode == GroupCanvasMode.RootProject &&
             layers.CurrentGroupContext is { IsRootContext: true, Mode: GroupCanvasMode.RootProject, Export: null, Detach: null });
         int history = session.UndoCount;
+        roots.SelectedValue = RootCanvasKind.Foreground; Pump();
+        fixture.Call("ToggleCanvasVisibility"); Pump();
+        var header = Field<RootCanvasToolbarHeader>(fixture.Desktop, "_rootCanvasHeader");
+        var returnMain = Field<System.Windows.Controls.Button>(header, "returnToMain");
+        check("hidden foreground root enables the toolbar return button", returnMain.IsEnabled);
+        returnMain.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent)); Pump();
+        check("toolbar returns to Main then reveals without creating undo history", fixture.Host.IsVisible && session.ActiveRootCanvas == RootCanvasKind.Main && session.UndoCount == history);
         foreach (var rootCanvas in Enum.GetValues<RootCanvasKind>())
         {
-            roots.SelectedValue = rootCanvas; Pump(); if (modes.Mode != GroupCanvasMode.Temporary) modes.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent)); Pump();
+            bool switching = session.ActiveRootCanvas != rootCanvas;
+            if (switching) { fixture.Call("ToggleCanvasVisibility"); Pump(); }
+            roots.SelectedValue = rootCanvas; Pump();
+            if (switching) check(rootCanvas + " can be selected while hidden and reveals after the switch", roots.IsEnabled && fixture.Host.IsVisible && session.ActiveRootCanvas == rootCanvas);
+            if (modes.Mode != GroupCanvasMode.Temporary) modes.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent)); Pump();
             using (var isolated = (CanvasPreviewSnapshot)fixture.Call("CaptureCanvasPreview")!)
                 check(rootCanvas + " actual root selector command enters its independent canvas", layers.CurrentGroupContext is { IsRootContext: true, Mode: GroupCanvasMode.Temporary } &&
                     session.ActiveRootCanvas == rootCanvas && SceneEvaluation.Build(isolated.Document).Leaves.Count == 1);

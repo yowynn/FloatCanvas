@@ -158,6 +158,7 @@ internal sealed partial class DesktopSession : IDisposable
         _settings.NumberStart = _editor.NumberStart; _settings.NumberStep = _editor.NumberStep;
         document.NextNumber = _editor.NumberStart;
         _editor.Changed += OnEditorChanged;
+        _editor.SelectionApplied += RevealCanvasAfterAction;
         _editor.SceneCommitted += (owner, scope) =>
         {
             if (ReferenceEquals(owner, Active.Document)) return;
@@ -644,6 +645,7 @@ internal sealed partial class DesktopSession : IDisposable
         ValidateCanvasCalibrationSession();
         if (_liveEffectPreparation is { } pending && pending.Tool != _editor.Tool) CancelLivePreparation();
         RequestRender(); ScheduleRecovery();
+        ResumeHiddenCanvasPicking();
     }
 
     private void RequestRender()
@@ -944,7 +946,7 @@ internal sealed partial class DesktopSession : IDisposable
         _editor.Cancel(); _inspectorWanted = !_inspectorWanted;
         if (_inspector == null)
         {
-            _inspector = new InspectorWindow(() => Active, () => !DocumentOperationBusy && _host.IsVisible && !Active.IsReadOnly, hasSharedCardContext: () => _editor.HasSharedCardContext,
+            _inspector = new InspectorWindow(() => Active, () => !DocumentOperationBusy && !Active.IsReadOnly, hasSharedCardContext: () => _editor.HasSharedCardContext,
                 numberSequence: () => _editor.Numbering, addLayerToolActions: AddLayerToolActions) { Owner = _toolbar };
             ConfigurePresentationUi(_inspector);
             ConfigureWindowSourcesUi(_inspector);
@@ -971,9 +973,10 @@ internal sealed partial class DesktopSession : IDisposable
     }
     private void ShowInspectorNear(PointD point)
     {
-        if(_inspector?.IsVisible==true)return;
+        if(_inspector?.IsVisible==true) { RevealCanvasAfterAction(); return; }
         _inspectorWanted = false;
         ToggleInspectorAt(point);
+        if (_inspector?.IsVisible == true) RevealCanvasAfterAction();
     }
     private void PositionInspectorNear(PointD point)
     {

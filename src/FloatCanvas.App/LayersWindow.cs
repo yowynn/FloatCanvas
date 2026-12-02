@@ -48,6 +48,7 @@ internal sealed partial class LayersWindow : Wpf.Window
     public event Action<Guid>? DetachPrefabRequested;
     public event Action<Guid>? ExportPrefabRequested;
     public event Action<RootCanvasKind>? RootCanvasRequested;
+    internal event Action? SelectionApplied;
     private readonly Controls.WrapPanel editContext = new() { Orientation = Controls.Orientation.Horizontal };
     private string? editContextName;
     private bool editContextSource;
@@ -394,7 +395,11 @@ internal sealed partial class LayersWindow : Wpf.Window
         menu.PreparingToOpen += () =>
         {
             var session = getSession();
-            if (!session.Selection.Contains(id) && canMutate() && !session.IsTransactionActive) session.SetSelection([id]);
+            if (!session.Selection.Contains(id) && canMutate() && !session.IsTransactionActive)
+            {
+                session.SetSelection([id]);
+                if (session.Selection.Contains(id)) SelectionApplied?.Invoke();
+            }
             scopeHint.Text = SelectionScopeText(session);
             scopeItem.Visibility = SelectionOutsideList(session) > 0 ? Wpf.Visibility.Visible : Wpf.Visibility.Collapsed;
             var row = FindNode(id); bool allowed = canMutate() && !session.IsTransactionActive && row is not null;
@@ -461,7 +466,12 @@ internal sealed partial class LayersWindow : Wpf.Window
     }
     internal void SelectForContext(Guid id)
     {
-        if (canMutate() && !getSession().IsTransactionActive && rows.TryGetValue(id, out var row) && row.ParentId == getSession().EditScopeId && !getSession().Selection.Contains(id)) getSession().SetSelection([id]);
+        var session = getSession();
+        if (canMutate() && !session.IsTransactionActive && rows.TryGetValue(id, out var row) && row.ParentId == session.EditScopeId && !session.Selection.Contains(id))
+        {
+            session.SetSelection([id]);
+            if (session.Selection.Contains(id)) SelectionApplied?.Invoke();
+        }
         Refresh();
     }
     private void SelectRows()
@@ -474,7 +484,10 @@ internal sealed partial class LayersWindow : Wpf.Window
             finally { refreshing = false; }
             return;
         }
-        session.SetSelection(layers.SelectedItems.Cast<LayerTreeRow>().Select(r => r.Id)); Refresh();
+        var previous = session.Selection.ToArray();
+        session.SetSelection(layers.SelectedItems.Cast<LayerTreeRow>().Select(r => r.Id));
+        if (!session.Selection.SetEquals(previous)) SelectionApplied?.Invoke();
+        Refresh();
     }
     internal void SetLayerFlag(Guid id, bool visibility, bool value)
     {

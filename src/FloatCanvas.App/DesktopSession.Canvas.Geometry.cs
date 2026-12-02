@@ -34,7 +34,7 @@ internal sealed partial class DesktopSession
 
     private async Task ShowCanvasRectificationPreviewAsync()
     {
-        if (DocumentOperationBusy || !_host.IsEditing || !_host.IsVisible || !CanEditDisplayedCanvas || !CurrentCanvasSettings.Projection.Enabled) return;
+        if (DocumentOperationBusy || !_host.IsEditing || !CanEditDisplayedCanvas || !CurrentCanvasSettings.Projection.Enabled) return;
         _editor.Cancel(); _canvasCalibration.CancelDrag(); _canvasGridScale.Cancel();
         var target = Active;
         var canvasTarget = CaptureCanvasSettingsTarget();
@@ -45,7 +45,7 @@ internal sealed partial class DesktopSession
         var frozen = canvasTarget.CreateDisplayDocument(); var resources = ResourceSnapshot(frozen);
         var presentation = FreezePresentationCapture(target);
         using var windows = FreezeWindowSourceCapture(target);
-        bool Current() => !_disposed && !_documentStopped && !_documentExitRequested && _host.IsEditing && _host.IsVisible &&
+        bool Current() => !_disposed && !_documentStopped && !_documentExitRequested && _host.IsEditing &&
             ReferenceEquals(_canvasRectificationRequest, request) && request.MatchesContent(Active, _canvasViewEpoch, _editor.CanvasOrigin) &&
             _host.EditingSessionVersion == request.EditingVersion && canvasTarget.IsCurrent;
         _documentBusy = true;
@@ -84,6 +84,7 @@ internal sealed partial class DesktopSession
                 if (image is not null) new SceneGraph(scene).InsertElement(image, target.EditScopeId, rootCanvas: target.ActiveRootCanvas);
             });
             if (image is not null) target.SetSelection([image.Id]);
+            RevealCanvasAfterAction();
             RefreshCanvasSettingsTarget();
             ScheduleRecovery(); RequestRender();
         }

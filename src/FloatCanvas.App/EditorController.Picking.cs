@@ -130,6 +130,12 @@ internal sealed partial class EditorController
         { selectionRenderer.PresentedImages = null; selectionRenderer.WindowFrames = null; selectionRenderer.WindowOwnerContext = null; }
     }
 
+    internal void UseHiddenCanvasPicking()
+    {
+        if (presentedScene is not null) ClearPresentedScene();
+        ResumePresentedPicking();
+    }
+
     private void CancelPicking()
     {
         pendingPickingCancellation?.Cancel(); pendingPickingCancellation?.Dispose(); pendingPickingCancellation = null;

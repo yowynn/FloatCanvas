@@ -655,6 +655,7 @@ internal static class NativeInputRoutingFixture
             Elements = [new() { Kind = ElementKind.Rectangle, Width = 10, Height = 10 }] }, assets);
         SetField("_capture", capture); SetField("_captureOrigin", new PointD(42, 52));
         editor.ReplaceSession(capture, new(42, 52)); editor.Tool = EditorTool.Ellipse;
+        if (host.IsVisible) Invoke("ToggleCanvasVisibility");
         var original = (WorkspaceState)Invoke("SnapshotWorkspace")!;
         var store = Field<RecoveryStore>(session, "_recoveryStore");
         Await(store.SaveAsync(original, assets));
@@ -668,8 +669,8 @@ internal static class NativeInputRoutingFixture
         catch (IOException) { rejected = true; }
         check("archive failure rejects new canvas before replacing either live or screenshot session", rejected && ReferenceEquals(live, Field<EditorSession>(session, "_live")) &&
             ReferenceEquals(capture, Field<EditorSession>(session, "_capture")) && ReferenceEquals(editor.Session, capture));
-        check("archive failure preserves complete workspace and recovery bytes", JsonSerializer.Serialize(original) == JsonSerializer.Serialize((WorkspaceState)Invoke("SnapshotWorkspace")!) &&
-            recoveryBytes.AsSpan().SequenceEqual(File.ReadAllBytes(store.CurrentPath)));
+        check("archive failure preserves the complete workspace", JsonSerializer.Serialize(original) == JsonSerializer.Serialize((WorkspaceState)Invoke("SnapshotWorkspace")!));
+        check("archive failure preserves the recovery bytes", recoveryBytes.AsSpan().SequenceEqual(File.ReadAllBytes(store.CurrentPath)));
         check("archive failure releases busy state and preserves hidden editing", !Field<bool>(session, "_documentBusyValue") && host.IsEditing && !host.IsVisible);
 
         File.Delete(historyPath);
@@ -677,7 +678,7 @@ internal static class NativeInputRoutingFixture
         var replacement = Field<EditorSession>(session, "_live");
         check("new canvas uses configured first number and retains the active tool", !ReferenceEquals(live, replacement) && replacement.Document.Elements.Count == 0 &&
             replacement.Document.NextNumber == 7 && editor.Tool == EditorTool.Ellipse && ReferenceEquals(editor.Session, replacement));
-        check("new canvas resets screenshot while preserving hidden editing state", Field<EditorSession?>(session, "_capture") is null && host.IsEditing && !host.IsVisible &&
+        check("new canvas resets screenshot and reveals the replacement while preserving editing", Field<EditorSession?>(session, "_capture") is null && host.IsEditing && host.IsVisible &&
             Field<PointD>(session, "_captureOrigin") == default && !Field<bool>(session, "_documentBusyValue"));
         var history = (WorkspaceRecoveryHistory)typeof(DesktopSession).GetProperty("RecoveryHistory", PrivateInstance)!.GetValue(session)!;
         var entry = history.GetEntries().First(e => !e.IsCurrent);
@@ -690,7 +691,8 @@ internal static class NativeInputRoutingFixture
         check("workspace regression keeps every overlay HWND bounded to the fixture", host.Diagnostics.All(pair => pair.Bounds.Width == 640 && pair.Bounds.Height == 360));
 
         string projectPath = Path.Combine(ApplicationPaths.ProfileDirectory, FloatCanvas.Localization.AppText.CurrentLanguage.StartsWith("zh")?"示例画布.floatcanvas":"saved-project.floatcanvas");
-        var project = new SceneDocument { Elements = [new() { Kind = ElementKind.Rectangle, Width = 35, Height = 25 }], Canvas = new() { BackgroundColor = 0xFF112233 } };
+        var project = new SceneDocument { Viewport = replacement.Document.Viewport, AuthoringReference = replacement.Document.AuthoringReference,
+            Elements = [new() { Kind = ElementKind.Rectangle, Width = 35, Height = 25 }], Canvas = new() { BackgroundColor = 0xFF112233 } };
         Await(new ProjectStore().SaveAsync(projectPath, project, assets));
         Await((Task)Invoke("OpenProjectPathAsync", projectPath)!);
         var bound = Field<EditorSession>(session, "_live");
@@ -737,11 +739,14 @@ internal static class NativeInputRoutingFixture
         restoreTimer.Tick += (_, _) =>
         {
             var chooser = Application.Current.Windows.Cast<Window>().OfType<WorkspaceHistoryWindow>().FirstOrDefault();
-            if (chooser?.Content is not StackPanel panel) return;
-            var list = panel.Children.OfType<ListBox>().Single();
-            list.SelectedItem = list.Items.OfType<ListBoxItem>().First(i => ((WorkspaceRecoveryEntry)i.Tag).DirectoryPath == sourceEntry.DirectoryPath);
+            if (chooser is not { IsVisible: true }) return;
+            var list = Field<ListBox>(chooser, "list");
+            var entry = list.Items.OfType<WorkspaceRecoveryEntry>().FirstOrDefault(item => item.DirectoryPath == sourceEntry.DirectoryPath);
+            if (entry is null) return;
+            list.SelectedItem = entry;
             restoreTimer.Stop();
-            panel.Children.OfType<StackPanel>().Single().Children.OfType<Button>().First().RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            ((Grid)list.Parent).Children.OfType<StackPanel>().SelectMany(row => row.Children.OfType<Button>())
+                .Single(button => button.IsDefault).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         };
         restoreTimer.Start();
         try { Await((Task)Invoke("RestoreWorkspaceHistoryAsync")!); } finally { restoreTimer.Stop(); }
@@ -778,7 +783,8 @@ internal static class NativeInputRoutingFixture
             };
             timer.Start();try{Await(newButton.ActivateAsync());}finally{timer.Stop();}return prompted;
         }
-        check("dirty bound file opens save prompt immediately and cancel preserves its session",RespondToNew("Dialog.Cancel")&&!newButton.IsConfirming&&ReferenceEquals(dirty,Field<EditorSession>(session,"_live"))&&BoundPath(dirty)==projectPath&&dirty.Document.Elements.Count==1);
+        if (host.IsVisible) Invoke("ToggleCanvasVisibility");
+        check("cancelling new on a hidden dirty file preserves its session and visibility",RespondToNew("Dialog.Cancel")&&!host.IsVisible&&!newButton.IsConfirming&&ReferenceEquals(dirty,Field<EditorSession>(session,"_live"))&&BoundPath(dirty)==projectPath&&dirty.Document.Elements.Count==1);
         check("save and leave writes the bound file before creating an unbound blank",RespondToNew("Dialog.Yes")&&Await(new ProjectStore().LoadAsync(projectPath)).Document.Elements.Count==1&&BoundPath(Field<EditorSession>(session,"_live")) is null&&Field<EditorSession>(session,"_live").Document.Elements.Count==0);
 
         Await((Task)Invoke("OpenProjectPathAsync",projectPath)!);Pump();Invoke("RefreshBoundFileIndicator");

@@ -18,6 +18,7 @@ internal sealed partial class DesktopSession
         CancelCanvasInteractionForAction();
         FinishInlineText(); _inspector?.CompletePendingEdit();
         _editor.SelectContextTarget(new(input.Position.X-_editor.CanvasOrigin.X,input.Position.Y-_editor.CanvasOrigin.Y));
+        if (Active.Selection.Count > 0) RevealCanvasAfterAction();
         var menu = CreateCanvasContextMenu();
         menu.IsOpen = true;
         return true;

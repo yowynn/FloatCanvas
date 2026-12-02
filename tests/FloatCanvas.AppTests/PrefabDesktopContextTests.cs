@@ -44,9 +44,16 @@ internal static class PrefabDesktopContextTests
         owner.ExecuteSettings("custom camera", document => { document.Canvas.Grid.FlatOrigin = new(13, 27); document.Canvas.Grid.FlatCellSize = 17; });
         string ownerCamera = JsonSerializer.Serialize(owner.Document.Canvas);
         int before = owner.UndoCount;
+        if (host.IsVisible) Invoke("ToggleCanvasVisibility");
+        Invoke("ShowPrefabResources");
+        var resources = Field<PrefabResourcesWindow>(desktop, "_prefabResources");
+        resources.Select(created.DefinitionId);
+        var resourceButtons = Field<Dictionary<PrefabResourceAction, System.Windows.Controls.Button>>(resources, "buttons");
+        check("hidden prefab resources allow editing, placement and export", !host.IsVisible &&
+            new[] { PrefabResourceAction.Edit, PrefabResourceAction.Place, PrefabResourceAction.Export }.All(action => resourceButtons[action].IsEnabled));
         Await((Task)Invoke("EditPrefabDefinitionAsync", created.DefinitionId)!);
         var context = Field<PrefabEditContext>(desktop, "_prefabEditContext");
-        check("DesktopSession enters a detached definition session and retains its publishing owner", !ReferenceEquals(editor.Session, owner) && ReferenceEquals(context.Owner, owner));
+        check("entering a hidden prefab definition reveals the draft and retains its publishing owner", host.IsVisible && !ReferenceEquals(editor.Session, owner) && ReferenceEquals(context.Owner, owner));
         var layers = Field<LayersWindow>(desktop, "_layers");
         string untouchedOwner = JsonSerializer.Serialize(owner.Document);
         var draftSession = editor.Session; var draftRows = layers.VisibleNodes.Select(row => row.Id).ToArray();

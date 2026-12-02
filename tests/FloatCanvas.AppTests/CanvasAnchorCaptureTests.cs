@@ -136,6 +136,7 @@ internal static class CanvasAnchorCaptureTests
         var session = fixture.Editor.Session;
         session.Document.Canvas.Projection.Enabled = true; CanvasProjectionGeometry.InitializePlane(session.Document.Canvas);
         int undo = session.UndoCount;
+        fixture.Invoke("ToggleCanvasVisibility");
         fixture.StartCanvasOperation("BeginCanvasFourLines");
         check("four-line capture hides previously visible panels without altering history", !fixture.Panel.IsVisible && !fixture.Secondary.IsVisible && session.UndoCount == undo);
         PointD[][] segments = [[new(200, 200), new(500, 200)], [new(200, 500), new(500, 500)], [new(200, 200), new(200, 500)], [new(500, 200), new(500, 500)]];
@@ -154,11 +155,12 @@ internal static class CanvasAnchorCaptureTests
         check("Backspace removes only the last reference line", Field<List<CanvasReferenceLine>>(fixture.Session, "_canvasReferenceLines").Count == 3 && session.UndoCount == undo);
         fixture.Pointer(OverlayPointerKind.Down, segments[3][0]); fixture.Pointer(OverlayPointerKind.Up, segments[3][1]);
         fixture.Invoke("OnCommandInput", new OverlayKeyEvent(0x0D, OverlayModifiers.None, false)); Pump();
-        check("confirmed four-line frame creates one undo and restores previous panels", session.UndoCount == undo + 1 && fixture.Panel.IsVisible && fixture.Secondary.IsVisible && !fixture.Hidden.IsVisible);
+        check("hidden four-line frame reveals on confirmation and restores previous panels", fixture.Host.IsVisible && session.UndoCount == undo + 1 && fixture.Panel.IsVisible && fixture.Secondary.IsVisible && !fixture.Hidden.IsVisible);
         check("four-line result maps the requested frame corners", session.Document.Canvas.Projection.Quad[0].DistanceTo(new(200, 200)) < 1e-6 && session.Document.Canvas.Projection.Quad[2].DistanceTo(new(500, 500)) < 1e-6);
         session.Document.Canvas.Grid.Visible = false;
         session.Document.Canvas.Grid.Color = 0xFFFF0000;
         typeof(DesktopSession).GetField("_canvasGuideOpacity", Private)!.SetValue(fixture.Session, 0d);
+        fixture.Invoke("ToggleCanvasVisibility");
         fixture.StartCanvasOperation("BeginCanvasGridCalibration");
         fixture.Pointer(OverlayPointerKind.Down, new(230, 230)); fixture.Pointer(OverlayPointerKind.Move, new(350, 380));
         Dispatcher.CurrentDispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(() =>
@@ -210,7 +212,8 @@ internal static class CanvasAnchorCaptureTests
         fixture.StartCanvasOperation("BeginCanvasGridCalibration"); fixture.Editor.Tool = EditorTool.Select; fixture.Invoke("SynchronizeCanvasTool");
         Console.WriteLine($"SAMPLE_TOOL_EXIT active={typeof(DesktopSession).GetField("_canvasGridCalibrationSession", Private)!.GetValue(fixture.Session) is not null} panel={fixture.Panel.IsVisible} secondary={fixture.Secondary.IsVisible} tool={fixture.Editor.Tool}");
         check("switching away from Canvas cancels sampling and restores previous panels", typeof(DesktopSession).GetField("_canvasGridCalibrationSession", Private)!.GetValue(fixture.Session) is null && fixture.Panel.IsVisible);
-        fixture.AssertNoDesktopInput(check);
+        check("revealed calibration stays on the offscreen display without acquiring desktop input", fixture.Host.Diagnostics.All(window =>
+            window.Bounds.Right < 0 && !IsWindowVisible(window.InputHandle)) && !fixture.Host.IsKeyboardIsolationActive);
     }
     private static IEnumerable<DependencyObject> Descendants(DependencyObject root)
     {

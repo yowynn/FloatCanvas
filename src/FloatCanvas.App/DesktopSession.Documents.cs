@@ -469,8 +469,8 @@ internal sealed partial class DesktopSession
             if (string.Equals(Path.GetExtension(projectPath), ".floatprefab", StringComparison.OrdinalIgnoreCase))
             {
                 FinishInlineText(); _editor.Cancel(); long importFocus = _host.ForegroundLossVersion;
-                await ImportPrefabFileAsync(linked: false, selectedPath: projectPath);
-                _host.SetVisible(true);
+                if (!await ImportPrefabFileAsync(linked: false, selectedPath: projectPath)) return;
+                RevealCanvasAfterAction();
                 if (enterEditing && importFocus == _host.ForegroundLossVersion) SetEditing(true);
                 RequestRender(); return;
             }
@@ -734,6 +734,7 @@ internal sealed partial class DesktopSession
             var data = PngClipboardData(encoded.png);
             if (encoded.internalObjects is not null) data.SetData(ObjectClipboardFormat, encoded.internalObjects);
             Wpf.Clipboard.SetDataObject(data, copy: true);
+            if (!cut && objects && ReferenceEquals(session, Active)) RevealCanvasAfterAction();
             if (cut && objects && ReferenceEquals(Active, session) && session.SceneRevision == cutRevision &&
                 session.Selection.SetEquals(cutSelection)) session.DeleteSelection();
             UpdateStatus(WithCaptureWarning(objects ? L.Get("Clipboard.CopiedObjects") : L.Get("Clipboard.CopiedImage"), captureWarning));

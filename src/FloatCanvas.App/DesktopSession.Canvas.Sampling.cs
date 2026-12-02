@@ -31,7 +31,7 @@ internal sealed partial class DesktopSession
     private void BeginCanvasGridCalibration() => BeginCanvasSampling(CanvasSamplingStage.Rectangle);
     private void BeginCanvasSampling(CanvasSamplingStage stage)
     {
-        if (DocumentOperationBusy || !_host.IsEditing || !_host.IsVisible || !CanEditDisplayedCanvas || Active.IsTransactionActive ||
+        if (DocumentOperationBusy || !_host.IsEditing || !CanEditDisplayedCanvas || Active.IsTransactionActive ||
             stage != CanvasSamplingStage.Lines && !CurrentCanvasSettings.Projection.Enabled) return;
         CancelCanvasInteractionForAction();
         _editor.Cancel(); _canvasGridScale.Cancel(); _canvasCalibration.End();
@@ -54,7 +54,7 @@ internal sealed partial class DesktopSession
     private bool CanvasSamplingCurrent => _canvasGridCalibrationSession is { } session &&
         ReferenceEquals(session, Active) && _editor.Tool == EditorTool.Canvas && !DocumentOperationBusy && _canvasGridCalibrationTarget is { IsCurrent: true, IsWritable: true } &&
         session.SceneRevision == _canvasGridCalibrationRevision && !session.IsTransactionActive &&
-        _host.IsEditing && _host.IsVisible && _host.EditingSessionVersion == _canvasGridCalibrationEditingVersion;
+        _host.IsEditing && _host.EditingSessionVersion == _canvasGridCalibrationEditingVersion;
 
     private void ClearCanvasGridCalibration()
     {
@@ -251,6 +251,7 @@ internal sealed partial class DesktopSession
                 try
                 {
                     if (!target.Replace(settings, L.Get("Canvas.GridCalibration"))) return L.Get("Layers.StaleMove");
+                    RevealCanvasAfterAction();
                     ScheduleRecovery(); return null;
                 }
                 finally { _canvasGridCommitting = false; }

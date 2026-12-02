@@ -56,7 +56,7 @@ internal sealed partial class DesktopSession
     private void RepeatKeyboardNudge(object? sender, EventArgs args)
     {
         if (_keyboardNudge is not { } nudge) return;
-        if (!_host.IsVisible || DocumentOperationBusy ||
+        if (DocumentOperationBusy ||
             SessionKeyboardRouter.IsModal || OverlayContextMenu.HasOpenMenu || _inlineText is not null ||
             !_host.IsEditingChordHeld(nudge.Chord.Key, nudge.Chord.Modifiers) ||
             !ReferenceEquals(Active, nudge.Session) ||

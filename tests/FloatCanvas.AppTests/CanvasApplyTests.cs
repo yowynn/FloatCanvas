@@ -51,9 +51,10 @@ internal static class CanvasApplyTests
         var view = new CanvasViewTransform(.8, new(110, 50)); fixture.Call("ChangeCanvasViewing", view, false);
         string before = JsonSerializer.Serialize(session.Document); int history = session.UndoCount;
         var expected = Enum.GetValues<RootCanvasKind>().ToDictionary(root => root, root => view.ToView(CanvasMapping.Create(session.Document, root).ToScreen(new(100, 100))));
+        fixture.Call("ToggleCanvasVisibility");
         fixture.Call("ApplyCanvasViewing");
-        check("production apply commits root composite data and resets its complete camera " + perspective,
-            session.UndoCount == history + 1 && fixture.View == CanvasViewTransform.Identity && JsonSerializer.Serialize(session.Document) != before);
+        check("applying a hidden root view reveals the composite and resets its camera " + perspective,
+            fixture.Visible && session.UndoCount == history + 1 && fixture.View == CanvasViewTransform.Identity && JsonSerializer.Serialize(session.Document) != before);
         foreach (var leaf in document.Elements)
         {
             var root = SceneCanvasRoots.Resolve(document, leaf.Id);
@@ -340,6 +341,7 @@ internal static class CanvasApplyTests
     {
         private const BindingFlags Hidden = BindingFlags.Instance | BindingFlags.NonPublic;
         private readonly OverlayHost host;
+        internal bool Visible => host.IsVisible;
         internal DesktopSession Desktop { get; }
         internal EditorController Editor { get; }
         internal CanvasViewTransform View => (CanvasViewTransform)typeof(DesktopSession).GetField("_canvasView", Hidden)!.GetValue(Desktop)!;

@@ -245,7 +245,7 @@ internal sealed partial class DesktopSession
         var owner = _eyedropperOwner; _eyedropperOwner = null;
         var pickerSuspensions = _eyedropperPickerSuspensions; _eyedropperPickerSuspensions = [];
         var expected = _eyedropperSession; _eyedropperSession = null;
-        bool canRestore = restore && field is not null && !_disposed && _host.IsEditing && _host.IsVisible &&
+        bool canRestore = restore && field is not null && !_disposed && _host.IsEditing &&
             _host.EditingSessionVersion == _eyedropperEditingVersion && ReferenceEquals(expected, Active);
         using var transition = _host.BeginInternalWindowTransition();
         try

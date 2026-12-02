@@ -62,6 +62,10 @@ internal sealed partial class LayersWindow
             finally { locatingSelection = false; }
         }
         RefreshRows(session);
-        if (rows.TryGetValue(target, out var row)) layers.ScrollIntoView(row);
+        if (rows.TryGetValue(target, out var row))
+        {
+            layers.ScrollIntoView(row);
+            SelectionApplied?.Invoke();
+        }
     }
 }

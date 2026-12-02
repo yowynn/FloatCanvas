@@ -39,14 +39,15 @@ internal static class CanvasWorkflowRegressionTests
             Await((Task)f.Call("OpenProjectPathAsync", path)!);
             var before = f.Live; before.Add(new() { Kind = ElementKind.Ellipse, Width = 11, Height = 12 });
             byte[] diskBefore = File.ReadAllBytes(path);
+            if (f.Host.IsVisible) f.Call("ToggleCanvasVisibility");
             f.Answer = answer; f.Trigger("toolbar");
             check(answer + " bound new has one save modal with standard labels", f.Modals == 1 && !f.NewButton.IsConfirming &&
                 f.LastButtons.Contains(L.Get("Dialog.Yes")) && f.LastButtons.Contains(L.Get("Dialog.No")) && f.LastButtons.Contains(L.Get("Dialog.Cancel")));
             if (answer == "Dialog.Cancel")
-                check("cancel preserves the bound canvas and its file", ReferenceEquals(before, f.Live) && diskBefore.SequenceEqual(File.ReadAllBytes(path)));
+                check("cancel preserves the hidden bound canvas and its file", !f.Host.IsVisible && ReferenceEquals(before, f.Live) && diskBefore.SequenceEqual(File.ReadAllBytes(path)));
             else
             {
-                check(answer + " continues to an unbound blank canvas", !ReferenceEquals(before, f.Live) && f.Live.Document.Elements.Count == 0 && f.BoundPath is null);
+                check(answer + " reveals the new unbound blank canvas", f.Host.IsVisible && !ReferenceEquals(before, f.Live) && f.Live.Document.Elements.Count == 0 && f.BoundPath is null);
                 check(answer + " writes the file only for Save", (answer == "Dialog.Yes") != diskBefore.SequenceEqual(File.ReadAllBytes(path)));
                 var history = f.History.GetEntries().Where(e => !e.IsCurrent).ToArray();
                 check(answer + " still archives unsaved canvas content", history.Any(e => Await(f.History.LoadAsync(e))!.State.LiveDocument.Elements.Count == 2));
@@ -86,10 +87,11 @@ internal static class CanvasWorkflowRegressionTests
             var store = Field<RecoveryStore>(f.Session, "_recoveryStore");
             Directory.CreateDirectory(store.DirectoryPath);
             string blocker = Path.Combine(store.DirectoryPath, "history"); File.WriteAllText(blocker, "fixture-owned archive blocker");
+            if (f.Host.IsVisible) f.Call("ToggleCanvasVisibility");
             bool rejected = false;
             try { Await((Task)f.Call("ReplaceCanvasAsync")!); }
             catch (IOException) { rejected = true; }
-            check("failed archive never replaces the current canvas or loses artwork", rejected && ReferenceEquals(before, f.Live) && f.Live.Document.Elements.Any(e => e.Id == item.Id));
+            check("failed archive keeps the current canvas hidden and preserves artwork", rejected && !f.Host.IsVisible && ReferenceEquals(before, f.Live) && f.Live.Document.Elements.Any(e => e.Id == item.Id));
             File.Delete(blocker);
             f.Trigger("toolbar"); f.Trigger("toolbar");
             check("new-canvas confirmation remains usable after archive failure", !ReferenceEquals(before, f.Live) && f.Modals == 0 && f.History.GetEntries().Any(e => !e.IsCurrent));

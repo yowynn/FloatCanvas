@@ -189,7 +189,6 @@ internal sealed partial class EditorController
 
     private CanvasElement? HitTestScreen(PointD point, double tolerance)
     {
-        if (CanvasContentHidden) return null;
         if (_pointPreflight is { } preflight && preflight.Point == point && preflight.Hits.TryGetValue(tolerance, out var id))
             return id is null ? null : CurrentEditableLeaf(id.Value);
         var document = PickingDocument;
@@ -244,7 +243,6 @@ internal sealed partial class EditorController
 
     private void SelectScreenRectangle(RectD rectangle, bool additive)
     {
-        if (CanvasContentHidden) return;
         if (BackgroundPickingEnabled)
         {
             PendingPicking = SelectScreenRectangleAsync(rectangle, additive);
@@ -260,6 +258,7 @@ internal sealed partial class EditorController
         foreach (var id in hits)
             if (ResolveHitSelectableNode(id) is { } node) selected.Add(node);
         Session.SetSelection(selected);
+        if (Session.Selection.Count > 0 || previous.Any()) SelectionApplied?.Invoke();
     }
 
     private static IReadOnlyList<Guid> ScreenRectangleHits(SceneDocument document, AssetLibrary assets, SceneRenderer renderer,

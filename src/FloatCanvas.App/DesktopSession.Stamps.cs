@@ -46,6 +46,7 @@ internal sealed partial class DesktopSession
         if (e.Kind is OverlayPointerKind.Down or OverlayPointerKind.DoubleClick or OverlayPointerKind.Wheel)
             FinishKeyboardNudge();
         _ = CurrentGroupCanvasView();
+        if (e.Kind is OverlayPointerKind.Down or OverlayPointerKind.DoubleClick) ResumeHiddenCanvasPicking();
         if (_eyedropper is not null)
         {
             if (e.Kind == OverlayPointerKind.Wheel || e.Kind is OverlayPointerKind.Down or OverlayPointerKind.DoubleClick &&
@@ -92,7 +93,6 @@ internal sealed partial class DesktopSession
         }
         UpdateHiddenCanvasState();
         if (DocumentOperationBusy) { _propertiesClicks?.Reset(); return; }
-        if (!_host.IsVisible && !_editor.HasPendingBillboardInsertion && !EditorController.IsCreationTool(_editor.Tool) && _editor.Tool is not (EditorTool.Canvas or EditorTool.Stamp or EditorTool.Blur or EditorTool.Pixelate)) return;
         if (_editor.HandleTemporaryMovePointer(e)) { SynchronizeCanvasTool(); _propertiesClicks?.Reset(); return; }
         if (HandleInlineTextPointer(e)) { _propertiesClicks?.Reset(); return; }
         bool dismissedProperties = e.Kind is OverlayPointerKind.Down or OverlayPointerKind.DoubleClick &&
@@ -206,12 +206,13 @@ internal sealed partial class DesktopSession
 
     private async Task ReloadStampAndPlaceAsync(StampPlacementRequest request)
     {
+        long visibilityVersion = _visibilityCommandVersion;
         var loaded = request.UseSource
             ? await _stampLibrary.LoadSourceAsync(request.StampId, _documentLifetime.Token)
             : await _stampLibrary.LoadStampAsync(request.StampId, _documentLifetime.Token);
         var current = _stampLibrary.Items.FirstOrDefault(item => item.Id == request.StampId);
-        if (current is null || !StampRequestGuard.CanPlace(request, _stampSelectionRequest, _selectedStampId, current.Revision,
-            _host.IsEditing && _host.IsVisible, !_disposed && !_documentStopped && !DocumentOperationBusy)) return;
+        if (current is null || _visibilityCommandVersion != visibilityVersion || !StampRequestGuard.CanPlace(request, _stampSelectionRequest, _selectedStampId, current.Revision,
+            _host.IsEditing, !_disposed && !_documentStopped && !DocumentOperationBusy)) return;
         _selectedStamp = loaded; _selectedStampRevision = current.Revision;
         StampLibrary.Place(loaded, request.Target, request.Position, current.Name);
     }
@@ -275,6 +276,7 @@ internal sealed partial class DesktopSession
         {
             _stampWindow = new StampLibraryWindow(_stampLibrary, () => Active, SelectStamp, () => !DocumentOperationBusy, SelectStampSource);
             _stampWindow.PrepareRendering=PrepareStampRenderingAsync;
+            _stampWindow.SelectionSaved += RevealCanvasAfterAction;
             _stampWindow.CommandKey += OnKey;
             ConfigureAppWindow(_stampWindow);
             _stampWindow.Closed += (_, _) => _stampWindow = null;
@@ -303,11 +305,12 @@ internal sealed partial class DesktopSession
         _editor.Cancel(); _layersWanted = !_layersWanted;
         if (_layers is null)
         {
-            _layers = new LayersWindow(() => Active, () => !DocumentOperationBusy && _host.IsVisible)
+            _layers = new LayersWindow(() => Active, () => !DocumentOperationBusy)
                 { AddLayerToolActions = AddLayerToolActions };
             ConfigureAppWindow(_layers);
             _layers.CommandKey += OnKey;
             _layers.RootCanvasRequested += SwitchRootCanvas;
+            _layers.SelectionApplied += RevealCanvasAfterAction;
             _windowCoordinator?.Register(_layers, () => true);
             _layers.Dismissed += () => _layersWanted = false;
             ConnectPrefabLayers(_layers);

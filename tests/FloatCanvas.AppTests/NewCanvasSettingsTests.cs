@@ -77,10 +77,18 @@ internal static class NewCanvasSettingsTests
             preference.SetValue(settings, false);
             fixture.Live.Execute("fixture annotation", document => document.Elements.Add(new() { Kind = ElementKind.Rectangle, Width = 35, Height = 25 }));
             string beforeClear = Json(fixture.Live.Document.Canvas);
+            if (fixture.Host.IsVisible) fixture.Invoke("ToggleCanvasVisibility");
             fixture.Run("ClearCurrentCanvasAsync");
             check("clearing annotations keeps canvas settings even with new-canvas retention disabled",
-                fixture.Live.Document.Elements.Count == 0 && Json(fixture.Live.Document.Canvas) == beforeClear);
+                fixture.Host.IsVisible && fixture.Live.Document.Elements.Count == 0 && Json(fixture.Live.Document.Canvas) == beforeClear);
+            fixture.Invoke("ToggleCanvasVisibility");
+            int history = fixture.Live.UndoCount;
+            fixture.Run("ClearCurrentCanvasAsync");
+            check("clearing an empty hidden root reveals without adding history", fixture.Host.IsVisible && fixture.Live.UndoCount == history);
+            fixture.Invoke("ToggleCanvasVisibility");
+            var previousSession = fixture.Live;
             fixture.Run("StartNewCanvasAsync");
+            check("new from an empty hidden canvas reveals the replacement", fixture.Host.IsVisible && !ReferenceEquals(previousSession, fixture.Live));
             check("turning retention off again restores the official recipe on the next new canvas", Json(fixture.Live.Document.Canvas) == Json(expectedDefault));
             var captureOrigin = new PointD(-350, 900);
             var capture = new EditorSession(new SceneDocument { Kind = DocumentKind.FrozenCapture, Viewport = new(0, 0, 150, 120) });

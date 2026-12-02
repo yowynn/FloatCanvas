@@ -58,6 +58,8 @@ internal static class EyedropperWindowRestoreTests
     private static void Completion(Application app, bool cancel, Action<string, bool> check)
     {
         using var fixture = new Fixture(app);
+        Field<EditorController>(fixture.Session, "_editor").Tool = EditorTool.Freehand;
+        fixture.Invoke("ToggleCanvasVisibility");
         var color = fixture.OpenTarget();
         string label = cancel ? "cancelled" : "sampled";
         fixture.BeginFromPicker(); Pump();

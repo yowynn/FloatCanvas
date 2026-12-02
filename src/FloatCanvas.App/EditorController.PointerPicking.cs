@@ -44,7 +44,7 @@ internal sealed partial class EditorController
         }
         bool needs = PointerNeedsPicking(e);
         // New unselected pen strokes need no ink query. Keep their native input path immediate.
-        if (gesture is null && IsCreationTool(Tool) && Tool != EditorTool.Text && Session.Selection.Count == 0 && !properties &&
+        if (gesture is null && IsCreationTool(Tool) && Tool != EditorTool.Text && (Session.Selection.Count == 0 || CanvasContentHidden) && !properties &&
             CurrentCanvasMapping.TryToPlane(new(e.Position.X - CanvasOrigin.X, e.Position.Y - CanvasOrigin.Y), out _)) needs = false;
         if (!_pointerPickingRunning && !needs) return false;
         if (_pendingPointerEvents.Count > 0 && e.Kind == OverlayPointerKind.Move &&

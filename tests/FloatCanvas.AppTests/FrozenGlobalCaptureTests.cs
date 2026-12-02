@@ -55,7 +55,8 @@ internal static class FrozenGlobalCaptureTests
         var editor=Field<EditorController>(session,"_editor");editor.Tool=EditorTool.Freehand;
         Set(session,"_captureGlobalDesktop",(Func<Task<CapturedDesktop>>)(()=>throw new InvalidOperationException("capture failure fixture")));
         bool failed = false;
-        try { Await((Task)Call(session,"CaptureGlobalRegionAsync")!); }
+        Task Capture() => app.Dispatcher.InvokeAsync(() => (Task)Call(session,"CaptureGlobalRegionAsync")!).Task.Unwrap();
+        try { Await(Capture()); }
         catch (InvalidOperationException) { failed = true; }
         check("failed capture releases its pending command state", failed && Field<object?>(session,"_globalCapture") is null && !Field<bool>(session,"_documentBusyValue"));
         Set(session,"_captureGlobalDesktop",(Func<Task<CapturedDesktop>>)(()=>Task.FromResult(desktop)));
@@ -69,7 +70,7 @@ internal static class FrozenGlobalCaptureTests
                 check("pass-through capture ignores stale editing navigation", picker.Controller.CurrentCanvasMapping.PlaneToScreen == CanvasMapping.CreateViewing(editor.Session.Document, CanvasViewTransform.Identity).PlaneToScreen);
                 picker.Close();return false;
             }));
-            Await((Task)Call(session,"CaptureGlobalRegionAsync")!);
+            Await(Capture());
             check("cancelled global capture preserves visibility mode and tool",!host.IsEditing&&host.IsVisible==visible&&editor.Tool==EditorTool.Freehand&&editor.Session.Document.Elements.Count==0);
         }
         typeof(OverlayHost).GetProperty("IsEditing")!.SetValue(host,true);
@@ -78,7 +79,7 @@ internal static class FrozenGlobalCaptureTests
             typeof(OverlayHost).GetProperty("IsVisible")!.SetValue(host,visible);
             int count=editor.Session.Document.Elements.Count;
             Set(session,"_selectGlobalRegion",(Func<FrozenRegionCaptureWindow,bool?>)(picker=>{Select(picker);picker.Close();return true;}));
-            Await((Task)Call(session,"CaptureGlobalRegionAsync")!);
+            Await(Capture());
             check("completed global capture reveals canvas inserts once and preserves tool",host.IsVisible&&host.IsEditing&&editor.Tool==EditorTool.Freehand&&editor.Session.Document.Elements.Count==count+1);
         }
     }

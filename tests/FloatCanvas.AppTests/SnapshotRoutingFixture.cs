@@ -60,6 +60,7 @@ internal static class SnapshotRoutingFixture
         foreach (var shape in Enum.GetValues<CaptureShape>())
         {
             Seed(); Configure(shape, CaptureSource.CanvasOnly);
+            if (host.IsVisible) Invoke(session, "ToggleCanvasVisibility");
             int count = editor.Session.Document.Elements.Count, undo = editor.Session.UndoCount;
             string original = JsonSerializer.Serialize(editor.Session.Document.Elements.Single());
             driver.Move(20, 20); driver.Down();
@@ -73,13 +74,13 @@ internal static class SnapshotRoutingFixture
                 driver.Move(240, 20); driver.Move(240, 180);
                 if (shape == CaptureShape.FreehandLasso) driver.Move(30, 180);
             }
-            check("native " + shape + " selection is a transient preview without document or undo changes", editor.HasCaptureGesture &&
+            check("native " + shape + " selection stays hidden until insertion", !host.IsVisible && editor.HasCaptureGesture &&
                 editor.CapturePreview is not null && editor.Session.Document.Elements.Count == count && editor.Session.UndoCount == undo && !editor.Session.IsTransactionActive);
             if (shape == CaptureShape.PolygonLasso) { driver.Key(0x0D, false, allowSuspension: true); driver.Key(0x0D, true, allowSuspension: true); }
             else driver.Up();
             AwaitSnapshot();
             var image = editor.Session.Document.Elements.Last();
-            check("native " + shape + " inserts once at original coordinates and selects the new image", image.Kind == ElementKind.Image &&
+            check("native " + shape + " inserts once at original coordinates and reveals the new image", host.IsVisible && image.Kind == ElementKind.Image &&
                 editor.Session.Document.Elements.Count == count + 1 && editor.Session.UndoCount == undo + 1 &&
                 editor.Session.Selection.SetEquals([image.Id]) && Math.Abs(image.Transform.OffsetX - (area.Left + 20)) < 1 && Math.Abs(image.Transform.OffsetY - (area.Top + 20)) < 1);
             check("native " + shape + " leaves original annotation and live workspace intact", editor.Session.Document.Kind == DocumentKind.LiveOverlay &&
@@ -358,9 +359,11 @@ internal static class SnapshotRoutingFixture
             editor.Cancel();
             editor.Session.Execute("isolated snapshot source setup", d =>
             {
-                d.Elements.Clear(); d.Background = null;
-                d.Elements.Add(new() { Kind = ElementKind.Rectangle, Width = 180, Height = 120,
-                    Transform = Affine2D.Translation(area.Left + 40, area.Top + 40), Style = new() { Fill = 0xFFE53935, StrokeWidth = 0 } });
+                var graph = new SceneGraph(d);
+                graph.RemoveNodes(graph.EnumerateChildren(null).ToArray());
+                d.Background = null;
+                graph.InsertElement(new() { Kind = ElementKind.Rectangle, Width = 180, Height = 120,
+                    Transform = Affine2D.Translation(area.Left + 40, area.Top + 40), Style = new() { Fill = 0xFFE53935, StrokeWidth = 0 } }, null);
             });
             editor.Session.SetSelection([]);
         }

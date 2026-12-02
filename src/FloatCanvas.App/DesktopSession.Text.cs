@@ -34,6 +34,7 @@ internal sealed partial class DesktopSession
         edit.PlacementRejected+=()=>UpdateStatus(FloatCanvas.Localization.AppText.Get(screenFirst ? "Billboard.InvalidLogicalPlacement" : "Perspective.InputOutsidePlane"));
         _inlineBillboardDepth = depth;
         _inlineText=edit;
+        _hiddenPreviewOwner = null;
         InvalidateScreenDraftPreview();
         UpdateHiddenCanvasState();
         edit.Changed+=()=>
@@ -47,6 +48,7 @@ internal sealed partial class DesktopSession
         {
             if(!ReferenceEquals(_inlineText,edit))return;
             _inlineText=null;_inlineBillboardDepth=null;_inlineCaretTimer?.Stop();
+            _hiddenPreviewOwner = null;
             InvalidateScreenDraftPreview();
             var input=_canvasTextInput;_canvasTextInput=null;input?.Dispose();
             UpdateHiddenCanvasState();

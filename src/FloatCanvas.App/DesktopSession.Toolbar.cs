@@ -165,7 +165,7 @@ internal sealed partial class DesktopSession
         _boundFileIndicator=new BoundFileIndicator(()=>_ = RunCommand(RevertActiveFileAsync),LocateActiveFile,DetachActiveFile,
             CanRevertActiveFile,()=>!DocumentOperationBusy);
         _rootCanvasHeader = new(_boundFileIndicator, () => SwitchRootCanvas(RootCanvasKind.Main),
-            () => !DocumentOperationBusy && _host.IsVisible && !Active.IsTransactionActive && _prefabEditContext is null);
+            () => !DocumentOperationBusy && !Active.IsTransactionActive && _prefabEditContext is null);
         _toolbarUpperRow = new(content, _rootCanvasHeader, _extraToolButtons.Values.ToArray(), _newCanvasButton);
         _toolbarUpperRow.ExpansionChanged += () => { RefreshMoreToolPreviews(); RefreshToolbarToolSelection(); RepositionToolOptions(); };
         _toolbarUpperRow.Visibility = _toolbarExpandedContent.Visibility;
@@ -293,7 +293,11 @@ internal sealed partial class DesktopSession
         if (tool != _editor.Tool || _canvasPlacementSession is not null || _canvasCalibrationRequested) EndCanvasCalibration(hidePanel: _canvasPlacementSession is not null);
         CancelCanvasInteractionForAction();
         if (tool == EditorTool.Crop && !_editor.CanCropSelection) return;
-        if (tool == EditorTool.CaptureRegion && Active.Document.Kind == DocumentKind.FrozenCapture) ReturnToLive();
+        if (tool == EditorTool.CaptureRegion && Active.Document.Kind == DocumentKind.FrozenCapture)
+        {
+            ReturnToLive();
+            RevealCanvasAfterAction();
+        }
         var family = ToolFamily(tool); var currentFamily = ToolFamily(_editor.Tool);
         bool same = currentFamily == family && (tool is not (EditorTool.Arrow or EditorTool.DoubleArrow or EditorTool.RoundedRectangle or EditorTool.Triangle) || AliasMatches(tool));
         if (!same)

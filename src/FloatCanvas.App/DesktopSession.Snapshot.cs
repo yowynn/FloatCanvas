@@ -154,7 +154,7 @@ internal sealed partial class DesktopSession
         try
         {
             if (!CanInsert()) return;
-            var snapshot = _host.IsVisible ? display.Document.Clone() : HiddenCanvasPreview().Clone();
+            var snapshot = display.Document.Clone();
             // Freeze the displayed graph before yielding; parent drafts can have
             // their own revisions even when the active child's content is unchanged.
             snapshot.LayerOpacity = 1;

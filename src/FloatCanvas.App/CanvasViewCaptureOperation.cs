@@ -12,7 +12,7 @@ internal static class CanvasViewCaptureOperation
 {
     internal static async Task ShowAsync(MonitorInfo monitor, CanvasViewTransform camera, CanvasViewTransform localCamera,
         bool region, string scope, SceneDocument scene, AssetLibrary assets, TimeSpan animation, DesktopBackdrop? backdrop,
-        WindowRasterCapture? frames, PresentationCaptureSnapshot? presentation, Window owner, Action<Window> show, CancellationToken lifetime)
+        WindowRasterCapture? frames, PresentationCaptureSnapshot? presentation, Window owner, Action<CanvasViewCaptureWindow> show, CancellationToken lifetime)
     {
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(lifetime);
         using var renderer = new SceneRenderer { AnimationTime = animation, LiveBackdrop = backdrop };

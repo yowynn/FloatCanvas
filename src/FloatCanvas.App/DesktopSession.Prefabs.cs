@@ -40,7 +40,7 @@ internal sealed partial class DesktopSession
         _inspector?.CompletePendingEdit(); _editor.Cancel();
         if (_prefabResources is null)
         {
-            _prefabResources = new(() => Active, () => !DocumentOperationBusy && _host.IsVisible && !Active.IsReadOnly,
+            _prefabResources = new(() => Active, () => !DocumentOperationBusy && !Active.IsReadOnly,
                 (owner, definition) => _prefabLinkStates.TryGetValue((owner, definition.Id), out var state) &&
                     state.Binding.Matches(definition.Source) ? state.Message : null)
                 { Execute = ExecutePrefabResourceAsync };
@@ -114,6 +114,7 @@ internal sealed partial class DesktopSession
         try { EndCanvasCalibration(hidePanel: true); _canvasOriginDocument = session.Document; _editor.ReplaceSession(session, _editor.ScreenOrigin); SwitchToolState(EditorTool.Select); }
         finally { _changingPrefabContext = false; }
         EnsurePrefabLayersVisible(); OnEditorChanged(); RefreshPrefabWindows();
+        RevealCanvasAfterAction();
     }
     private void EnsurePrefabLayersVisible()
     {
@@ -205,6 +206,7 @@ internal sealed partial class DesktopSession
         finally { _changingPrefabContext = false; }
         ForgetPrefabWindowSources(context);
         OnEditorChanged();
+        RevealCanvasAfterAction();
         RefreshPrefabWindows(); PruneDocumentResources(); ScheduleRecovery(); RequestRender();
     }
     private bool ApplyPrefabPlan(EditorSession owner, PrefabEditPlan plan)
@@ -227,7 +229,10 @@ internal sealed partial class DesktopSession
         }
         owner.ApplyPrefabEdit(plan, allowUnsafe); CompleteWindowSourceHandoffs(owner); return true;
     }
-    private async Task<bool> CompletePrefabEditingBeforeDocumentChangeAsync()
+    private Task<bool> CompletePrefabEditingBeforeDocumentChangeAsync() => _prefabEditContext is null
+        ? Task.FromResult(true) : DeferCanvasRevealAsync(LeavePrefabContextsAsync);
+
+    private async Task<bool> LeavePrefabContextsAsync()
     {
         while (_prefabEditContext is not null) if (!await LeaveCurrentPrefabAsync()) return false;
         return true;
@@ -270,31 +275,33 @@ internal sealed partial class DesktopSession
         foreach (var item in package.Definitions) if (item.Source is { } source) { source.Locator = null; source.IsRelative = false; }
         var prepared = await PrepareWindowPrefabPackageAsync(owner, package);
         await _prefabStore.SaveAsync(dialog.FileName, prepared.Package, prepared.Assets, _documentLifetime.Token);
+        if (ReferenceEquals(Active, owner)) RevealCanvasAfterAction();
     }
     private string? ChoosePrefabFile(bool linked)
     {
         var dialog = new Microsoft.Win32.OpenFileDialog { Title = L.Get(linked ? "Prefab.LinkFile" : "Prefab.Import"), Filter = L.Get(linked ? "Prefab.LinkFilter" : "Prefab.Filter"), CheckFileExists = true };
         return SessionWindowCoordinator.ShowNativeModal(_toolbar, () => dialog.ShowDialog(_toolbar)) == true ? dialog.FileName : null;
     }
-    private async Task ImportPrefabFileAsync(bool linked, string? selectedPath = null)
+    private async Task<bool> ImportPrefabFileAsync(bool linked, string? selectedPath = null)
     {
-        if (Active.IsReadOnly) return;
-        string? path = selectedPath ?? ChoosePrefabFile(linked); if (path is null) return;
+        if (Active.IsReadOnly) return false;
+        string? path = selectedPath ?? ChoosePrefabFile(linked); if (path is null) return false;
         var owner = Active; long request = ++_prefabRequest;
         if (linked)
         {
             var prepared = await CanvasContentImport.PrepareAsync(owner, [path], [], owner.Document.Viewport,
                 PrefabInsertionPoint(), 1, FileState(owner).Path, _documentLifetime.Token);
-            if (request != _prefabRequest || !ReferenceEquals(owner, Active) || !prepared.TryCommit(owner)) return;
+            if (request != _prefabRequest || !ReferenceEquals(owner, Active) || !prepared.TryCommit(owner)) return false;
         }
         else
         {
             var candidate = await _prefabLinkResolver.PrepareAsync(owner, path, FileState(owner).Path, linked: false, ct: _documentLifetime.Token);
-            if (request != _prefabRequest || !ReferenceEquals(owner, Active) || !PrefabLinkResolver.IsCurrent(candidate, owner)) return;
+            if (request != _prefabRequest || !ReferenceEquals(owner, Active) || !PrefabLinkResolver.IsCurrent(candidate, owner)) return false;
             var point = PrefabInsertionPoint();
             owner.ImportPrefab(candidate.Package, candidate.Assets, new(Affine2D.Translation(point.X, point.Y), 1), candidate.Source);
         }
         RequestRender(); ScheduleRecovery();
+        return true;
     }
     private async Task CheckPrefabLinkAsync(Guid definitionId)
     {
@@ -305,6 +312,7 @@ internal sealed partial class DesktopSession
         string key = state == PrefabLinkStatus.Missing ? "Prefab.SourceMissing" : state == PrefabLinkStatus.Changed ? "Prefab.SourceChanged" : "Prefab.SourceUpToDate";
         SetPrefabLinkStatus(owner, definitionId, key);
         var message = L.Get(key); _prefabResources?.SetStatus(message, owner, definitionId); UpdateStatus(message);
+        RevealCanvasAfterAction();
     }
     private async Task RefreshPrefabLinkAsync(Guid definitionId, string? newPath = null)
     {

@@ -230,7 +230,7 @@ internal sealed partial class DesktopSession
         if (_host.IsVisible || _host.IsPreviewVisible) return;
         // Cancelling a failed new draft can hide the final preview HWND. No visible
         // content remains to reconcile, and the next pen down must be able to start.
-        _editor.ClearPresentedScene(); _editor.ResumePresentedPicking(); _presentationUncertain = false;
+        _editor.UseHiddenCanvasPicking(); _presentationUncertain = false;
         if (_failedPresentationContext is not null) UpdateStatus(FloatCanvas.Localization.AppText.Get("Rendering.PresentationRecovered"));
     }
 
@@ -388,7 +388,7 @@ internal sealed partial class DesktopSession
                 if (_failedPresentationContext is not null) UpdateStatus(FloatCanvas.Localization.AppText.Get("Rendering.PresentationRecovered"));
                 _presentationUncertain = false;
             }
-            else if (context.Hidden) { _editor.ClearPresentedScene(); _editor.ResumePresentedPicking(); _presentationUncertain = false; }
+            else if (context.Hidden) { _editor.UseHiddenCanvasPicking(); _presentationUncertain = false; }
             else if (_canvasPreview.Frame is { } pendingDraft && pendingDraft.Context.HasSameContent(context) &&
                 (pendingDraft.Context.ScreenDraftEpoch is not null && !ReferenceEquals(pendingDraft.Context.ScreenDraftEpoch, context.ScreenDraftEpoch) ||
                     pendingDraft.Context.PresentationEpoch is not null && !ReferenceEquals(pendingDraft.Context.PresentationEpoch, context.PresentationEpoch) ||
