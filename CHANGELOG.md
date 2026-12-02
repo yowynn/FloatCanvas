@@ -5,6 +5,45 @@ Major user-facing changes, with explicit language and category markers. See the 
 
 ## [Unreleased]
 
+## [0.4.5] - 2026-12-03
+
+<!-- floatcanvas-notes:1 -->
+### 简体中文
+<!-- lang:zh-CN -->
+
+#### 新功能
+<!-- category:feature -->
+- **全局截图输出可选。** 截图可置入画布、仅复制到剪贴板，或复制并保存 PNG。仅截图时可继续使用当前应用，并保留浮绘的编辑模式和画布显隐状态。
+
+#### 修复
+<!-- category:fix -->
+- **多屏截图。** 修复高分辨率多屏桌面上连小选区也无法截图的问题。全局截图直接从冻结画面裁取选区，支持跨屏和大范围原分辨率输出。
+- **隐藏画布操作。** 隐藏时仍可切换根画布、编辑图层和调整视图，操作成功后自动显示。新建或清空空画布也会显示，并修复了缩放或平移后在隐藏画布上落笔的偏移。
+
+#### 兼容性
+<!-- category:compatibility -->
+- **继续使用工程格式 v22。** 现有工程、预制体和恢复包可直接使用。包含超出旧版图片尺寸上限的截图时，请用 0.4.5 或更新版本打开工程。
+
+<!-- /lang -->
+
+### English
+<!-- lang:en -->
+
+#### Features
+<!-- category:feature -->
+- **Global screenshot output options.** Insert a screenshot into the canvas, copy it to the clipboard, or copy and save it as PNG. Clipboard modes keep your current app available and preserve FloatCanvas's editing mode and canvas visibility.
+
+#### Fixes
+<!-- category:fix -->
+- **Multi-display screenshots.** Fixed captures failing on high-resolution multi-display desktops even for small selections. Global capture crops directly from frozen frames and supports full-resolution output across displays.
+- **Hidden canvas actions.** Switch canvas roots, edit layers or adjust the view while the canvas is hidden. Completed actions reveal the canvas, including creating or clearing an empty canvas. Fixed stroke placement after zooming or panning a hidden canvas.
+
+#### Compatibility
+<!-- category:compatibility -->
+- **Scene format stays at v22.** Existing projects, prefabs and recovery files continue to work. Use 0.4.5 or later to open projects containing screenshots that exceed the older image size limit.
+
+<!-- /lang -->
+
 ## [0.4.4] - 2026-11-30
 
 <!-- floatcanvas-notes:1 -->

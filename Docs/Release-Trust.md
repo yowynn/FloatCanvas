@@ -6,7 +6,7 @@ FloatCanvas ships unsigned Windows ZIP and EXE installer packages containing the
 
 ## 工程格式版本
 
-工程、预制体、自动恢复包共用 `SceneDocument.CurrentVersion`。只有为新发布版本定稿时才调整这个数。一次发布周期内的功能和提交共用当前格式号。兼容转换集中在读取入口，只为已发布格式维护迁移路径。0.4.1 对应工程格式 v20，0.4.2 对应 v21，0.4.3 和 0.4.4 共用 v22。
+工程、预制体、自动恢复包共用 `SceneDocument.CurrentVersion`。只有为新发布版本定稿时才调整这个数。一次发布周期内的功能和提交共用当前格式号。兼容转换集中在读取入口，只为已发布格式维护迁移路径。0.4.1 对应工程格式 v20，0.4.2 对应 v21，0.4.3 至 0.4.5 共用 v22。包含超出旧版图片尺寸上限的截图时，请用 0.4.5 或更新版本打开工程。
 
 ## 更新日志写作 / Release-note style
 
